@@ -66,14 +66,14 @@ namespace Chimera.Client.Common
 
 		public bool StackOSDMessages { get; set; } = true;
 
-		/// <summary>window scale per system, as the user last set it; a system nobody has resized gets 2</summary>
+		/// <summary>Window scale per core, as the person last set it; a core nobody has resized gets 2 (upstream 655; it was per system).</summary>
 		private Dictionary<string, int> TargetZoomFactors { get; set; } = new();
 
-		public int GetWindowScaleFor(string sysID)
-			=> TargetZoomFactors.GetValueOrPut(sysID, static _ => 2);
+		public int GetWindowScaleFor(string coreId)
+			=> TargetZoomFactors.GetValueOrPut(coreId, static _ => 2);
 
-		public void SetWindowScaleFor(string sysID, int windowScale)
-			=> TargetZoomFactors[sysID] = windowScale;
+		public void SetWindowScaleFor(string coreId, int windowScale)
+			=> TargetZoomFactors[coreId] = windowScale;
 
 		public int DispFinalFilter { get; set; } = 0; // None
 		public RecentFiles RecentRoms { get; set; } = new RecentFiles(10);

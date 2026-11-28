@@ -319,7 +319,7 @@ namespace Chimera.Client.GUI
 			}
 			else
 			{
-				_watches = new WatchList(MemoryDomains, Emu.SystemId) { GameProperties = GameProperties };
+				_watches = new WatchList(MemoryDomains) { GameProperties = GameProperties };
 				NewWatchList(true);
 			}
 		}
@@ -1201,7 +1201,7 @@ namespace Chimera.Client.GUI
 
 		private void RamWatch_Load(object sender, EventArgs e)
 		{
-			_watches = new WatchList(MemoryDomains, Emu.SystemId) { GameProperties = GameProperties };
+			_watches = new WatchList(MemoryDomains) { GameProperties = GameProperties };
 			LoadConfigSettings();
 			RamWatchMenu.Items.Add(WatchListView.ToColumnsMenu(ColumnToggleCallback));
 			UpdateStatusBar();

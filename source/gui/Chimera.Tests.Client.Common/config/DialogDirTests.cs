@@ -19,11 +19,11 @@ namespace Chimera.Tests.Client.Common
 			return dir;
 		}
 
-		private static PathEntryCollection PathsWithRomDir(string system, string romDir)
+		private static PathEntryCollection PathsWithRomDir(string romDir)
 		{
 			PathEntryCollection paths = new();
-			paths.Paths.Add(new(system, "Base", romDir));
-			paths.Paths.Add(new(system, "ROM", romDir));
+			paths[PathEntryCollection.GLOBAL, "Base"].Path = romDir;
+			paths[PathEntryCollection.GLOBAL, "ROM"].Path = romDir;
 			return paths;
 		}
 
@@ -51,29 +51,29 @@ namespace Chimera.Tests.Client.Common
 		}
 
 		[TestMethod]
-		public void ASystemsRomFolderThenTheLastRomsThenTheDialogsOwn()
+		public void TheRomFolderThenTheLastRomsThenTheDialogsOwn()
 		{
 			var romDir = NewDir();
 			var lastDir = NewDir();
 			var missing = Path.Combine(romDir, "not made");
 			try
 			{
-				var configured = PathsWithRomDir("TestSys", romDir);
+				var configured = PathsWithRomDir(romDir);
 				configured.LastRomPath = lastDir;
-				Assert.AreEqual(romDir, configured.RomDialogDir("TestSys"), "the system's own folder, when it is there");
+				Assert.AreEqual(romDir, configured.RomDialogDir(), "the system's own folder, when it is there");
 
-				var unmade = PathsWithRomDir("TestSys", missing);
-				Assert.AreEqual(missing, unmade.RomAbsolutePath("TestSys"), "the folder Config > Paths names is not there");
-				Assert.AreEqual("", unmade.RomDialogDir("TestSys"), "no ROM opened yet: \".\" is the unset value, not the working directory");
+				var unmade = PathsWithRomDir(missing);
+				Assert.AreEqual(missing, unmade.RomAbsolutePath(), "the folder Config > Paths names is not there");
+				Assert.AreEqual("", unmade.RomDialogDir(), "no ROM opened yet: \".\" is the unset value, not the working directory");
 				unmade.LastRomPath = lastDir;
-				Assert.AreEqual(lastDir, unmade.RomDialogDir("TestSys"), "else where the last ROM came from");
+				Assert.AreEqual(lastDir, unmade.RomDialogDir(), "else where the last ROM came from");
 				unmade.LastRomPath = Path.Combine(lastDir, "gone");
-				Assert.AreEqual("", unmade.RomDialogDir("TestSys"), "else the dialog's own default");
+				Assert.AreEqual("", unmade.RomDialogDir(), "else the dialog's own default");
 
-				PathEntryCollection recent = PathsWithRomDir("TestSys", romDir);
+				PathEntryCollection recent = PathsWithRomDir(romDir);
 				recent.UseRecentForRoms = true;
 				recent.LastRomPath = lastDir;
-				Assert.AreEqual(lastDir, recent.RomDialogDir("TestSys"), "'use recent' asks for the last ROM's folder by name");
+				Assert.AreEqual(lastDir, recent.RomDialogDir(), "'use recent' asks for the last ROM's folder by name");
 			}
 			finally
 			{

@@ -343,12 +343,12 @@ namespace Chimera.Client.GUI
 			Clipboard.SetImage(img);
 		}
 
-		public static void SaveAsFile(this Bitmap bitmap, IGameInfo game, string suffix, string systemId, PathEntryCollection paths, IDialogParent parent)
+		public static void SaveAsFile(this Bitmap bitmap, IGameInfo game, string suffix, string coreName, PathEntryCollection paths, IDialogParent parent)
 		{
 			var result = parent.ShowFileSaveDialog(
 				discardCWDChange: true,
 				filter: FilesystemFilterSet.Screenshots,
-				initDir: paths.ScreenshotAbsolutePathFor(systemId),
+				initDir: paths.OutputForCore(coreName),
 				initFileName: $"{game.FilesystemSafeName()}-{suffix}");
 			if (result is null) return;
 			FileInfo file = new(result);

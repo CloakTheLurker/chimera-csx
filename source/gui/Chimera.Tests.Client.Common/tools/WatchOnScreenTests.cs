@@ -19,7 +19,7 @@ namespace Chimera.Tests.Client.Common
 		private static string TempFile() => Path.Combine(Path.GetTempPath(), $"chimera-watches-{Path.GetRandomFileName()}.wch");
 
 		private static WatchList List(MemoryDomainByteArray block, IGameProperties properties)
-			=> new(new MemoryDomainList(new[] { (MemoryDomain)block }), "GAME") { GameProperties = properties };
+			=> new(new MemoryDomainList(new[] { (MemoryDomain)block })) { GameProperties = properties };
 
 		private static Watch Byte(MemoryDomain block, long address, string note)
 			=> Watch.GenerateWatch(block, address, WatchSize.Byte, WatchDisplayType.Unsigned, bigEndian: false, note);

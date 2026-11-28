@@ -153,7 +153,7 @@ namespace Chimera.Client.Common
 		{
 			if (size is >= 1 and <= WINDOW_SCALE_MAX)
 			{
-				_config.SetWindowScaleFor(Emulator.SystemId, size);
+				_config.SetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator), size);
 				_mainForm.FrameBufferResized(forceWindowResize: true);
 				_dialogController.AddOnScreenMessage($"Window size set to {size}x");
 			}

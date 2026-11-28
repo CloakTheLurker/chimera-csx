@@ -28,7 +28,7 @@ namespace Chimera.Tests.Client.GUI
 		private static (RamWatch RamWatch, WatchList Watches) Stage()
 		{
 			var block = new MemoryDomainByteArray("Game State", MemoryDomain.Endian.Little, new byte[16], writable: true, wordSize: 1);
-			var watches = new WatchList(new MemoryDomainList(new[] { (MemoryDomain)block }), "GAME")
+			var watches = new WatchList(new MemoryDomainList(new[] { (MemoryDomain)block }))
 			{
 				Watch.GenerateWatch(block, 0, WatchSize.Byte, WatchDisplayType.Unsigned, bigEndian: false, "Kid"),
 				SeparatorWatch.Instance,

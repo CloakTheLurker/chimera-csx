@@ -1088,6 +1088,7 @@ namespace Chimera.Client.GUI
 		public bool BlockFrameAdvance { get; set; }
 
 		public string CurrentlyOpenRom { get; private set; } // todo - delete me and use only args instead
+		public string CoreName => Emulator.IsNull() ? "" : Emulator.Attributes().CoreName;
 		public LoadRomArgs CurrentlyOpenRomArgs { get; private set; }
 		public bool PauseAvi { get; set; }
 		public bool PressFrameAdvance { get; set; }
@@ -1341,7 +1342,7 @@ namespace Chimera.Client.GUI
 
 		private string ScreenshotPrefix()
 		{
-			var screenPath = Config.PathEntries.ScreenshotAbsolutePathFor(Game.System);
+			var screenPath = Config.PathEntries.OutputForCore(Emulator.Attributes().CoreName);
 			var name = Game.FilesystemSafeName();
 			return Path.Combine(screenPath, name);
 		}
@@ -1403,7 +1404,7 @@ namespace Chimera.Client.GUI
 			// run this entire thing exactly twice, since the first resize may adjust the menu stacking
 			void DoPresentationPanelResize()
 			{
-				int zoom = Config.GetWindowScaleFor(Emulator.SystemId);
+				int zoom = Config.GetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator));
 				var area = Screen.FromControl(this).WorkingArea;
 
 				int borderWidth = Size.Width - _presentationPanel.Control.Size.Width;
@@ -2282,7 +2283,7 @@ namespace Chimera.Client.GUI
 			var result = this.ShowFileOpenDialog(
 				filter: RomLoader.RomFilter,
 				filterIndex: ref _lastOpenRomFilter,
-				initDir: Config.PathEntries.RomDialogDir(Emulator.SystemId));
+				initDir: Config.PathEntries.RomDialogDir());
 			if (result is null) return;
 			var filePath = new FileInfo(result).FullName;
 			_ = LoadRom(filePath, new LoadRomArgs(new OpenAdvanced_OpenRom(filePath)));
@@ -2423,11 +2424,11 @@ namespace Chimera.Client.GUI
 
 		private void IncreaseWindowSize()
 		{
-			var windowScale = Config.GetWindowScaleFor(Emulator.SystemId);
+			var windowScale = Config.GetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator));
 			if (windowScale < EmuClientApi.WINDOW_SCALE_MAX)
 			{
 				windowScale++;
-				Config.SetWindowScaleFor(Emulator.SystemId, windowScale);
+				Config.SetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator), windowScale);
 			}
 			AddOnScreenMessage($"Screensize set to {windowScale}x");
 			FrameBufferResized(forceWindowResize: true);
@@ -2435,11 +2436,11 @@ namespace Chimera.Client.GUI
 
 		private void DecreaseWindowSize()
 		{
-			var windowScale = Config.GetWindowScaleFor(Emulator.SystemId);
+			var windowScale = Config.GetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator));
 			if (windowScale > 1)
 			{
 				windowScale--;
-				Config.SetWindowScaleFor(Emulator.SystemId, windowScale);
+				Config.SetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator), windowScale);
 			}
 			AddOnScreenMessage($"Screensize set to {windowScale}x");
 			FrameBufferResized(forceWindowResize: true);
@@ -3629,7 +3630,7 @@ namespace Chimera.Client.GUI
 			}
 
 			// the system's ROM folder if there is one, else where the last ROM came from
-			var initDir = Config.PathEntries.RomDialogDir(Emulator.SystemId);
+			var initDir = Config.PathEntries.RomDialogDir();
 
 			try
 			{

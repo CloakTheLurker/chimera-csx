@@ -17,13 +17,8 @@ namespace Chimera.Client.Common
 		private static PathEntry BaseEntryFor(string sysID, string path)
 			=> new(sysID, "Base", path);
 
-		private static IEnumerable<PathEntry> CommonEntriesFor(string sysID, string basePath)
-			=> [
-				BaseEntryFor(sysID, basePath),
-				ROMEntryFor(sysID),
-				SavestatesEntryFor(sysID),
-				ScreenshotsEntryFor(sysID),
-			];
+		private static PathEntry ROMEntryFor(string sysID, string path = ".")
+			=> new(sysID, "ROM", path);
 
 		public static string GetDisplayNameFor(string sysID)
 			=> sysID == GLOBAL ? "Global" : sysID; // no per-system display-name table in Chimera
@@ -31,20 +26,22 @@ namespace Chimera.Client.Common
 		public static bool InGroup(string sysID, string group)
 			=> sysID == group || group.Split('_').Contains(sysID);
 
-		private static PathEntry PalettesEntryFor(string sysID)
-			=> new(sysID, "Palettes", Path.Combine(".", "Palettes"));
+		/// <summary>
+		/// The folder a core's own files go in, inside Output: its name in lower
+		/// case, spaces as dashes, the characters a file name cannot hold removed
+		/// ("Genesis Plus GX" is genesis-plus-gx; upstream 655). Empty when the name
+		/// gives nothing, and Output itself is used then.
+		/// </summary>
+		public static string CoreIdFor(string coreName)
+		{
+			var id = (coreName ?? "").Trim().ToLowerInvariant().Replace(' ', '-');
+			id = id.RemoveInvalidFileSystemChars().Trim('-', '.');
+			return id is "" or "." or ".." ? "" : id;
+		}
 
-		private static PathEntry ROMEntryFor(string sysID, string path = ".")
-			=> new(sysID, "ROM", path);
-
-		private static PathEntry SavestatesEntryFor(string sysID)
-			=> new(sysID, "Savestates", Path.Combine(".", "State"));
-
-		private static PathEntry ScreenshotsEntryFor(string sysID)
-			=> new(sysID, "Screenshots", Path.Combine(".", "Screenshots"));
-
-		private static PathEntry UserEntryFor(string sysID)
-			=> new(sysID, "User", Path.Combine(".", "User"));
+		/// <summary>The same, for the core running now; "" with none.</summary>
+		public static string CoreIdFor(IEmulator emulator)
+			=> emulator is null or NullEmulator ? "" : CoreIdFor(emulator.Attributes().CoreName);
 
 		public List<PathEntry> Paths { get; }
 
@@ -54,40 +51,32 @@ namespace Chimera.Client.Common
 			Paths = paths;
 		}
 
-		public PathEntryCollection() : this(new List<PathEntry>(Defaults.Value)) {}
+		public PathEntryCollection() : this(Defaults.Value.Select(static p => new PathEntry(p.System, p.Type, p.Path)).ToList()) {}
 
 		public bool UseRecentForRoms { get; set; }
 		public string LastRomPath { get; set; } = ".";
 
+		/// <summary>
+		/// An entry by type. There are no per-system paths any more (upstream 655):
+		/// the paths are the GLOBAL ones, whatever system is named here, and a
+		/// config file's old per-system rows are left as they are and never read.
+		/// </summary>
 		public PathEntry this[string system, string type]
-			=> Paths.Find(p => p.IsSystem(system) && p.Type == type) ?? TryGetDebugPath(system, type);
-
-		private PathEntry TryGetDebugPath(string system, string type)
-		{
-			if (Paths.Exists(p => p.IsSystem(system)))
-			{
-				// we have the system, but not the type.  don't attempt to add an unknown type
-				return null;
-			}
-
-			// no entries for this system yet: generate the stock set on demand.
-			// (Chimera ships no per-system path table; systems come from core packages)
-			Paths.AddRange(CommonEntriesFor(system, basePath: Path.Combine(".", system.RemoveInvalidFileSystemChars())));
-
-			return this[system, type];
-		}
+			=> Paths.Find(p => p.System == GLOBAL && p.Type == type);
 
 		public void ResolveWithDefaults()
 		{
-			// Add missing GLOBAL entries
+			// Add missing GLOBAL entries, each a copy: a config that edits its paths
+			// must not edit the defaults the next config is made from
 			foreach (var defaultPath in Defaults.Value)
 			{
-				if (!Paths.Exists(p => p.System == defaultPath.System && p.Type == defaultPath.Type)) Paths.Add(defaultPath);
+				if (!Paths.Exists(p => p.System == defaultPath.System && p.Type == defaultPath.Type))
+				{
+					Paths.Add(new PathEntry(defaultPath.System, defaultPath.Type, defaultPath.Path));
+				}
 			}
 
 			// Remove GLOBAL-scope entries that no longer exist in defaults.
-			// Per-system entries are kept as-is: they're either user customizations or
-			// were generated on demand for a core-package system.
 			Paths.RemoveAll(pathEntry =>
 				pathEntry.System == GLOBAL
 				&& !Defaults.Value.Any(p => p.System == pathEntry.System && p.Type == pathEntry.Type));
@@ -101,6 +90,7 @@ namespace Chimera.Client.Common
 			new[] {
 				BaseEntryFor(GLOBAL, "."),
 				ROMEntryFor(GLOBAL),
+				new(GLOBAL, "Output", Path.Combine(".", "output")),
 				new(GLOBAL, "Firmware", Path.Combine(".", "Firmware")),
 				new(GLOBAL, "Movies", Path.Combine(".", "Movies")),
 				new(GLOBAL, "Movie backups", Path.Combine(".", "Movies", "backup")),
@@ -116,5 +106,5 @@ namespace Chimera.Client.Common
 				new(GLOBAL, "Temp Files", ""),
 			},
 		}.SelectMany(a => a).ToArray());
-}
+	}
 }

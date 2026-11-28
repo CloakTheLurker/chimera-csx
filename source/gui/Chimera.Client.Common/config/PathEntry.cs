@@ -35,6 +35,7 @@ namespace Chimera.Client.Common
 				"Debug Logs" => 0x17,
 				"Macros" => 0x18,
 				"Bug reports" => 0x19,
+				"Output" => 0x1A,
 				"External Tools" => 0x1B,
 				"Temp Files" => 0x1C,
 

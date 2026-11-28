@@ -157,7 +157,7 @@ namespace Chimera.Client.GUI
 			if (_bmp is null) return;
 			var name = new string(Surfaces.SurfaceNames[_index].Where(static c => char.IsLetterOrDigit(c)).ToArray());
 			var path = this.ShowFileSaveDialog(
-				initDir: Config!.PathEntries.ScreenshotAbsolutePathFor(Game.System),
+				initDir: Config!.PathEntries.OutputForCore(MainForm.CoreName),
 				fileExt: ".png",
 				filter: new FilesystemFilterSet(FilesystemFilter.PNGs),
 				initFileName: $"{Game.FilesystemSafeName()}-{name}.png");

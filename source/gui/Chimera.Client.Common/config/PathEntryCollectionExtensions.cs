@@ -8,17 +8,6 @@ namespace Chimera.Client.Common
 {
 	public static class PathEntryExtensions
 	{
-		/// <summary>
-		/// Returns the base path of the given system.
-		/// If the system can not be found, an empty string is returned
-		/// </summary>
-		public static string BaseFor(this PathEntryCollection collection, string systemId)
-		{
-			return string.IsNullOrWhiteSpace(systemId)
-				? ""
-				: collection[systemId, "Base"]?.Path ?? "";
-		}
-
 		public static string GlobalBaseAbsolutePath(this PathEntryCollection collection)
 		{
 			var globalBase = collection[PathEntryCollection.GLOBAL, "Base"].Path;
@@ -42,46 +31,40 @@ namespace Chimera.Client.Common
 		}
 
 		/// <summary>
-		/// Returns an entry for the given system and pathType (ROM, screenshot, etc)
-		/// but falls back to the base system or global system if it fails
-		/// to find pathType or systemId
+		/// The one folder a core's own files go in (upstream 655): "output" under
+		/// the base, unless Config &gt; Paths names another. Nothing makes it until a
+		/// file is written there.
 		/// </summary>
-		public static PathEntry EntryWithFallback(this PathEntryCollection collection, string pathType, string systemId)
+		public static string OutputAbsolutePath(this PathEntryCollection collection)
 		{
-			return (collection[systemId, pathType]
-				?? collection[systemId, "Base"])
-				?? collection[PathEntryCollection.GLOBAL, "Base"];
-		}
-
-		public static string AbsolutePathForType(this PathEntryCollection collection, string systemId, string type)
-		{
-			var path = collection.EntryWithFallback(type, systemId).Path;
-			return collection.AbsolutePathFor(path, systemId);
+			var entry = collection[PathEntryCollection.GLOBAL, "Output"];
+			return collection.AbsolutePathFor(entry?.Path ?? Path.Combine(".", "output"));
 		}
 
 		/// <summary>
-		/// Returns an absolute path for the given relative path.
-		/// If provided, the systemId will be used to generate the path.
-		/// Wildcards are supported.
-		/// Logic will fallback until an absolute path is found,
-		/// using Global Base as a last resort
+		/// A core's folder inside Output: output/&lt;core id&gt;, the id being the core's
+		/// name in lower case with dashes for spaces (upstream 655). With no core, or
+		/// a name that gives no id, Output itself.
 		/// </summary>
-		public static string AbsolutePathFor(this PathEntryCollection collection, string path, string systemId)
+		public static string OutputForCore(this PathEntryCollection collection, string coreName)
 		{
-			// warning: supposedly Path.GetFullPath accesses directories (and needs permissions)
-			// if this poses a problem, we need to paste code from .net or mono sources and fix them to not pose problems, rather than homebrew stuff
-			return Path.GetFullPath(collection.AbsolutePathForInner(path, systemId));
+			var output = collection.OutputAbsolutePath();
+			var id = PathEntryCollection.CoreIdFor(coreName);
+			return id.Length is 0 ? output : Path.Combine(output, id);
 		}
 
-		private static string AbsolutePathForInner(this PathEntryCollection collection,  string path, string systemId)
+		/// <summary>
+		/// Returns an absolute path for the given relative path. Wildcards are
+		/// supported. Anything that cannot be resolved falls back to the global base.
+		/// </summary>
+		public static string AbsolutePathFor(this PathEntryCollection collection, string path)
 		{
-			// Hack
-			if (systemId == "Global")
-			{
-				return collection.AbsolutePathForInner(path, systemId: null);
-			}
+			// warning: supposedly Path.GetFullPath accesses directories (and needs permissions)
+			return Path.GetFullPath(collection.AbsolutePathForInner(path));
+		}
 
-			// This function translates relative path and special identifiers in absolute paths
+		private static string AbsolutePathForInner(this PathEntryCollection collection, string path)
+		{
 			if (path.Length < 1)
 			{
 				return collection.GlobalBaseAbsolutePath();
@@ -101,12 +84,6 @@ namespace Chimera.Client.Common
 
 			if (path[0] == '.')
 			{
-				if (!string.IsNullOrWhiteSpace(systemId))
-				{
-					path = path.Remove(0, 1);
-					path = path.Insert(0, collection.BaseFor(systemId));
-				}
-
 				if (path.Length == 1)
 				{
 					return collection.GlobalBaseAbsolutePath();
@@ -121,9 +98,6 @@ namespace Chimera.Client.Common
 				return path;
 			}
 
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP2_1_OR_GREATER
-			bool isAbsolute = path.IsAbsolute();
-#else
 			bool isAbsolute;
 			try
 			{
@@ -133,10 +107,6 @@ namespace Chimera.Client.Common
 			{
 				isAbsolute = false;
 			}
-#endif
-
-			//handling of initial .. was removed (Path.GetFullPath can handle it)
-			//handling of file:// or file:\\ was removed  (can Path.GetFullPath handle it? not sure)
 
 			// all bad paths default to EXE
 			return isAbsolute ? path : PathUtils.ExeDirectoryPath;
@@ -150,7 +120,7 @@ namespace Chimera.Client.Common
 		{
 			var entry = collection[PathEntryCollection.GLOBAL, "Firmware"];
 			var path = entry?.Path ?? Path.Combine(".", "Firmware");
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		/// <summary>
@@ -173,57 +143,57 @@ namespace Chimera.Client.Common
 		public static string MovieAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "Movies"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		public static string MovieBackupsAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "Movie backups"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		public static string AvAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "A/V Dumps"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		public static string LuaAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "Lua"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		/// <summary>Where the themes are: the folder the bundle ships them in, unless somebody chose another (docs/theming.md).</summary>
 		public static string ThemesAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "Themes"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		public static string LogAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection.ResolveToolsPath(collection[PathEntryCollection.GLOBAL, "Debug Logs"].Path);
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		public static string WatchAbsolutePath(this PathEntryCollection collection)
 		{
-			var path = 	collection.ResolveToolsPath(collection[PathEntryCollection.GLOBAL, "Watch (.wch)"].Path);
-			return collection.AbsolutePathFor(path, null);
+			var path = collection.ResolveToolsPath(collection[PathEntryCollection.GLOBAL, "Watch (.wch)"].Path);
+			return collection.AbsolutePathFor(path);
 		}
 
 		/// <summary>Where Report an Issue's Save as Zip opens: Config > Paths, Bug reports (issue 340).</summary>
 		public static string BugReportsAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "Bug reports"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		public static string ToolsAbsolutePath(this PathEntryCollection collection)
 		{
 			var path = collection[PathEntryCollection.GLOBAL, "Tools"].Path;
-			return collection.AbsolutePathFor(path, null);
+			return collection.AbsolutePathFor(path);
 		}
 
 		/// <summary>
@@ -244,81 +214,35 @@ namespace Chimera.Client.Common
 		}
 
 		/// <summary>
-		/// Where a dialog about a system's files opens (Open ROM, Export Save Data): the
-		/// system's ROM folder when that exists - not every system has one; by default it
-		/// is a folder nobody has made - else the folder the last ROM was opened from, else
-		/// "" for the dialog's own default. <see cref="PathEntryCollection.LastRomPath"/>
-		/// starts as "." and means nothing until a ROM has been opened.
+		/// Where a dialog about a game's files opens (Open ROM, Export Save Data): the
+		/// ROM folder when it exists - by default a folder nobody has made - else the
+		/// folder the last ROM was opened from, else "" for the dialog's own default.
+		/// <see cref="PathEntryCollection.LastRomPath"/> starts as "." and means nothing
+		/// until a ROM has been opened.
 		/// </summary>
-		public static string RomDialogDir(this PathEntryCollection collection, string systemId = null)
+		public static string RomDialogDir(this PathEntryCollection collection)
 			=> FirstExistingDir(
-				collection.RomAbsolutePath(systemId),
+				collection.RomAbsolutePath(),
 				collection.LastRomPath is "." ? string.Empty : collection.LastRomPath);
 
-		public static string RomAbsolutePath(this PathEntryCollection collection, string systemId = null)
+		public static string RomAbsolutePath(this PathEntryCollection collection)
 		{
-			if (string.IsNullOrWhiteSpace(systemId))
-			{
-				return collection.AbsolutePathFor(collection[PathEntryCollection.GLOBAL, "ROM"].Path, PathEntryCollection.GLOBAL);
-			}
-
 			if (collection.UseRecentForRoms)
 			{
 				return string.Empty; // instructs `OpenFileDialog` to use the dir of the most-recently-opened file
-				// that's the behaviour consistent with previous versions, even though the original intent seems to have been to mirror `%recent%` (i.e. `PathUtils.SpecialRecentsDir`)
-				// the whole path system is planned be overhauled anyway (https://github.com/TASEmulators/BizHawk/issues/1574), empowering the user to pick `%recent%` or this `%lastused%`
 			}
 
-			var path = collection[systemId, "ROM"];
+			var path = collection[PathEntryCollection.GLOBAL, "ROM"];
 
-			if (!path.Path.PathIsSet())
-			{
-				path = collection[PathEntryCollection.GLOBAL, "ROM"];
-
-				if (path.Path.PathIsSet())
-				{
-					return collection.AbsolutePathFor(path.Path, null);
-				}
-			}
-
-			return collection.AbsolutePathFor(path.Path, systemId);
-		}
-
-		public static string SaveStateAbsolutePath(this PathEntryCollection collection, string systemId)
-		{
-			var pathEntry = collection[systemId, "Savestates"]
-				?? collection[systemId, "Base"];
-
-			return collection.AbsolutePathFor(pathEntry.Path, systemId);
-		}
-
-		public static string ScreenshotAbsolutePathFor(this PathEntryCollection collection, string systemId)
-		{
-			var entry = collection[systemId, "Screenshots"]
-				?? collection[systemId, "Base"];
-
-			return collection.AbsolutePathFor(entry.Path, systemId);
-		}
-
-		public static string PalettesAbsolutePathFor(this PathEntryCollection collection, string systemId)
-		{
-			return collection.AbsolutePathFor(collection[systemId, "Palettes"].Path, systemId);
-		}
-
-		public static string UserAbsolutePathFor(this PathEntryCollection collection, string systemId)
-		{
-			return collection.AbsolutePathFor(collection[systemId, "User"].Path, systemId);
+			return collection.AbsolutePathFor(path.Path);
 		}
 
 		/// <summary>
-		/// Takes an absolute path and attempts to convert it to a relative, based on the system,
-		/// or global base if no system is supplied, if it is not a subfolder of the base, it will return the path unaltered
+		/// Takes an absolute path and attempts to convert it to a relative one under the
+		/// global base; a path that is not a subfolder of the base is returned unaltered.
 		/// </summary>
-		public static string TryMakeRelative(this PathEntryCollection collection, string absolutePath, string system = null) => absolutePath.MakeRelativeTo(
-			string.IsNullOrWhiteSpace(system)
-				? collection.GlobalBaseAbsolutePath()
-				: collection.AbsolutePathFor(collection.BaseFor(system), system)
-		);
+		public static string TryMakeRelative(this PathEntryCollection collection, string absolutePath)
+			=> absolutePath.MakeRelativeTo(collection.GlobalBaseAbsolutePath());
 
 		/// <summary>
 		/// Puts the currently configured temp path into the environment for use as actual temp directory
@@ -327,7 +251,7 @@ namespace Chimera.Client.Common
 		{
 			if (string.IsNullOrWhiteSpace(collection.TempFilesFragment))
 				return;
-			var path = collection.AbsolutePathFor(collection.TempFilesFragment, null);
+			var path = collection.AbsolutePathFor(collection.TempFilesFragment);
 			TempFileManager.HelperSetTempPath(path);
 		}
 

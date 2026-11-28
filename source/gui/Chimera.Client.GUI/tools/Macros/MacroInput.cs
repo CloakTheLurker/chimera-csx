@@ -245,7 +245,7 @@ namespace Chimera.Client.GUI
 		{
 			return config.PathEntries.AbsolutePathFor(Path.Combine(
 				config.PathEntries[PathEntryCollection.GLOBAL, "Macros"].Path,
-				game.FilesystemSafeName()), null);
+				game.FilesystemSafeName()));
 		}
 
 		private bool SaveMacroAs(MovieZone macro)

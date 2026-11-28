@@ -112,10 +112,10 @@ namespace Chimera.Client.GUI
 			}
 
 			/* The dialog edits the Global paths. The "by System" page went (user,
-			 * 2026-11-19): a project names its files, the cores ask for firmware and
-			 * their own data through their packages, and the per-system entries had
-			 * become a place to be wrong in. Their values stay in the collection and
-			 * still fall back as they did. */
+			 * 2026-11-19), and the per-system entries themselves went with upstream
+			 * 655: a config file's old rows for them are left on disk and never
+			 * read. A core's own files go in Output, in a folder named after the
+			 * core (docs/project.md, "Where a core's own files go"). */
 			tcMain.Visible = false;
 			tpGlobal.Controls.Clear();
 			tpGlobal.Name = PathEntryCollection.GLOBAL; // required for SaveSettings
@@ -131,18 +131,12 @@ namespace Chimera.Client.GUI
 
 		private void BrowseFolder(TextBox box, string name, string system)
 		{
-			// Ugly hack, we don't want to pass in the system in for system base and global paths
-			if (system is not null && (name is "Base" || system is "Global" || system == PathEntryCollection.GLOBAL))
-			{
-				BrowseFolder(box, name, system: null);
-				return;
-			}
 			var selectedPath = this.ShowFolderSelectDialog(
-				initDir: _pathEntries.AbsolutePathFor(box.Text, system),
+				initDir: _pathEntries.AbsolutePathFor(box.Text),
 				subtitle: $"Set the directory for {name}");
 			if (selectedPath is not null)
 			{
-				box.Text = _pathEntries.TryMakeRelative(selectedPath, system);
+				box.Text = _pathEntries.TryMakeRelative(selectedPath);
 			}
 		}
 

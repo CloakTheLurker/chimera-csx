@@ -11,6 +11,12 @@ namespace Chimera.Client.Common
 		/// <remarks>referenced by 3 or more tools</remarks>
 		string CurrentlyOpenRom { get; }
 
+		/// <summary>
+		/// The name of the core running now, as the package declares it, or "" with no
+		/// core: what names its folder in Output (upstream 655).
+		/// </summary>
+		string CoreName { get; }
+
 		/// <remarks>referenced from HexEditor</remarks>
 		LoadRomArgs CurrentlyOpenRomArgs { get; }
 

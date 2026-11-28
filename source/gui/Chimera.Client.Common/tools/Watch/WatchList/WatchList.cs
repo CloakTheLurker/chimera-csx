@@ -38,7 +38,6 @@ namespace Chimera.Client.Common
 		private static readonly Dictionary<string, IComparer<Watch>> WatchComparers;
 
 		private readonly List<Watch> _watchList = new List<Watch>(0);
-		private readonly string _systemId;
 		private IMemoryDomains _memoryDomains;
 
 		/// <summary>
@@ -72,11 +71,9 @@ namespace Chimera.Client.Common
 		/// that will contains a set of <see cref="Watch"/>
 		/// </summary>
 		/// <param name="core">All available memory domains</param>
-		/// <param name="systemId">System identifier (NES, SNES, ...)</param>
-		public WatchList(IMemoryDomains core, string systemId)
+		public WatchList(IMemoryDomains core)
 		{
 			_memoryDomains = core;
-			_systemId = systemId;
 		}
 
 		/// <summary>
@@ -370,7 +367,6 @@ namespace Chimera.Client.Common
 			}
 
 			var sb = new StringBuilder();
-			sb.Append("SystemID ").AppendLine(_systemId);
 
 			var onScreen = new List<int>();
 			for (var i = 0; i < _watchList.Count; i++)

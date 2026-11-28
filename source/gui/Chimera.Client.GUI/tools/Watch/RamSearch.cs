@@ -915,7 +915,7 @@ namespace Chimera.Client.GUI
 					_currentFileName = file.FullName;
 				}
 
-				var watches = new WatchList(MemoryDomains, Emu.SystemId);
+				var watches = new WatchList(MemoryDomains);
 				watches.Load(file.FullName, append);
 				Settings.RecentSearches.Add(watches.CurrentFileName);
 
@@ -1076,7 +1076,7 @@ namespace Chimera.Client.GUI
 		{
 			if (!string.IsNullOrWhiteSpace(_currentFileName))
 			{
-				var watches = new WatchList(MemoryDomains, Emu.SystemId) { CurrentFileName = _currentFileName };
+				var watches = new WatchList(MemoryDomains) { CurrentFileName = _currentFileName };
 				for (long i = 0; i < _searches.Count; i++)
 				{
 					watches.Add(_searches[i]);
@@ -1120,7 +1120,7 @@ namespace Chimera.Client.GUI
 
 		private void SaveAsMenuItem_Click(object sender, EventArgs e)
 		{
-			var watches = new WatchList(MemoryDomains, Emu.SystemId) { CurrentFileName = _currentFileName };
+			var watches = new WatchList(MemoryDomains) { CurrentFileName = _currentFileName };
 			for (long i = 0; i < _searches.Count; i++)
 			{
 				watches.Add(_searches[i]);

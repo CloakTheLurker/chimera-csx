@@ -3677,17 +3677,6 @@ namespace Chimera.Client.GUI
 			project.SetClockStart(clockStart);
 			// The platform, stamped at creation: reopening forces the pinned core
 			// through the movie queue, and that check wants to know the system. A
-			// package that is several machines says which one through its settings,
-			// which the user has just chosen.
-			var system = (_cfg is not null && _settings is not null
-					? _cfg.MachineFor(WaterboxCore.EffectiveSettingsFor(_cfg, _settings))?.Id
-					: null)
-				?? core.Systems.FirstOrDefault();
-			if (system is { Length: not 0 })
-			{
-				project.HeaderSet("Platform", system);
-			}
-
 			try
 			{
 				foreach (var slot in _declaration!.Slots)

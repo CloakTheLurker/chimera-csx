@@ -235,7 +235,7 @@ namespace Chimera.Client.GUI
 
 		private void WindowSizeSubMenu_DropDownOpened(object sender, EventArgs e)
 		{
-			var windowScale = Config.GetWindowScaleFor(Emulator.SystemId);
+			var windowScale = Config.GetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator));
 			// Which sizes this screen can hold: FrameBufferResized walks the asked
 			// zoom DOWN until the window fits the working area, so on a 1080p
 			// screen a 1280x720 PS3 picture is 1x whatever was picked, and a menu
@@ -281,7 +281,7 @@ namespace Chimera.Client.GUI
 
 		private void WindowSize_Click(object sender, EventArgs e)
 		{
-			Config.SetWindowScaleFor(Emulator.SystemId, (int) ((ToolStripMenuItem) sender).Tag);
+			Config.SetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator), (int) ((ToolStripMenuItem) sender).Tag);
 			FrameBufferResized(forceWindowResize: true);
 		}
 

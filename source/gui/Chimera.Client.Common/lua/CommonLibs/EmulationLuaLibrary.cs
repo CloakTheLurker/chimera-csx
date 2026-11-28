@@ -67,13 +67,8 @@ namespace Chimera.Client.Common
 		public long TotalExecutedycles()
 			=> APIs.Emulation.TotalExecutedCycles();
 
-		[LuaMethodExample("local stemuget = emu.getsystemid( );")]
-		[LuaMethod("getsystemid", "Returns the ID string of the current core loaded. Note: No ROM loaded will return the string NULL")]
-		public string GetSystemId()
-			=> APIs.Emulation.GetSystemId();
-
 		[LuaMethodExample("local stemuget = emu.getcorename( );")]
-		[LuaMethod("getcorename", "Returns the name of the core currently emulating the loaded rom. Several cores can claim the same system, so this is what a script should branch on rather than getsystemid")]
+		[LuaMethod("getcorename", "Returns the name of the core currently emulating the loaded rom. Several cores can claim the same system, so this is what a script should branch on")]
 		public string GetCoreName()
 			=> APIs.Emulation.GetCoreName();
 

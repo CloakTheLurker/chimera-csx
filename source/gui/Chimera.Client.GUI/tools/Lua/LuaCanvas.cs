@@ -491,10 +491,10 @@ namespace Chimera.Client.GUI
 			return position.Y;
 		}
 
-		[LuaMethod("save_image_to_disk", "Saves everything that's been drawn to a .png file at the given path. Relative paths are relative to the path set for \"Screenshots\" for the current system.")]
+		[LuaMethod("save_image_to_disk", "Saves everything that's been drawn to a .png file at the given path. Relative paths are relative to the core's own folder in Output.")]
 		public void SaveImageToDisk(string path)
 		{
-			luaPictureBox.Image.Save(path.MakeAbsolute(_pathEntrys.ScreenshotAbsolutePathFor(_emuLib.GetSystemId())));
+			luaPictureBox.Image.Save(path.MakeAbsolute(_pathEntrys.OutputForCore(_emuLib.GetCoreName())));
 		}
 	}
 }

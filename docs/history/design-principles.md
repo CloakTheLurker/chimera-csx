@@ -3974,3 +3974,19 @@ The sixth batch's larger items - the folders that stop naming systems (#655), th
 Measured: the interface suite is 127 / 72 / 681 / 429 with none failed. The new tests are `WizardFileKindTests` (five), `WizardFileOrderTests`' two (and its order test now also checks the leading zero), `TAStudioColumnRuleTests` (three), two more `IssueReportTests` with the existing one rewritten to use real crash notes, and `ReportIssueFormTests.SaveTheZipRecordsThatAReportWasMade`; the wizard's unexpected-format test now checks the refusal. Broken on purpose, each seen to fail and then restored: with the "never hide every control" guard removed, `AKeypadOfKeysIsNotHiddenWhole` failed; with the report's time check removed, `AReportOffersOnlyACrashNoteNotReportedYet` failed; with the refusal's return removed, `AWrongKindIsRefusedAndTheSlotThatTakesItIsNamed` failed.
 
 Not proved: the new message line and the refusal in the real window (the tests read the same methods the window calls; nobody looked at them), and the Node 24 workflows - they run next on the next push, and the first run is what will show a version that does not exist.
+
+## A drag that was drawing stops when the roll moves by itself (2026-11-28, upstream 659)
+
+The report: with TAStudio's Greenzone off, an input drawn at an earlier frame ended up on many rows. An edit above the machine sends it back to the nearest saved state - far up, with the greenzone off - and with Follow cursor on, the roll scrolls there at once under a mouse button that is still held. The pointer is over other rows then, and our roll paints the range between the row it last pointed at and the row it points at now, so the next event set every row in between.
+
+Upstream ends the drawing when the roll's top row changes without the person asking. The rule fits this fork's roll, which needed the two facts told apart:
+
+- `InputRoll.PointedCellMovedByScroll` says the pointed cell changed because the roll scrolled under a still pointer, not because the pointer moved; a move resets it.
+- `InputRoll.ThatScrollWasAsked` says that scroll was the person's. The roll sets it from `_programmaticallyUpdatingScrollBarValues`, which is true only around a scroll the code asked for (`FirstVisibleRow`, `ScrollToIndex`, `MakeIndexVisible`); a scroll bar under the pointer and the wheel leave it false.
+- `TAStudio.SelfScrollEndsDrawing(pointerHeld, movedByScroll, scrollWasAsked)` is the rule: held, a scroll, and not asked. The pointed-cell handler ends the press with `EndPointerDrawing`, which clears the left and right painting, the selection and cursor drags and closes their change batch; the person presses again where they mean to draw.
+
+The drag's own scroll past the edge does not end it: that `MakeIndexVisible` runs with `SuppressCellChange` set, so no pointed-cell event is raised for it. Keys and a seek move the roll through `FirstVisibleRow` and end it; the scroll bar and the wheel do not. Unlike upstream, the two facts live in the roll rather than in a request-and-answer pair, because this roll holds its own scroll position instead of being bound to a view model's top row; and a wheel scroll's own trailing move resets the flags, so a wheel scroll under a held button still paints as before.
+
+Measured: the interface suite is 127 / 72 / 681 / 431 with none failed. `RollSelfScrollTests` checks that a scroll under a still pointer is not a move (and that the next move is), and the four cases of the rule (held and not asked ends; asked, a move, or nothing held does not). Broken on purpose: with the flagged scroll not recorded, `AScrollUnderAStillPointerIsNotAMove` failed; with the rule made always false, `AHeldPressEndsOnlyWhenTheRollMovedItself` failed.
+
+Not proved: a person drawing under a seek in a real project - the tests drive the control's handlers, and no end-to-end hold-and-seek was reproduced - and the right-button drag, which ends through the same method but was not exercised.

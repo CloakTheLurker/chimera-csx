@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
@@ -1242,6 +1242,32 @@ namespace Chimera.Client.GUI
 			RefreshDialog(); // Even if no edits happened, the undo form may need updating because we potentially ended a batch.
 		}
 
+		/// <summary>
+		/// Whether a held press ends because the roll moved itself: a scroll under a
+		/// still pointer that the person did not ask for (upstream 659). The pointer
+		/// is over other rows then, and the next move would paint every row between
+		/// the one pressed and the one now under it.
+		/// </summary>
+		internal static bool SelfScrollEndsDrawing(bool pointerHeld, bool movedByScroll, bool scrollWasAsked)
+			=> pointerHeld && movedByScroll && !scrollWasAsked;
+
+		/// <summary>
+		/// Ends a press that was drawing because the roll moved under it, without
+		/// waiting for the button to come up: the person presses again where they
+		/// mean to draw (upstream 659).
+		/// </summary>
+		private void EndPointerDrawing()
+		{
+			if (_rightClickFrame != -1)
+			{
+				_rightClickInput = null;
+				_rightClickOverInput = null;
+				_rightClickFrame = -1;
+				CurrentTasMovie.ChangeLog.EndBatch();
+			}
+			ClearLeftMouseStates();
+		}
+
 		private Point GetLocationForContextMenu(ContextMenuStrip menu)
 		{
 			var offset = new Point(0);
@@ -1428,6 +1454,18 @@ namespace Chimera.Client.GUI
 
 			if (e.NewCell.RowIndex is null || !MouseButtonHeld)
 			{
+				return;
+			}
+
+			if (SelfScrollEndsDrawing(MouseButtonHeld, roll.PointedCellMovedByScroll, roll.ThatScrollWasAsked))
+			{
+				// The roll moved itself under the button that is still down - it
+				// follows the current frame, and an edit sent the machine far up -
+				// so the pointer is over other rows now. Painting the range would
+				// set every row between the one pressed and this one (upstream
+				// 659); the press ends and the person presses again where they mean
+				// to draw.
+				EndPointerDrawing();
 				return;
 			}
 

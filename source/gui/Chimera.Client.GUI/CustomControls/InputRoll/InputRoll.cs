@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -777,6 +777,21 @@ namespace Chimera.Client.GUI
 		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public bool IsPaintDown { get; private set; }
 
+		/// <summary>
+		/// Whether the pointed cell last changed because the roll scrolled under a
+		/// still pointer rather than because the pointer moved (upstream 659).
+		/// </summary>
+		public bool PointedCellMovedByScroll { get; private set; }
+
+		/// <summary>
+		/// Whether that scroll was one the person asked for - the scroll bar under
+		/// the pointer - rather than the roll moving itself, as it does when it
+		/// follows the current frame (upstream 659).
+		/// </summary>
+		public bool ThatScrollWasAsked { get; private set; }
+
+		private bool _scrollWasAsked;
+
 		[Browsable(false)]
 		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public bool RightButtonHeld { get; private set; }
@@ -1118,7 +1133,8 @@ namespace Chimera.Client.GUI
 			if (_currentX.HasValue && _currentY.HasValue)
 			{
 				var newCell = CalculatePointedCell(_currentX.Value, _currentY.Value);
-				CellChanged(newCell);
+				PointedCellMovedByScroll = CellChanged(newCell);
+				ThatScrollWasAsked = _scrollWasAsked;
 			}
 		}
 
@@ -1128,6 +1144,9 @@ namespace Chimera.Client.GUI
 			int previousY = _currentY ?? 0;
 			_currentX = e.X;
 			_currentY = e.Y;
+			// a move is the pointer's, not a scroll's
+			PointedCellMovedByScroll = false;
+			ThatScrollWasAsked = false;
 
 			if (_columnResizing != null)
 			{
@@ -1738,6 +1757,8 @@ namespace Chimera.Client.GUI
 				Refresh();
 			}
 
+			// the scroll bar under the pointer is the person's, not the roll moving itself
+			_scrollWasAsked = !_programmaticallyUpdatingScrollBarValues;
 			PointMouseToNewCell();
 			if (_horizontalOrientation)
 			{
@@ -1756,6 +1777,8 @@ namespace Chimera.Client.GUI
 				Refresh();
 			}
 
+			// the scroll bar under the pointer is the person's, not the roll moving itself
+			_scrollWasAsked = !_programmaticallyUpdatingScrollBarValues;
 			PointMouseToNewCell();
 			if (_horizontalOrientation)
 			{

@@ -207,6 +207,8 @@ namespace Chimera.Client.Common
 			public bool Load(string path, string machineId) => false;
 			public void Pin(int frame, bool pinned) {}
 			public void UnpinAll() {}
+			public void ExternalAdd(int frame, string path) {}
+			public void ExternalClear() {}
 		}
 
 		private int _greenzonePeriod = 1;
@@ -227,6 +229,7 @@ namespace Chimera.Client.Common
 				if (value == _greenzonePeriod) return;
 				_greenzonePeriod = value;
 				States?.SetCapturePeriod(value);
+				OfferBranchStates();
 			}
 		}
 
@@ -327,6 +330,9 @@ namespace Chimera.Client.Common
 			// asked before the drop, because afterwards there is nothing to see
 			var anyStateInvalidated = States.Nearest(int.MaxValue) > frame;
 			States.InvalidateAfter(frame);
+			// a branch state past the edit is as much a lie as a stored frame; the
+			// engine drops its own copy, and this is the list TAStudio loads from
+			foreach (var lost in _externalStates.Keys.Where(f => f > frame).ToList()) _externalStates.Remove(lost);
 
 			Changes = true;
 			LastEditedFrame = frame;
@@ -439,8 +445,53 @@ namespace Chimera.Client.Common
 				if (m.WantsState && m.Frame > 0) States.Pin(m.Frame - 1, true);
 			}
 			foreach (var b in Branches) States.Pin(b.Frame, true);
+			OfferBranchStates();
 		}
 
+		/// <summary>
+		/// What each branch offers as a place to go back to while the greenzone is
+		/// off (upstream 660): the frame its own state file holds and where the
+		/// file is.
+		/// </summary>
+		private readonly Dictionary<int, string> _externalStates = new();
+
+		/// <summary>
+		/// With the greenzone off, a marker or a branch is where an edit or a seek
+		/// far behind the machine goes back to instead of replaying from frame 0.
+		/// Markers are frames the history now stores (IStateHistory.Pin); a
+		/// branch's own state file is offered here, and only when the branch's
+		/// input up to its frame is the movie's: the state of frame F is made by
+		/// the inputs of frames 0 to F - 1. The engine drops one when an edit comes
+		/// before its frame, and so does this; the ones that fit are offered again
+		/// when the branches, the greenzone or the movie change.
+		/// </summary>
+		public void OfferBranchStates()
+		{
+			if (States is null) return;
+			_externalStates.Clear();
+			States.ExternalClear();
+			if (_greenzonePeriod != 0) return;
+			foreach (var branch in Branches)
+			{
+				if (branch?.StateFile is null || branch.Frame <= 0 || branch.InputLog is null) continue;
+				if (branch.InputLog.Count < branch.Frame) continue;
+				var path = BranchStatePath(branch.StateFile);
+				if (!File.Exists(path)) continue;
+				var fits = true;
+				for (var i = 0; i < branch.Frame && fits; i++) fits = branch.InputLog[i] == GetInputLogEntry(i);
+				if (!fits) continue;
+				_externalStates[branch.Frame] = path;
+				States.ExternalAdd(branch.Frame, path);
+			}
+		}
+
+		/// <summary>
+		/// The file offered for this frame, or null. TAStudio loads one of these
+		/// itself (from the file, which carries the lag bookkeeping the engine does
+		/// not hold), rather than through the history.
+		/// </summary>
+		public string ExternalStatePathFor(int frame)
+			=> _externalStates.TryGetValue(frame, out var path) ? path : null;
 
 		public void CopyVerificationLog(IEnumerable<string> log)
 		{

@@ -98,6 +98,11 @@ namespace Chimera.Tests.Client.Common.Movie
 				if (f > frame) break;
 				best = f;
 			}
+			if (CapturePeriod == 0)
+			{
+				var fromFiles = _external.Keys.Where(f => f <= frame).DefaultIfEmpty(-1).Max();
+				if (fromFiles > best) best = fromFiles;
+			}
 			return best;
 		}
 
@@ -107,8 +112,9 @@ namespace Chimera.Tests.Client.Common.Movie
 
 		public void Capture(int frame)
 		{
-			/* the engine stores nothing while off, and only multiples of a sparse period */
-			if (CapturePeriod == 0) return;
+			/* the engine stores nothing while off but a pinned frame, and only
+			 * multiples of a sparse period (upstream 660) */
+			if (CapturePeriod == 0 && !_pins.Contains(frame)) return;
 			if (CapturePeriod > 1 && !_storeNext && frame % CapturePeriod != 0) return;
 			_storeNext = false;
 			_states.Add(frame);
@@ -116,12 +122,25 @@ namespace Chimera.Tests.Client.Common.Movie
 
 		public bool RestoreTo(int frame)
 		{
-			if (!_states.Contains(frame)) return false;
-			Frame = frame;
-			return true;
+			if (_states.Contains(frame))
+			{
+				Frame = frame;
+				return true;
+			}
+			/* while off, a state kept in a file is a place to restore from too */
+			if (CapturePeriod == 0 && _external.ContainsKey(frame))
+			{
+				Frame = frame;
+				return true;
+			}
+			return false;
 		}
 
-		public void InvalidateAfter(int afterFrame) => _states.RemoveWhere(f => f > afterFrame);
+		public void InvalidateAfter(int afterFrame)
+		{
+			_states.RemoveWhere(f => f > afterFrame);
+			foreach (var f in _external.Keys.Where(f => f > afterFrame).ToList()) _external.Remove(f);
+		}
 
 		/// <summary>
 		/// A file, so the wiring above can be tested: that a movie writes its
@@ -190,9 +209,20 @@ namespace Chimera.Tests.Client.Common.Movie
 		{
 			if (pinned) _pins.Add(frame);
 			else _pins.Remove(frame);
+			/* off, a pinned frame the machine stands on is stored at once */
+			if (pinned && CapturePeriod == 0 && Frame == frame) _states.Add(frame);
 		}
 
 		public void UnpinAll() => _pins.Clear();
+
+		private readonly System.Collections.Generic.SortedDictionary<int, string> _external = new();
+
+		public void ExternalAdd(int frame, string path) => _external[frame] = path;
+
+		public void ExternalClear() => _external.Clear();
+
+		/// <summary>The states in files the movie offered, for a test that wants to look.</summary>
+		public System.Collections.Generic.IReadOnlyDictionary<int, string> External => _external;
 
 		/// <summary>What the movie asked be kept, for a test that wants to look.</summary>
 		public System.Collections.Generic.IReadOnlyCollection<int> Pinned => _pins;

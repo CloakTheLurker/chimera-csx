@@ -1385,6 +1385,27 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		public void LoadStateAt(int frame)
 		{
+			// With the greenzone off, a branch's own state file is a place to go
+			// back to (upstream 660). It is loaded from the file rather than
+			// through the history: the file carries the lag bookkeeping, which
+			// the history does not store.
+			var external = CurrentTasMovie.ExternalStatePathFor(frame);
+			if (external is not null)
+			{
+				try
+				{
+					StatableEmulator.LoadStateFromFile(external);
+					AfterStateLoaded(frame, null);
+					return;
+				}
+				catch (System.Exception ex) when (ex is System.InvalidOperationException or System.IO.IOException)
+				{
+					// the file went away or does not load: replay from the history
+					// instead, and work the offers out again from what is left
+					MainForm.AddOnScreenMessage($"A branch state could not be loaded ({ex.Message}); replaying from the history.");
+					CurrentTasMovie.OfferBranchStates();
+				}
+			}
 			if (!CurrentTasMovie.States.RestoreTo(frame)) return;
 			AfterStateLoaded(frame, null);
 		}

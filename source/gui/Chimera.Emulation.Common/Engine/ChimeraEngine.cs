@@ -933,6 +933,12 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract long ce_session_greenzone_nearest(IntPtr session, long frame);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_session_greenzone_external_add(IntPtr session, long frame, string utf8Path);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_session_greenzone_external_clear(IntPtr session);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract void ce_session_greenzone_invalidate(IntPtr session, long afterFrame);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -2955,8 +2961,28 @@ namespace Chimera.Emulation.Common.Engine
 		/// </summary>
 		public long Frame => Disposed ? 0 : E.ce_session_frame(Live);
 
-		/// <summary>The greatest stored frame at or before this one, or -1.</summary>
+		/// <summary>
+		/// The greatest stored frame at or before this one, or -1. While the
+		/// greenzone is off, a state kept in a file and offered with
+		/// <see cref="GreenzoneExternalAdd"/> counts as stored.
+		/// </summary>
 		public long GreenzoneNearest(long frame) => Disposed ? -1 : E.ce_session_greenzone_nearest(Live, frame);
+
+		/// <summary>
+		/// Offers a state kept in a file outside the greenzone (a branch's own),
+		/// at the frame it holds, as a place to restore from while the greenzone
+		/// is off (upstream 660). The caller vouches for the file: that it is this
+		/// movie's machine at that frame.
+		/// </summary>
+		public void GreenzoneExternalAdd(long frame, string utf8Path)
+		{
+			if (!Disposed) E.ce_session_greenzone_external_add(Live, frame, utf8Path);
+		}
+
+		public void GreenzoneExternalClear()
+		{
+			if (!Disposed) E.ce_session_greenzone_external_clear(Live);
+		}
 
 		public void GreenzoneInvalidate(long afterFrame) => E.ce_session_greenzone_invalidate(Live, afterFrame);
 

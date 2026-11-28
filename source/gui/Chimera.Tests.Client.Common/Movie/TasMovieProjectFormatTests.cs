@@ -139,6 +139,65 @@ namespace Chimera.Tests.Client.Common.Movie
 			Assert.AreEqual(0, Directory.GetFiles(movie.BranchStateDirectory).Length);
 		}
 
+		/// <summary>
+		/// With the greenzone off, a branch's own state is a place to go back to
+		/// (upstream 660), but only while the branch's input up to its frame is the
+		/// movie's: the state of frame F is made by the inputs of frames 0 to F - 1.
+		/// An edit before the branch drops it, with the history's own states; the
+		/// greenzone on again clears the offer.
+		/// </summary>
+		[TestMethod]
+		public void BranchStatesAreOfferedWhileOffAndWhileTheInputFits()
+		{
+			var movie = MakeWorkedMovie(Path.Combine(_dir, "offers.chimeraProject"));
+			var emu = (FakeEmulator)movie.States;
+			File.WriteAllBytes(movie.NewBranchStatePath(out var stateFile), [1, 2, 3, 4]);
+			var branch = new TasBranch
+			{
+				Frame = 3,
+				StateFile = stateFile,
+				InputLog = movie.GetLogEntries().Clone(),
+				TimeStamp = DateTime.Now,
+				Markers = new TasMovieMarkerList(movie),
+			};
+			movie.Branches.Add(branch);
+
+			Assert.IsNull(movie.ExternalStatePathFor(3), "the greenzone is on: a branch state is not offered");
+			Assert.AreEqual(0, emu.External.Count);
+
+			movie.GreenzonePeriod = 0;
+			Assert.AreEqual(movie.BranchStatePath(stateFile), movie.ExternalStatePathFor(3), "off, the branch is a place to go back to");
+			Assert.AreEqual(movie.BranchStatePath(stateFile), emu.External[3], "and the engine was told");
+			Assert.AreEqual(3, emu.Nearest(5), "the nearest state at or before 5 is the branch's");
+
+			// an edit before the branch changes the input its state was made from
+			movie.SetBoolState(1, "B", true);
+			Assert.IsNull(movie.ExternalStatePathFor(3), "an edit before it drops it");
+			Assert.AreEqual(0, emu.External.Count, "and the engine's copy too");
+			Assert.AreEqual(0, emu.Nearest(5));
+
+			// a branch whose input is not the movie's is never offered
+			movie.GreenzonePeriod = 1;
+			movie.Branches.Remove(branch);
+			var elsewhere = StringLogUtil.MakeStringLog();
+			foreach (var _ in Enumerable.Range(0, 6)) elsewhere.Add("|");
+			File.WriteAllBytes(movie.NewBranchStatePath(out var other), [5, 6, 7, 8]);
+			movie.Branches.Add(new TasBranch
+			{
+				Frame = 3,
+				StateFile = other,
+				InputLog = elsewhere,
+				TimeStamp = DateTime.Now,
+				Markers = new TasMovieMarkerList(movie),
+			});
+			movie.GreenzonePeriod = 0;
+			Assert.IsNull(movie.ExternalStatePathFor(3), "another route's state is not this movie's machine");
+			Assert.AreEqual(0, emu.External.Count);
+
+			movie.GreenzonePeriod = 1;
+			Assert.AreEqual(0, emu.External.Count, "on again, nothing outside the history is offered");
+		}
+
 		/// <summary>What a branch's state file holds, or null for a branch that has none.</summary>
 		private static byte[]? StateOf(TasMovie movie, TasBranch branch)
 			=> branch.StateFile is null ? null : File.ReadAllBytes(movie.BranchStatePath(branch.StateFile));

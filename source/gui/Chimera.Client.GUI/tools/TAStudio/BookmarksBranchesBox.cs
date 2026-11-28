@@ -240,6 +240,8 @@ namespace Chimera.Client.GUI
 			if (stateFile is null) return;
 			branch.StateFile = stateFile;
 			Movie.FlagChanges();
+			// the branch can now be a place to go back to while the greenzone is off
+			Movie.OfferBranchStates();
 			TidyBranchStates();
 		}
 

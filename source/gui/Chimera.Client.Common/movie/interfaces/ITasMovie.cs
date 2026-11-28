@@ -35,6 +35,19 @@ namespace Chimera.Client.Common
 		void RefreshPins();
 
 		/// <summary>
+		/// While the greenzone is off, offers each branch's own state file as a
+		/// place to go back to, when its input up to its frame is the movie's
+		/// (upstream 660). Also clears the offer while the greenzone is on.
+		/// </summary>
+		void OfferBranchStates();
+
+		/// <summary>
+		/// The branch state file offered for this frame, or null: TAStudio loads
+		/// one itself, from the file, which carries the lag bookkeeping.
+		/// </summary>
+		string ExternalStatePathFor(int frame);
+
+		/// <summary>
 		/// Remembers that the core's machine died in this session, so nothing it stored outlives it:
 		/// the greenzone is not written on save, and any earlier one is removed.
 		/// </summary>

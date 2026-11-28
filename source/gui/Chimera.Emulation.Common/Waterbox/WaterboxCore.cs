@@ -774,6 +774,16 @@ namespace Chimera.Emulation.Common.Waterbox
 
 		public void UnpinAll() => _session.GreenzoneUnpinAll();
 
+		/// <summary>
+		/// A state kept in a file of its own (a branch's), offered as a place to
+		/// restore from while the greenzone is off. Its file's tag is applied
+		/// here rather than by the engine, which stores no lag bookkeeping: a
+		/// restore from it goes through <see cref="LoadStateFromFile"/>.
+		/// </summary>
+		public void ExternalAdd(int frame, string path) => _session.GreenzoneExternalAdd(frame, path);
+
+		public void ExternalClear() => _session.GreenzoneExternalClear();
+
 		// ---------------- IStatable ----------------
 
 		public bool AvoidRewind => false;

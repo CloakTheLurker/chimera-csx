@@ -109,5 +109,16 @@ namespace Chimera.Emulation.Common
 		void Pin(int frame, bool pinned);
 
 		void UnpinAll();
+
+		/// <summary>
+		/// A state kept in a file outside the history (a branch's own), which a
+		/// seek may restore from while the history is off (period 0): the frame
+		/// it holds and the file. The caller vouches that the file is this
+		/// movie's machine at that frame; an edit before the frame drops it, as
+		/// it drops a stored state. <see cref="ExternalClear"/> forgets them all.
+		/// </summary>
+		void ExternalAdd(int frame, string path);
+
+		void ExternalClear();
 	}
 }

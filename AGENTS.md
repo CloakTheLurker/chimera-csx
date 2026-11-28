@@ -70,6 +70,7 @@ env -u DISPLAY bash tests/ui/run-ui-tests.sh     # the interface tests
 - A change to the engine or to miniBox must also compile for Windows (`meson compile -C build/meson-windows`).
 - The contract tests run against any package. On Windows: `CHIMERA_CORES_DIR=<folder> dotnet test source/gui/Chimera.Tests.Client.Common/Chimera.Tests.Client.Common.csproj -c Release --filter "FullyQualifiedName~InstalledCorePackagesTests|FullyQualifiedName~MnemonicUniquenessTests"`. On Linux `dotnet test` no longer runs .NET Framework tests, so build the project and run the test program under Mono: `CHIMERA_CORES_DIR=<folder> LD_LIBRARY_PATH=$PWD/build/dll:$PWD/build mono build/tests/Chimera.Tests.Client.Common.exe --filter "FullyQualifiedName~InstalledCorePackagesTests|FullyQualifiedName~MnemonicUniquenessTests"`.
 - A new test is broken on purpose once and seen to fail ([docs/gates.md](docs/gates.md)).
+- On a WSL checkout, `meson test` reports two failures that are the filesystem's, not the code's: `engine_sha1` restores a file's modification time to the nanosecond and `engine_media` needs names that behave like ext4's, and both pass when the test binary runs from a directory on ext4. `engine_state_history` and `engine_ram_search` can also time out at the suite's 30 s limit there; rerun one with `--timeout-multiplier 20`. The witness's `E:core-working` leg puts a compile cache under the checkout, and on the `/mnt/c` share that blocks in the 9p client; the same command with its cache directory on ext4 finishes in seconds.
 
 ## Rules of the repository
 

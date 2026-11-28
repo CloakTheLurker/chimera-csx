@@ -103,6 +103,7 @@ namespace Chimera.Client.Common
 			if (!_movie.IsReserved(old.Frame))
 				_movie.States?.Pin(old.Frame, false);
 
+			_movie.OfferBranchStates();
 			_movie.FlagChanges();
 		}
 
@@ -126,6 +127,7 @@ namespace Chimera.Client.Common
 			}
 
 			base.Add(item);
+			_movie.OfferBranchStates();
 			_movie.FlagChanges();
 		}
 
@@ -137,6 +139,7 @@ namespace Chimera.Client.Common
 				if (!_movie.IsReserved(item!.Frame))
 					_movie.States?.Pin(item.Frame, false);
 
+				_movie.OfferBranchStates();
 				_movie.FlagChanges();
 			}
 

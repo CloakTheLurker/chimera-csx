@@ -733,6 +733,71 @@ int main(void)
 		assert(h.nearest(31) == 30);
 	}
 
+	{ // Off (period 0), a pinned frame is stored when the machine plays it, and
+	  // nothing else is (upstream issue 660): an edit far behind the machine
+	  // goes back to the nearest pinned frame instead of frame 0. An edit
+	  // before it drops it as it drops any state, and playing it again stores
+	  // it again. The bytes are counted.
+		const chimera::HostApi api = fakeHost();
+		g_machine = Machine{};
+		chimera::StateHistory h;
+		h.helpers(false);
+		h.configure(&api, nullptr, 64ull << 20);
+		std::string error;
+		std::vector<std::array<uint8_t, Machine::kCells>> truth(1);
+		std::memcpy(truth[0].data(), g_machine.cell, Machine::kCells);
+		auto step = [&](int64_t f) {
+			h.beforeAdvance();
+			advance(f);
+			std::array<uint8_t, Machine::kCells> at{};
+			std::memcpy(at.data(), g_machine.cell, Machine::kCells);
+			if (truth.size() <= static_cast<size_t>(f)) truth.resize(static_cast<size_t>(f) + 1);
+			truth[static_cast<size_t>(f)] = at;
+			h.capture(f);
+		};
+		h.capture(0);
+		h.capturePeriod(0);
+		h.pin(33, true);
+		h.pin(50, true);
+		const uint64_t bytesAtStart = h.bytes();
+		for (int64_t f = 1; f <= 60; f++) step(f);
+		assert(h.nearest(32) == 0);
+		assert(h.nearest(33) == 33);
+		assert(h.nearest(49) == 33);
+		assert(h.nearest(60) == 50);
+		assert(h.nearest(20) == 0);                   /* an unpinned frame is not stored */
+		assert(h.bytes() > bytesAtStart);             /* and what is stored is in the budget's count */
+		assert(h.restore(33, error));
+		assert(std::memcmp(g_machine.cell, truth[33].data(), Machine::kCells) == 0);
+		assert(h.restore(50, error));
+		assert(std::memcmp(g_machine.cell, truth[50].data(), Machine::kCells) == 0);
+		/* an edit at 40 keeps 33 and drops 50; playing 50 again stores it again */
+		h.invalidateAfter(40);
+		assert(h.nearest(60) == 33);
+		assert(h.restore(33, error));
+		for (int64_t f = 34; f <= 55; f++) step(f);
+		assert(h.nearest(55) == 50);
+		assert(h.restore(50, error));
+		assert(std::memcmp(g_machine.cell, truth[50].data(), Machine::kCells) == 0);
+		/* an edit at 20 drops both */
+		h.invalidateAfter(20);
+		assert(h.nearest(60) == 0);
+		/* states kept in files outside the history: the nearest at or before a
+		 * frame, dropped past an edit, gone when cleared */
+		h.external(30, "a.state");
+		h.external(45, "b.state");
+		assert(h.externalNearest(29) == -1);
+		assert(h.externalNearest(44) == 30);
+		assert(h.externalNearest(100) == 45);
+		assert(h.externalAt(45) != nullptr && *h.externalAt(45) == "b.state");
+		h.invalidateAfter(45);
+		assert(h.externalNearest(100) == 45);
+		h.invalidateAfter(44);
+		assert(h.externalNearest(100) == 30);
+		h.clearExternal();
+		assert(h.externalNearest(100) == -1);
+	}
+
 	{ // Running out of memory fits the budget to what the history held instead
 	  // of ending the session, and a clear keeps that fit (upstream issue 577).
 	  //

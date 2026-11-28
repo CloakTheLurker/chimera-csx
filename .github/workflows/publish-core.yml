@@ -96,7 +96,7 @@ jobs:
 
       - name: Fetch the gated package
         if: steps.moved.outputs.skip != 'true'
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.artifact }}
           path: package

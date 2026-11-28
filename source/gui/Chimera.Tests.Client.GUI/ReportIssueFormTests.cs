@@ -108,5 +108,30 @@ namespace Chimera.Tests.Client.GUI
 				Directory.Delete(root, recursive: true);
 			}
 		}
+
+		/// <summary>
+		/// Save as Zip records that a report was made, so its crash note is not
+		/// offered again; a zip that could not be written is not a report
+		/// (upstream 659).
+		/// </summary>
+		[TestMethod]
+		public void SavingTheZipRecordsThatAReportWasMade()
+		{
+			var root = Path.Combine(Path.GetTempPath(), "chimera-report-saved-" + Path.GetRandomFileName());
+			Directory.CreateDirectory(root);
+			try
+			{
+				var saved = 0;
+				using ReportIssueForm form = new("**Chimera build:** x", [ ], reportSaved: () => saved++);
+				form.SaveZip(Path.Combine(root, "one.zip"));
+				Assert.AreEqual(1, saved);
+				form.SaveZip(Path.Combine(root, "missing", "two.zip"));
+				Assert.AreEqual(1, saved, "a zip that could not be written is not a report");
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
 	}
 }

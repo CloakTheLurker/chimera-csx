@@ -28,6 +28,7 @@ namespace Chimera.Client.GUI
 		private readonly byte[]? _gamePicturePng;
 		private readonly IReadOnlyList<string> _paths;
 		private readonly string? _zipFolder;
+		private readonly Action? _reportSaved;
 
 		protected override string WindowTitleStatic => "Report an Issue";
 
@@ -35,10 +36,12 @@ namespace Chimera.Client.GUI
 		/// <param name="filesToAttach">the files worth attaching that exist on this computer</param>
 		/// <param name="gamePicturePng">the game's picture as a PNG, or null when no game is running</param>
 		/// <param name="zipFolder">where Save as Zip opens: Config > Paths, Bug reports (issue 340); null is the desktop</param>
-		public ReportIssueForm(string reportText, IReadOnlyList<string> filesToAttach, byte[]? gamePicturePng = null, string? zipFolder = null)
+		/// <param name="reportSaved">told when a zip is written, so the next report does not offer its crash note again (upstream 659)</param>
+		public ReportIssueForm(string reportText, IReadOnlyList<string> filesToAttach, byte[]? gamePicturePng = null, string? zipFolder = null, Action? reportSaved = null)
 		{
 			_paths = filesToAttach;
 			_zipFolder = zipFolder;
+			_reportSaved = reportSaved;
 			_gamePicturePng = gamePicturePng is { Length: > 0 } ? gamePicturePng : null;
 			SuspendLayout();
 			ClientSize = new(UIHelper.ScaleX(680), UIHelper.ScaleY(560));
@@ -242,6 +245,7 @@ namespace Chimera.Client.GUI
 			try
 			{
 				var result = IssueReport.WriteZip(zipPath, ReportText, picture, files);
+				_reportSaved?.Invoke();
 				var megabytes = result.Bytes / (1024.0 * 1024.0);
 				var said = $"Saved {Path.GetFileName(zipPath)} ({megabytes:0.0} MB).";
 				if (result.NotRead.Count > 0) said += $" Could not read: {string.Join(", ", result.NotRead.Select(Path.GetFileName))}.";

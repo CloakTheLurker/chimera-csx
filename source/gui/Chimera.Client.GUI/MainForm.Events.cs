@@ -1071,7 +1071,14 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		private void ReportIssueMenuItem_Click(object sender, EventArgs e)
 		{
-			using ReportIssueForm form = new(IssueReportOfThisSession(), IssueFilesOfThisSession(), GamePictureForAReport(), Config.PathEntries.BugReportsAbsolutePath());
+			using ReportIssueForm form = new(IssueReportOfThisSession(), IssueFilesOfThisSession(), GamePictureForAReport(),
+				Config.PathEntries.BugReportsAbsolutePath(),
+				() =>
+				{
+					// a crash is reported once, right after it happens (upstream 659)
+					Config.HelpLastReport = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+					SaveConfig();
+				});
 			this.ShowDialogWithTempMute(form);
 		}
 
@@ -1133,7 +1140,15 @@ namespace Chimera.Client.GUI
 				CrashCapture.Root,
 				[ PathUtils.ExeDirectoryPath, Environment.CurrentDirectory ],
 				// the core's log, while Tools > Export Core Log... is on
-				[ ChimeraEngine.CoreLogPath ]);
+				[ ChimeraEngine.CoreLogPath ],
+				LastReportTime());
+
+		/// <summary>When a report was last saved, as a crash note writes its time; null when none was.</summary>
+		private DateTime? LastReportTime()
+			=> DateTime.TryParseExact(Config.HelpLastReport, "yyyy-MM-dd HH:mm:ss",
+				System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out var time)
+					? time
+					: null;
 
 		private void AboutMenuItem_Click(object sender, EventArgs e)
 		{

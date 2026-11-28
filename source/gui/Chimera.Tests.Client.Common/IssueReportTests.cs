@@ -1,5 +1,6 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using Chimera.Client.Common;
 using Chimera.Emulation.Common.Waterbox;
@@ -144,14 +145,12 @@ namespace Chimera.Tests.Client.Common
 			{
 				var project = Path.Combine(root, "run.chimeraProject");
 				File.WriteAllText(project, "{}");
-				var older = Path.Combine(crashes, "2026-10-01 pid1.txt");
-				var newer = Path.Combine(crashes, "2026-10-09 pid2.txt");
-				File.WriteAllText(older, "old");
+				var older = Path.Combine(crashes, "2026-10-01 12-00-00 pid1.txt");
+				var newer = Path.Combine(crashes, "2026-10-09 12-00-00 pid2.txt");
+				WriteNote(older, new System.DateTime(2026, 10, 1, 12, 0, 0), project);
+				WriteNote(newer, new System.DateTime(2026, 10, 9, 12, 0, 0), project);
 				File.WriteAllText(Path.ChangeExtension(older, ".dmp"), "old dump");
-				File.WriteAllText(newer, "new");
 				File.WriteAllText(Path.ChangeExtension(newer, ".dmp"), "new dump");
-				File.SetLastWriteTimeUtc(older, new System.DateTime(2026, 10, 1, 0, 0, 0, System.DateTimeKind.Utc));
-				File.SetLastWriteTimeUtc(newer, new System.DateTime(2026, 10, 9, 0, 0, 0, System.DateTimeKind.Utc));
 				var log = Path.Combine(program, "minibox-diag.log");
 				File.WriteAllText(log, "log");
 
@@ -176,8 +175,96 @@ namespace Chimera.Tests.Client.Common
 			}
 		}
 
-		private static Dictionary<string, string> Entries(string zipPath)
+		/// <summary>A crash note as the crash module writes one: its time, and the project its session names.</summary>
+		private static void WriteNote(string path, System.DateTime localTime, string? project)
 		{
+			var text = "Chimera crash note\n"
+				+ "time=" + localTime.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "\n"
+				+ "process=42\n\nsession:\n"
+				+ (project is null ? "" : $"  project={project}\n  system=NES\n");
+			File.WriteAllText(path, text);
+			File.SetLastWriteTimeUtc(path, localTime.ToUniversalTime());
+		}
+
+		/// <summary>
+		/// A report offers only a note written after a report was last saved: a
+		/// crash is reported once, right after it happens, and the same memory dump
+		/// went with every later report before (upstream 659).
+		/// </summary>
+		[TestMethod]
+		public void AReportOffersOnlyACrashNoteNotReportedYet()
+		{
+			var root = Path.Combine(Path.GetTempPath(), "chimera-issue-unreported-" + Path.GetRandomFileName());
+			var crashes = Path.Combine(root, "Crashes");
+			Directory.CreateDirectory(crashes);
+			try
+			{
+				var project = Path.Combine(root, "run.chimeraProject");
+				File.WriteAllText(project, "{}");
+				var older = Path.Combine(crashes, "2026-10-01 12-00-00 pid1.txt");
+				var newer = Path.Combine(crashes, "2026-10-09 12-00-00 pid2.txt");
+				WriteNote(older, new System.DateTime(2026, 10, 1, 12, 0, 0), project);
+				WriteNote(newer, new System.DateTime(2026, 10, 9, 12, 0, 0), project);
+
+				// nothing reported yet: the newest note
+				CollectionAssert.Contains((System.Collections.ICollection) IssueReport.FilesToAttach(project, crashes, [ ]), newer);
+
+				// a report saved between the two: the newer one, not the older
+				var between = IssueReport.FilesToAttach(project, crashes, [ ], reportedSince: new System.DateTime(2026, 10, 5)).ToList();
+				CollectionAssert.Contains(between, newer);
+				CollectionAssert.DoesNotContain(between, older);
+
+				// a report saved after both: neither note is offered again
+				var after = IssueReport.FilesToAttach(project, crashes, [ ], reportedSince: new System.DateTime(2026, 10, 10)).ToList();
+				Assert.IsFalse(after.Contains(older) || after.Contains(newer), "both were already sent");
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
+		/// <summary>
+		/// While a project is open only a note from that project is offered: a note
+		/// of another project, or one with no project at all, belongs to somebody
+		/// else's crash (upstream 659).
+		/// </summary>
+		[TestMethod]
+		public void WhileAProjectIsOpenOnlyItsOwnCrashNoteIsOffered()
+		{
+			var root = Path.Combine(Path.GetTempPath(), "chimera-issue-project-" + Path.GetRandomFileName());
+			var crashes = Path.Combine(root, "Crashes");
+			Directory.CreateDirectory(crashes);
+			try
+			{
+				var projectA = Path.Combine(root, "a.chimeraProject");
+				var projectB = Path.Combine(root, "b.chimeraProject");
+				var projectC = Path.Combine(root, "c.chimeraProject");
+				foreach (var path in new[] { projectA, projectB, projectC }) File.WriteAllText(path, "{}");
+				var noteA = Path.Combine(crashes, "2026-10-09 10-00-00 pid1.txt");
+				var noteB = Path.Combine(crashes, "2026-10-09 11-00-00 pid2.txt");
+				var noteNone = Path.Combine(crashes, "2026-10-09 12-00-00 pid3.txt");
+				WriteNote(noteA, new System.DateTime(2026, 10, 9, 10, 0, 0), projectA);
+				WriteNote(noteB, new System.DateTime(2026, 10, 9, 11, 0, 0), projectB);
+				WriteNote(noteNone, new System.DateTime(2026, 10, 9, 12, 0, 0), project: null);
+
+				var a = IssueReport.FilesToAttach(projectA, crashes, [ ]).ToList();
+				CollectionAssert.Contains(a, noteA);
+				Assert.IsFalse(a.Contains(noteB) || a.Contains(noteNone), "another project's note, and one with no project");
+
+				var c = IssueReport.FilesToAttach(projectC, crashes, [ ]).ToList();
+				Assert.IsFalse(c.Contains(noteA) || c.Contains(noteB) || c.Contains(noteNone), "no note names this project");
+
+				// nothing open: the newest note is the one to offer
+				CollectionAssert.Contains((System.Collections.ICollection) IssueReport.FilesToAttach(null, crashes, [ ]), noteNone);
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
+		private static Dictionary<string, string> Entries(string zipPath)		{
 			Dictionary<string, string> entries = new();
 			using var zip = System.IO.Compression.ZipFile.OpenRead(zipPath);
 			foreach (var entry in zip.Entries)

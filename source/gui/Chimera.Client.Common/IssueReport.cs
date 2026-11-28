@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -159,22 +159,16 @@ namespace Chimera.Client.Common
 		/// <param name="crashFolder">the data directory's Crashes folder</param>
 		/// <param name="logFolders">where the sandbox's log (minibox-diag.log) may be</param>
 		/// <param name="otherFiles">files to list when they exist, such as the core's log while it is being written</param>
-		public static IReadOnlyList<string> FilesToAttach(string? projectPath, string crashFolder, IEnumerable<string> logFolders, IEnumerable<string?>? otherFiles = null)
+		public static IReadOnlyList<string> FilesToAttach(string? projectPath, string crashFolder, IEnumerable<string> logFolders, IEnumerable<string?>? otherFiles = null, DateTime? reportedSince = null)
 		{
 			List<string> files = new();
 			try
 			{
 				if (!string.IsNullOrWhiteSpace(projectPath) && File.Exists(projectPath)) files.Add(projectPath!);
-				if (Directory.Exists(crashFolder))
+				if (PickCrashNote(crashFolder, projectPath, reportedSince) is { } note)
 				{
-					var note = new DirectoryInfo(crashFolder).GetFiles("*.txt")
-						.OrderByDescending(static f => f.LastWriteTimeUtc).FirstOrDefault();
-					if (note is not null)
-					{
-						files.Add(note.FullName);
-						var dump = Path.ChangeExtension(note.FullName, ".dmp");
-						if (File.Exists(dump)) files.Add(dump);
-					}
+					files.Add(note.Path);
+					if (note.DumpPath is { } dump) files.Add(dump);
 				}
 				foreach (var folder in logFolders)
 				{
@@ -194,6 +188,59 @@ namespace Chimera.Client.Common
 				// a folder that cannot be read has nothing to offer; the list is a help, not a requirement
 			}
 			return files;
+		}
+
+		/// <summary>
+		/// The newest crash note worth attaching: one written after a report was last
+		/// saved, and, while a project is open, one from that project (upstream 659).
+		/// A note that was already sent, or belongs to a project the person is not
+		/// working on now, was being re-sent with every report; none is listed when
+		/// nothing fits, rather than the newest thing that happens to be there.
+		/// </summary>
+		internal static CrashCapture.Note? PickCrashNote(string folder, string? projectPath, DateTime? reportedSince)
+		{
+			// newest first, by the time its file name begins with
+			foreach (var note in CrashCapture.NotesIn(folder))
+			{
+				var time = note.Time ?? LastWrite(note.Path);
+				if (reportedSince is { } since && time is { } written && written <= since) continue;
+				
+				if (!string.IsNullOrWhiteSpace(projectPath) && !NoteIsOfProject(note, projectPath!)) continue;
+				return note;
+			}
+			return null;
+		}
+
+		private static DateTime? LastWrite(string path)
+		{
+			try
+			{
+				return File.GetLastWriteTime(path);
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+				return null;
+			}
+		}
+
+		/// <summary>Whether a note's session names this project; a note with none never matches one.</summary>
+		private static bool NoteIsOfProject(CrashCapture.Note note, string projectPath)
+		{
+			var recorded = note.Session.Replace("\r\n", "\n").Split('\n')
+				.FirstOrDefault(static line => line.StartsWith("project=", StringComparison.Ordinal));
+			if (recorded is null) return false;
+			var path = recorded["project=".Length..].Trim();
+			if (path.Length is 0) return false;
+			try
+			{
+				return string.Equals(
+					Path.GetFullPath(path), Path.GetFullPath(projectPath),
+					OSTailoredCode.IsUnixHost ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+			}
+			catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+			{
+				return false;
+			}
 		}
 
 		/// <summary>The largest file GitHub takes as an attachment to an issue.</summary>

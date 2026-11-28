@@ -2068,6 +2068,9 @@ namespace Chimera.Client.GUI
 			// door cannot drift from the real path
 			_settings!.Values[name] = value;
 			RefreshExposedSettings();
+			// a machine change can close a slot that still holds files; its box
+			// says where they go (upstream 664), and the door mirrors the grid
+			RefreshSlotAvailability();
 			RefreshFirmwareOnHand();
 			UpdateNavLabels();
 		}
@@ -2144,7 +2147,9 @@ namespace Chimera.Client.GUI
 					: DragDropEffects.Copy;
 				list.DragDrop += (_, e) =>
 				{
-					foreach (var path in DroppedPaths(e)) AddFileToSlot(slot.Id, path);
+					// a group dropped together goes in name order, not the order
+					// the desktop handed the files over (upstream 658)
+					foreach (var path in InNaturalOrder(DroppedPaths(e))) AddFileToSlot(slot.Id, path);
 				};
 
 				// The buttons are anchored to the RIGHT like the list is, so a wider
@@ -2153,14 +2158,10 @@ namespace Chimera.Client.GUI
 				Button add = new() { Anchor = AnchorStyles.Top | AnchorStyles.Right, AutoSize = true, Location = Pt(416, 18), Text = "Add..." };
 				add.Click += (_, _) =>
 				{
-					foreach (var path in _pickFiles(slot)) AddFileToSlot(slot.Id, path);
+					foreach (var path in InNaturalOrder(_pickFiles(slot))) AddFileToSlot(slot.Id, path);
 				};
 				Button remove = new() { Anchor = AnchorStyles.Top | AnchorStyles.Right, AutoSize = true, Location = Pt(416, 48), Text = "Remove" };
-				remove.Click += (_, _) =>
-				{
-					if (list.SelectedIndex >= 0) list.Items.RemoveAt(list.SelectedIndex);
-					RefreshSlotAvailability();
-				};
+				remove.Click += (_, _) => RemoveFileInSlot(slot.Id, list.SelectedIndex);
 				group.Controls.AddRange([ list, add, remove ]);
 				if (formats is not null) group.Controls.Add(formats);
 
@@ -2338,9 +2339,22 @@ namespace Chimera.Client.GUI
 				if (!_slotGroups.TryGetValue(slot.Id, out var group)) continue;
 				var available = exposed.Contains(slot.Id);
 				group.Enabled = available;
+				// A slot closed by the chosen machine that still holds files says
+				// where they go, or that nothing this machine has takes them
+				// (upstream 664).
+				var where = "";
+				if (!available && _slotLists.TryGetValue(slot.Id, out var list) && list.Items.Count is not 0
+					&& list.Items.OfType<PickedFile>().FirstOrDefault() is { } first)
+				{
+					var extension = Path.GetExtension(first.Name).TrimStart('.');
+					var other = SlotForExtension(extension, slot.Id);
+					where = other is not null
+						? $": {first.Name} goes in {other.Title}"
+						: ": no slot of this machine takes its files";
+				}
 				group.Text = available
 					? (string)group.Tag!
-					: $"{(string)group.Tag!} - unavailable with the current files";
+					: $"{(string)group.Tag!} - unavailable with the current files{where}";
 			}
 		}
 
@@ -2413,6 +2427,95 @@ namespace Chimera.Client.GUI
 				? list.Items.OfType<PickedFile>().Select(static f => f.Path).ToList()
 				: [ ];
 
+		/// <summary>
+		/// Removes the file at <paramref name="index"/> and keeps a file picked: the
+		/// one that took its place, or the last one (none when the list is empty),
+		/// so Remove can be pressed again without hunting for the next file
+		/// (upstream 657).
+		/// </summary>
+		public void RemoveFileInSlot(string slotId, int index)
+		{
+			if (!_slotLists.TryGetValue(slotId, out var list)) return;
+			if (index < 0 || index >= list.Items.Count) return;
+			list.Items.RemoveAt(index);
+			if (list.Items.Count is not 0) list.SelectedIndex = Math.Min(index, list.Items.Count - 1);
+			if (_slotOrderRefresh.TryGetValue(slotId, out var refresh)) refresh();
+			// what is first decides things elsewhere, exactly as adding does
+			RefreshSlotAvailability();
+		}
+
+		/// <summary>
+		/// Files chosen or dropped together go in the order of their names, not the
+		/// order the desktop hands them over (upstream 658): "Disc 2" before
+		/// "Disc 10". One file at a time keeps the order it was added in.
+		/// </summary>
+		internal static List<string> InNaturalOrder(IEnumerable<string> paths)
+			=> paths.OrderBy(static p => Path.GetFileName(p), Comparer<string>.Create(NaturalCompare)).ToList();
+
+		/// <summary>
+		/// Names as a person reads them: case does not matter and a run of digits is
+		/// a number, so "Disc 2" comes before "Disc 10" and "disc 02" beside it
+		/// (upstream 658).
+		/// </summary>
+		internal static int NaturalCompare(string? a, string? b)
+		{
+			if (a is null) return b is null ? 0 : -1;
+			if (b is null) return 1;
+			int i = 0, j = 0;
+			while (i < a.Length && j < b.Length)
+			{
+				if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+				{
+					var eI = i;
+					while (eI < a.Length && char.IsDigit(a[eI])) eI++;
+					var eJ = j;
+					while (eJ < b.Length && char.IsDigit(b[eJ])) eJ++;
+					// a leading zero run is not part of the number, but one digit stays
+					var sI = i;
+					while (sI + 1 < eI && a[sI] == '0') sI++;
+					var sJ = j;
+					while (sJ + 1 < eJ && b[sJ] == '0') sJ++;
+					if (eI - sI != eJ - sJ) return (eI - sI) < (eJ - sJ) ? -1 : 1;
+					var numeric = string.CompareOrdinal(a[sI..eI], b[sJ..eJ]);
+					if (numeric != 0) return numeric < 0 ? -1 : 1;
+					i = eI;
+					j = eJ;
+					continue;
+				}
+				var cI = char.ToLowerInvariant(a[i]);
+				var cJ = char.ToLowerInvariant(b[j]);
+				if (cI != cJ) return cI.CompareTo(cJ);
+				i++;
+				j++;
+			}
+			return (a.Length - i) - (b.Length - j);
+		}
+
+		/// <summary>
+		/// Why a file of this kind does not go in this slot, and where it does go:
+		/// the other slot of the chosen machine that takes it, or what this slot
+		/// takes (upstream 664).
+		/// </summary>
+		private string WhereTheFileGoes(ProjectSlotDeclaration.Slot slot, string extension, string name)
+		{
+			var other = SlotForExtension(extension, slot.Id);
+			return other is not null
+				? $"{name} does not go in {slot.Title}: {other.Title} takes it. Add it to {other.Title}."
+				: $"{name} does not go in {slot.Title}: this core takes no such file. It takes {ProjectSlotDeclaration.FormatsText(slot)}.";
+		}
+
+		/// <summary>The slot of the chosen machine that takes this kind of file, if any.</summary>
+		private ProjectSlotDeclaration.Slot? SlotForExtension(string extension, string? excludeId = null)
+			=> _declaration?.Slots
+				.Where(s => s.Id != excludeId)
+				.Select(ForMachine)
+				.FirstOrDefault(s => s.Formats.Count > 0
+					&& s.Formats.Any(f => string.Equals(f, extension, StringComparison.OrdinalIgnoreCase)));
+
+		/// <summary>What a slot's box says, for tests.</summary>
+		public string SlotCaption(string slotId)
+			=> _slotGroups.TryGetValue(slotId, out var group) ? group.Text : "";
+
 		public void AddFileToSlot(string slotId, string path)
 		{
 			if (!_slotLists.TryGetValue(slotId, out var list)) return;
@@ -2459,10 +2562,6 @@ namespace Chimera.Client.GUI
 				tracks = refs.Count;
 			}
 
-			list.Items.Add(new PickedFile(name, path, tracks));
-			// picked again: a read that was stopped before is not a decision now
-			ForgetUnread(path);
-
 			// A core that compiles its game's code files that code under the
 			// game's own hash, so the hash has to exist BEFORE the compile step
 			// opens - that step looks the game up to say what is already
@@ -2475,18 +2574,25 @@ namespace Chimera.Client.GUI
 			// engine memoizes by path, size and mtime, so Create's own hashing of
 			// the same file costs nothing.
 
-			// A slot that names its formats has still not been given a rule: the
-			// picker offers "All files" too, and a person who renamed something
-			// knows better than this form does. So an unexpected extension is
-			// SAID rather than refused - the complaint a mis-drop would otherwise
-			// become is an engine error at Create, long after the mistake.
+			// A slot takes the kinds of file it declares and no others (upstream
+			// 664, owner: "Refuse any wrong kind"). A file of another kind used to
+			// be added with a note, and a person who then chose a machine the slot
+			// does not belong to could not make the project and was not told where
+			// the file belonged.
 			var declared = _declaration?.Slots.FirstOrDefault(s => s.Id == slotId);
 			var slot = declared is null ? null : ForMachine(declared);
 			var extension = Path.GetExtension(name).TrimStart('.');
-			_status.Text = slot is { Formats.Count: > 0 }
-				&& !slot.Formats.Any(f => string.Equals(f, extension, StringComparison.OrdinalIgnoreCase))
-					? $"{name} is not one of the formats this slot expects ({ProjectSlotDeclaration.FormatsText(slot)})"
-					: "";
+			if (slot is { Formats.Count: > 0 }
+				&& !slot.Formats.Any(f => string.Equals(f, extension, StringComparison.OrdinalIgnoreCase)))
+			{
+				_status.Text = WhereTheFileGoes(slot, extension, name);
+				return;
+			}
+			_status.Text = "";
+			list.Items.Add(new PickedFile(name, path, tracks));
+			// picked again: a read that was stopped before is not a decision now
+			ForgetUnread(path);
+			// what this slot now holds can open or close the others
 			RefreshSlotAvailability();
 		}
 
@@ -2581,6 +2687,9 @@ namespace Chimera.Client.GUI
 		{
 			if (_cfg is null || _settings is null) return;
 			RefreshPresets(); // the machine may have moved, and with it what is offered
+			// a machine change can close a slot that still holds files; its box
+			// says where they go (upstream 664)
+			RefreshSlotAvailability();
 			var effective = WaterboxCore.EffectiveSettingsFor(_cfg, _settings);
 			var exposed = Chimera.Emulation.Common.Engine.EngineSettingsGate.Evaluate(
 				_cfg.RawSettingsJson,

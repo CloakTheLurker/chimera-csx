@@ -228,6 +228,11 @@ namespace Chimera.Client.GUI
 				return;
 			}
 
+			// A project is opening or closing: what the last one said through a
+			// branch ("starting test branch") must not greet the next one or
+			// outlive it (upstream 648).
+			MessageStatusLabel.Text = "TAStudio engaged";
+
 			// Reboot Core inside a project: the movie in hand IS the project and goes
 			// on to the rebooted machine. Stopping it here and starting another is
 			// what used to replace the project with a blank one (issue #196); the

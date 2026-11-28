@@ -85,5 +85,48 @@ namespace Chimera.Tests.Client.GUI
 			down.PerformClick();
 			Assert.IsFalse(down.Enabled, "the last cannot go down");
 		}
+
+		/// <summary>
+		/// A file chosen with others is added in the order of its name, not the
+		/// order the picker hands them over: "Disc 2" before "Disc 10" (upstream
+		/// 658). One at a time keeps the order it was added in.
+		/// </summary>
+		[TestMethod]
+		public void NamesAddedTogetherComeInTheOrderAPersonReadsThem()
+		{
+			Assert.IsTrue(NewProjectWizard.NaturalCompare("Disc 2", "Disc 10") < 0, "2 before 10");
+			Assert.AreEqual(0, NewProjectWizard.NaturalCompare("disc 02", "Disc 2"), "a leading zero is not part of the number");
+			Assert.IsTrue(NewProjectWizard.NaturalCompare("Disc", "Disc 1") < 0, "a name that is a prefix comes first");
+			Assert.AreEqual(0, NewProjectWizard.NaturalCompare("DISC 2", "disc 2"), "case does not matter");
+
+			CollectionAssert.AreEqual(
+				new[] { "/games/disc 1.chd", "/games/Disc 2.chd", "/games/Disc 10.chd" },
+				NewProjectWizard.InNaturalOrder(new[] { "/games/Disc 10.chd", "/games/disc 1.chd", "/games/Disc 2.chd" }).ToArray());
+		}
+
+		/// <summary>
+		/// After Remove a file stays picked - the one that took the removed file's
+		/// place, or the last - so the button can be pressed again without hunting
+		/// (upstream 657).
+		/// </summary>
+		[TestMethod]
+		public void RemovingAFileKeepsAFilePicked()
+		{
+			using var form = MakeForm();
+			var list = Arrows(form).First().Parent.Controls.OfType<ListBox>().Single();
+
+			list.SelectedIndex = 1;
+			form.RemoveFileInSlot("floppy", 1);
+			CollectionAssert.AreEqual(new[] { "Disk A", "Disk C" }, Order(form));
+			Assert.AreEqual(1, list.SelectedIndex, "the file that took its place is picked");
+
+			form.RemoveFileInSlot("floppy", 1);
+			Assert.AreEqual(0, list.SelectedIndex, "the last one is picked when the end goes");
+
+			form.RemoveFileInSlot("floppy", 0);
+			Assert.AreEqual(-1, list.SelectedIndex, "nothing is picked when the list is empty");
+
+			form.RemoveFileInSlot("no such slot", 0); // a slot that does not exist is nothing, not an error
+		}
 	}
 }

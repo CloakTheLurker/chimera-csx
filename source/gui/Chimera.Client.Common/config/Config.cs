@@ -166,6 +166,14 @@ namespace Chimera.Client.Common
 		public bool AviCaptureLua { get; set; }
 		public bool ScreenshotCaptureOsd { get; set; }
 		public bool SkipOutdatedOsCheck { get; set; }
+
+		/// <summary>
+		/// When the last report was saved, local time in the form a crash note uses
+		/// ("yyyy-MM-dd HH:mm:ss"), or "" when none was: a crash note written
+		/// before it was already sent and is not offered again (upstream 659).
+		/// </summary>
+		public string HelpLastReport { get; set; } = "";
+
 		public bool CaptureMouse { get; set; } = false;
 		public bool MainFormMouseCaptureForcesTopmost { get; set; } = false;
 

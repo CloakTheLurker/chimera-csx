@@ -664,7 +664,21 @@ namespace Chimera.Client.GUI
 		}
 
 		private IEnumerable<RollColumn> GetDefaultHiddenColums(InputRoll roll)
-			=> roll.AllColumns.Where(static c => IsHiddenByDefault(c.Name));
+			=> DefaultHiddenColumns(roll.AllColumns);
+
+		/// <summary>
+		/// The columns a new piano roll hides, unless that would hide every one of
+		/// them: a core whose whole keypad is "Key 0" to "Key F" matched the rule
+		/// for a computer's keys, and a project with no columns of its own showed
+		/// only Frame# (upstream 654). A machine always shows at least one control.
+		/// </summary>
+		internal static IEnumerable<RollColumn> DefaultHiddenColumns(IEnumerable<RollColumn> all)
+		{
+			var columns = all.ToList();
+			var hidden = columns.Where(static c => IsHiddenByDefault(c.Name)).ToList();
+			var controls = columns.Where(static c => c.Name is not (CursorColumnName or FrameColumnName)).ToList();
+			return controls.Count is not 0 && hidden.Count == controls.Count ? [ ] : hidden;
+		}
 
 		// todo: make a proper user editable list?
 		private static bool IsHiddenByDefault(string name)
@@ -1150,6 +1164,11 @@ namespace Chimera.Client.GUI
 		/// changed is where the machine is and what it remembers: any seek is over,
 		/// the machine is paused where it booted, and the greenzone shows what the
 		/// new machine holds.
+		/// </summary>
+		/// <summary>
+		/// The machine is loading or going, which is a project opening or closing:
+		/// what the last one said through a branch ("starting test branch") must
+		/// not greet the next one, or outlive it (upstream 648).
 		/// </summary>
 		public void ProjectRebooted()
 		{

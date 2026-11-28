@@ -111,17 +111,23 @@ namespace Chimera.Tests.Client.GUI
 			StringAssert.Contains(form.StatusText, ".iso, no extension", "a format the slot does not take is still said, with what it takes");
 		}
 
+		/// <summary>
+		/// A file of a kind the slot does not take is refused, and the slot that
+		/// takes it is named. It used to be added with a note, and a person who
+		/// then chose a machine without that slot could not make the project and
+		/// was not told where the file belonged (upstream 664).
+		/// </summary>
 		[TestMethod]
-		public void AnUnexpectedFormatIsSaidRatherThanRefused()
+		public void AnUnexpectedFormatIsRefusedRatherThanAdded()
 		{
 			using var form = MakeForm();
 			form.AddFileToSlot("disc", "/games/revolt.chd");
 			Assert.AreEqual("", form.StatusText, "a format the slot declares passes without comment");
 
 			form.AddFileToSlot("cards", "/games/revolt.iso");
-			CollectionAssert.AreEqual(new[] { "revolt.iso" }, form.SlotFileNames("cards"),
-				"the file is still added: the picker offers All files too, and a renamed file is the person's business");
-			StringAssert.Contains(form.StatusText, ".mcd", "but the slot says what it expected");
+			CollectionAssert.AreEqual(new string[] { }, form.SlotFileNames("cards"),
+				"the memory-card slot does not take a disc");
+			StringAssert.Contains(form.StatusText, "revolt.iso does not go in Memory cards: Disc takes it");
 		}
 	}
 }

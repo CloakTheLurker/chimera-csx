@@ -302,3 +302,48 @@ Upstream main is f3aef488 (2026-11-25), five commits after 0bad0112, the tip the
 ### Not proved
 
 Nothing was fetched or run: no package changed, so the 1.5.3Cores contract result stands, and the encode fix was read rather than built here. Its behaviour is upstream's measurement (a synthetic core showing a stale picture, 10 frames in 233 ms); this fork still loads the state at frame 0.
+
+## The sixth batch: upstream after 1.6.1 (2026-11-28)
+
+Upstream main is 1a7758ec (2026-11-27), nineteen commits after f3aef488, the tip the fifth batch judged: seventeen changes and the two merges that brought in the Node 24 actions and the trackpad scroll. Main was not rebased. The roster is unchanged at 77, so there is no core to fetch or contract-test.
+
+### The short answer
+
+- **Portable, and a batch of its own: #655, the folders stop naming systems.** The owner decided Chimera should not know systems for organising files: one `output` folder (settable in Config > Paths, made on first use), a folder per core inside it (`output/flycast`), and the id is the core's name in lower case with dashes for spaces (`genesis-plus-gx`). The per-system paths and the by-System tab go, the unused Savestates path goes, and the window scale is kept per core instead of per system. The system ids go too: `emu.getsystemid()`, the Platform header of projects and movies, and the SystemID line of `.wch` watch files; a project or watch file that carries them still opens. This fork still makes a path and a folder for every system (`PathEntryCollection` and `ScreenshotAbsolutePathFor(Game.System)`), so the whole of #655 applies. Porting means the paths model and its window, screenshots and Lua's canvas save, the scale setting, a new engine call (`ce_session_core_id`), the project, movie and watch writers and readers, and a migration rule: old per-system settings and folders are ignored and never read.
+- **Engine candidate: #660, with the greenzone off a marker or a branch is still a place to go back to.** With TAStudio's Greenzone off, a seek or an edit far behind the machine replays from frame 0. Upstream now stores a pinned marker's frame as a whole state even with the period at 0, offers a branch's own state file to the engine as an external place to restore from (only while the branch's input up to its frame is the movie's, dropped when an edit comes before it), and seeks to the frame after a state rather than the state's own frame. This fork has the pins and `ce_session_greenzone_nearest` but not the external branch states, and nothing stores a pin while the period is 0. Porting means the engine (`ce_session_greenzone_external_add`, capture and pin with the period off, drop on edit), the window's check that a branch still fits the movie, and the seek change - which also alters a greenzone that stores every Nth frame.
+- **Portable, small, each with its own window path:**
+  - #664: New Project refuses a file whose kind a slot does not take and names the slot that takes it; a closed slot that still holds files says where they go. This fork says the extension is unexpected and adds it anyway ("SAID rather than refused"), and a slot closed by the chosen machine is only greyed with "unavailable with the current files".
+  - #658: files added together (Add..., or dropped as a group) go in natural name order, so Disc 2 comes before Disc 10. This fork adds them in the order the picker hands them over.
+  - #657: a file stays picked after Remove - the one that took its place, or the last. Up and Down already keep it here; Remove does not.
+  - #654: the default hidden columns never hide every control. This fork's `IsHiddenByDefault` has the same `Key ` rule and no floor, so a core whose keypad is all "Key ..." would show no input column.
+  - #648: the message line under TAStudio goes when the project changes, and "TAStudio engaged" comes back. This fork sets that line from its own actions and nothing resets it on an open or a close.
+  - #659's rule, not its Qt code: a report attaches only a crash note written after the last report was saved, and one from the open project. `IssueReport.FilesToAttach` here takes the newest note and its dump, whatever they are.
+  - Node.js 24 for every action (checkout v6, cache v6, upload-artifact v7). This fork's workflows are still on checkout v4, setup-dotnet v4, upload-artifact v4 and stale v9, except publish-core, which is already on checkout v6.
+- **Check: #659, a drag ends when the roll scrolls itself.** The Qt roll could go on painting rows while the roll moved under the pointer; this fork's roll is a different control with its own drag painting and its own `ScrollToIndex`, so whether a drag survives the current frame's self-scroll needs looking before it is called portable.
+- **Skip: #663** (a core's own windows open again - the whole feature, issue 610, does not exist here), **the trackpad wheel fix** (a Qt diagonal swipe), and **the tests that travel with #657, #658, #660, #661 and #655** (their code is what is ported or not).
+
+### The nineteen commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 1a7758ec | fix(new project): a file goes only in a slot that takes it; a closed slot says where its files go (#664) | portable, small |
+| fc59b5fb | test(branches): a branch loaded in a reopened project keeps the movie's length (#661) | skip (test) |
+| fe756e15 | feat(greenzone): with the greenzone off, markers and branches are places to go back to (#660) | engine candidate |
+| 828a3886 | fix(cores): a core's windows open again, Export Save Data included (#663) | skip (feature absent) |
+| 73d6efac | feat(help): a report attaches only a crash note not reported yet, of the open project | portable, small |
+| 886b0674 | test(paths): the canvas-save checks hold on Windows too (#655) | skip (test) |
+| b09d5244 | feat(paths): core folder from the core's name; remove the BizHawk system ids (#655) | portable, batch with the two below |
+| ceb75d40 | fix(paths): a core's folder is its repository's id; window scale is kept per core (#655) | portable, batch |
+| 578fd70f | feat(paths): one Output folder, a folder per core in it, none per system (#655) | portable, batch |
+| 47de6249 | test(roll): the roll over TAStudio's own wiring; design log for #659 | skip (test) |
+| 57b295fb | fix(roll): a drag that was drawing stops when the roll scrolls by itself (#659) | check |
+| 4f4f772e | feat(new-project): files dropped together are added in name order (#658) | portable, small |
+| 622c4b28 | fix(new-project): a file stays picked after Up, Down and Remove (#657) | portable, small (Remove only) |
+| 918d9d57 | fix(tastudio): the message under TAStudio goes when the project changes (#648) | portable, small |
+| 0ea2521b | fix(tastudio): a keypad whose buttons are all named "Key ..." is not hidden whole (#654) | portable, small |
+| 1603f93b | ci: every GitHub action runs on Node.js 24, not the deprecated Node.js 20 | portable, mechanical |
+| 47255eb2 | fix(tastudio): a touchpad swipe that is not quite straight scrolls the rows | skip (Qt input) |
+
+### Not proved
+
+Nothing was fetched or run: no package changed, so the 1.5.3Cores contract result stands, and every commit was read rather than built here. No port is made by this assessment.

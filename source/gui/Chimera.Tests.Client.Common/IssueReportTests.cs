@@ -34,11 +34,14 @@ namespace Chimera.Tests.Client.Common
 				Threads = 12,
 				MemoryBytes = 34_281_996_288,
 				Files = [ new("disc", "Game (USA).iso"), new("savedata", "memcard1.ps2") ],
-				Settings = [ new("Renderer", "opengl-hw", "software"), new("Internal Resolution", "2", "1") ],
+				System = "Sony PlayStation 2 (PS2)",
+				Renderer = new("Renderer", "opengl-hw", "software", "renderer"),
+				Settings = [ new("Renderer", "opengl-hw", "software", "renderer"), new("Internal Resolution", "2", "1", "scale") ],
 			});
 			Assert.AreEqual(
 				"**Chimera build:** " + Build + "\n\n"
 				+ "**Core and version:** PCSX2 2026-10-10 (18cd581)\n\n"
+				+ "**System:** Sony PlayStation 2 (PS2)\n\n"
 				+ "**OS and GPU:** Microsoft Windows 10.0.19045 (X64), graphics driver 4.6.0 NVIDIA 536.23 on GeForce GTX 1060/PCIe/SSE2\n\n"
 				+ "**CPU and memory:** Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz (12 threads), 31.9 GB of memory\n\n"
 				+ "**Game:**\n- disc: Game (USA).iso\n- savedata: memcard1.ps2\n\n"
@@ -53,6 +56,7 @@ namespace Chimera.Tests.Client.Common
 			Assert.AreEqual(
 				"**Chimera build:** " + Build + "\n\n"
 				+ "**Core and version:** <!-- no core was running -->\n\n"
+				+ "**System:** <!-- no core was running -->\n\n"
 				+ "**OS and GPU:** Linux 6.8 (X64), <!-- type your graphics card here -->\n\n"
 				+ "**CPU and memory:** <!-- type your processor here -->, <!-- type how much memory your computer has here -->\n\n"
 				+ "**Game:** <!-- no project was open -->\n\n"
@@ -75,7 +79,7 @@ namespace Chimera.Tests.Client.Common
 				Files = [ new("game", "Edge EX.jar"), new("savedata", "rms.zip") ],
 				Settings = [ new("Screen Size", "360x640", "240x320") ],
 			});
-			StringAssert.Contains(several, "- savedata: rms.zip\n\n**Renderer and non-default settings:**\n- Screen Size: 360x640 (default: 240x320)");
+			StringAssert.Contains(several, "- savedata: rms.zip\n\n**Renderer and non-default settings:**\n- Renderer: none (the core has no renderer setting)\n- Screen Size: 360x640 (default: 240x320)");
 
 			var one = IssueReport.Text(new() { Build = Build, CoreName = "FreeJ2ME-Plus", Os = "x", Files = [ new("game", "Edge EX.jar") ], Settings = [ ] });
 			StringAssert.Contains(one, "\n\n**Game:** Edge EX.jar\n\n");
@@ -89,7 +93,8 @@ namespace Chimera.Tests.Client.Common
 		{
 			var text = IssueReport.Text(new() { Build = Build, CoreName = "SDLPoP", Os = "x", Files = [ ], Settings = [ ] });
 			StringAssert.Contains(text, "**Game:** the project has no files of its own\n");
-			StringAssert.EndsWith(text, "**Renderer and non-default settings:** every setting is at its default");
+			StringAssert.EndsWith(text, "**Renderer and non-default settings:**\n- Renderer: none (the core has no renderer setting)\n"
+				+ "- every other setting is at its default");
 		}
 
 		[TestMethod]
@@ -119,9 +124,9 @@ namespace Chimera.Tests.Client.Common
 			CollectionAssert.AreEqual(
 				new IssueReport.ChangedSetting[]
 				{
-					new("Renderer", "opengl-hw", "software"),
-					new("fast_boot", "true", "false"),
-					new("Speed", "1.5", "1"),
+					new("Renderer", "opengl-hw", "software", "renderer"),
+					new("fast_boot", "true", "false", "fast_boot"),
+					new("Speed", "1.5", "1", "speed"),
 				},
 				(System.Collections.ICollection) changed);
 		}
@@ -131,6 +136,38 @@ namespace Chimera.Tests.Client.Common
 		{
 			Assert.AreEqual(0, IssueReport.ChangedSettings(null).Count);
 			Assert.AreEqual(0, IssueReport.ChangedSettings(new WaterboxCoreSettings { Values = new() { ["a"] = 1 } }).Count);
+		}
+
+		[TestMethod]
+		public void TheRendererIsFoundByNameAtItsDefaultToo()
+		{
+			WaterboxCoreSettings settings = new()
+			{
+				Declarations =
+				[
+					new() { Name = "renderer", Display = "Renderer", Type = "enum", Options = [ "software", "opengl-hw" ], Default = "software" },
+					new() { Name = "scale", Type = "int", Default = 1L },
+				],
+				Values = new Dictionary<string, object> { ["renderer"] = "software", ["scale"] = 2 },
+			};
+			var renderer = IssueReport.NamedSetting(settings, IssueReport.RendererSettingName);
+			Assert.IsNotNull(renderer);
+			Assert.AreEqual(new IssueReport.ChangedSetting("Renderer", "software", "software", "renderer"), renderer);
+			Assert.IsNull(IssueReport.NamedSetting(settings, "nothing"));
+			Assert.IsNull(IssueReport.NamedSetting(null, IssueReport.RendererSettingName));
+
+			settings.Values["renderer"] = "opengl-hw";
+			Assert.AreEqual("opengl-hw (default: software)", IssueReport.RendererText(IssueReport.NamedSetting(settings, "renderer")));
+			Assert.AreEqual("none (the core has no renderer setting)", IssueReport.RendererText(null));
+		}
+
+		[TestMethod]
+		public void TheSystemIsNamedWithItsIdOnlyWhenTheyDiffer()
+		{
+			Assert.AreEqual("Game Boy Advance (GBA)", IssueReport.SystemText("Game Boy Advance", "GBA"));
+			Assert.AreEqual("GB", IssueReport.SystemText("GB", "GB"));
+			Assert.AreEqual("GB", IssueReport.SystemText("", "GB"));
+			Assert.AreEqual("Game Boy", IssueReport.SystemText("Game Boy", ""));
 		}
 
 		[TestMethod]

@@ -1061,7 +1061,16 @@ namespace Chimera.Client.GUI
 			var package = string.IsNullOrWhiteSpace(running)
 				? null
 				: _discoveredCorePackages.FirstOrDefault(pkg => running!.Equals(pkg.Sha1, StringComparison.OrdinalIgnoreCase));
-			return VersionReport.Text(VersionInfo.GetBuildName(), package?.Name, package?.DatedVersion);
+			var system = Emulator.IsNull() ? "" : IssueReport.SystemText(package?.SystemNameOf(Emulator.SystemId), Emulator.SystemId);
+			IssueReport.ChangedSetting renderer = null;
+			if (!Emulator.IsNull())
+			{
+				var settable = GetSettingsAdapterForLoadedCoreUntyped();
+				renderer = settable.HasSettings
+					? IssueReport.NamedSetting(settable.GetSettings() as Chimera.Emulation.Common.Waterbox.WaterboxSettingsBase, IssueReport.RendererSettingName)
+					: null;
+			}
+			return VersionReport.Text(VersionInfo.GetBuildName(), package?.Name, package?.DatedVersion, system, renderer);
 		}
 
 		/// <summary>
@@ -1114,16 +1123,20 @@ namespace Chimera.Client.GUI
 				for (var i = 0; i < _openProject.FileCount; i++) files.Add(new(_openProject.FileSlot(i), _openProject.FileName(i)));
 			}
 			IReadOnlyList<IssueReport.ChangedSetting> settings = null;
+			Chimera.Emulation.Common.Waterbox.WaterboxSettingsBase allSettings = null;
 			if (!Emulator.IsNull())
 			{
 				var settable = GetSettingsAdapterForLoadedCoreUntyped();
-				settings = IssueReport.ChangedSettings(settable.HasSettings ? settable.GetSettings() as Chimera.Emulation.Common.Waterbox.WaterboxSettingsBase : null);
+				allSettings = settable.HasSettings ? settable.GetSettings() as Chimera.Emulation.Common.Waterbox.WaterboxSettingsBase : null;
+				settings = IssueReport.ChangedSettings(allSettings);
 			}
 			return IssueReport.Text(new()
 			{
 				Build = VersionInfo.GetBuildName(),
 				CoreName = package?.Name,
 				CoreVersion = package?.DatedVersion,
+				System = Emulator.IsNull() ? "" : IssueReport.SystemText(package?.SystemNameOf(Emulator.SystemId), Emulator.SystemId),
+				Renderer = Emulator.IsNull() ? null : IssueReport.NamedSetting(allSettings, IssueReport.RendererSettingName),
 				Os = $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription.Trim()} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
 				Gpu = Emulator is IGpuRendered gpu ? gpu.GpuRenderer : "",
 				Cpu = Chimera.Emulation.Common.Engine.EngineSession.HostCpuName,

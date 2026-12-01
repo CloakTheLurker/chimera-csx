@@ -36,6 +36,7 @@
 			this.AddWithTextBranchButton = new System.Windows.Forms.Button();
 			this.AddBranchButton = new System.Windows.Forms.Button();
 			this.LoadBranchButton = new System.Windows.Forms.Button();
+			this.DeleteBranchButton = new System.Windows.Forms.Button();
 			this.BranchView = new Chimera.Client.GUI.InputRoll();
 			this.BranchesContextMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
 			this.AddBranchContextMenu = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
@@ -61,6 +62,7 @@
 			this.BookmarksBranchesGroupBox.Controls.Add(this.AddWithTextBranchButton);
 			this.BookmarksBranchesGroupBox.Controls.Add(this.AddBranchButton);
 			this.BookmarksBranchesGroupBox.Controls.Add(this.LoadBranchButton);
+			this.BookmarksBranchesGroupBox.Controls.Add(this.DeleteBranchButton);
 			this.BookmarksBranchesGroupBox.Controls.Add(this.BranchView);
 			this.BookmarksBranchesGroupBox.Dock = System.Windows.Forms.DockStyle.Fill;
 			this.BookmarksBranchesGroupBox.Location = new System.Drawing.Point(0, 0);
@@ -74,7 +76,7 @@
 			// 
 			this.UndoBranchButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.UndoBranchButton.Enabled = false;
-			this.UndoBranchButton.Location = new System.Drawing.Point(156, 247);
+			this.UndoBranchButton.Location = new System.Drawing.Point(141, 247);
 			this.UndoBranchButton.Name = "UndoBranchButton";
 			this.UndoBranchButton.Size = new System.Drawing.Size(24, 24);
 			this.UndoBranchButton.TabIndex = 6;
@@ -85,7 +87,7 @@
 			// 
 			this.JumpToBranchButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.JumpToBranchButton.Enabled = false;
-			this.JumpToBranchButton.Location = new System.Drawing.Point(126, 247);
+			this.JumpToBranchButton.Location = new System.Drawing.Point(114, 247);
 			this.JumpToBranchButton.Name = "JumpToBranchButton";
 			this.JumpToBranchButton.Size = new System.Drawing.Size(24, 24);
 			this.JumpToBranchButton.TabIndex = 5;
@@ -97,7 +99,7 @@
 			// 
 			this.UpdateBranchButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.UpdateBranchButton.Enabled = false;
-			this.UpdateBranchButton.Location = new System.Drawing.Point(96, 247);
+			this.UpdateBranchButton.Location = new System.Drawing.Point(87, 247);
 			this.UpdateBranchButton.Name = "UpdateBranchButton";
 			this.UpdateBranchButton.Size = new System.Drawing.Size(24, 24);
 			this.UpdateBranchButton.TabIndex = 4;
@@ -108,7 +110,7 @@
 			// AddWithTextBranchButton
 			// 
 			this.AddWithTextBranchButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-			this.AddWithTextBranchButton.Location = new System.Drawing.Point(36, 247);
+			this.AddWithTextBranchButton.Location = new System.Drawing.Point(33, 247);
 			this.AddWithTextBranchButton.Name = "AddWithTextBranchButton";
 			this.AddWithTextBranchButton.Size = new System.Drawing.Size(24, 24);
 			this.AddWithTextBranchButton.TabIndex = 2;
@@ -130,13 +132,24 @@
 			// 
 			this.LoadBranchButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.LoadBranchButton.Enabled = false;
-			this.LoadBranchButton.Location = new System.Drawing.Point(66, 247);
+			this.LoadBranchButton.Location = new System.Drawing.Point(60, 247);
 			this.LoadBranchButton.Name = "LoadBranchButton";
 			this.LoadBranchButton.Size = new System.Drawing.Size(24, 24);
 			this.LoadBranchButton.TabIndex = 3;
 			this.toolTip1.SetToolTip(this.LoadBranchButton, "Load Branch");
 			this.LoadBranchButton.UseVisualStyleBackColor = true;
 			this.LoadBranchButton.Click += new System.EventHandler(this.LoadBranchToolStripMenuItem_Click);
+			//
+			// DeleteBranchButton
+			//
+			this.DeleteBranchButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+			this.DeleteBranchButton.Enabled = false;
+			this.DeleteBranchButton.Location = new System.Drawing.Point(168, 247);
+			this.DeleteBranchButton.Name = "DeleteBranchButton";
+			this.DeleteBranchButton.Size = new System.Drawing.Size(24, 24);
+			this.DeleteBranchButton.TabIndex = 7;
+			this.DeleteBranchButton.UseVisualStyleBackColor = true;
+			this.DeleteBranchButton.Click += new System.EventHandler(this.RemoveBranchToolStripMenuItem_Click);
 			// 
 			// BranchView
 			// 
@@ -260,6 +273,7 @@
 		private System.Windows.Forms.Button AddWithTextBranchButton;
 		private System.Windows.Forms.Button AddBranchButton;
 		private System.Windows.Forms.Button LoadBranchButton;
+		private System.Windows.Forms.Button DeleteBranchButton;
 		private System.Windows.Forms.ToolTip toolTip1;
 		private Chimera.WinForms.Controls.ToolStripSeparatorEx toolStripSeparator2;
 		private System.Windows.Forms.Button JumpToBranchButton;

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.IO;
@@ -24,16 +25,22 @@ namespace Chimera.Client.GUI
 
 		private IMainFormForTools MainForm => Tastudio.MainForm;
 		private TasBranch _backupBranch;
+
+		/// <summary>The branches a Remove took, with the place each had, so one Undo puts them all back (upstream 692).</summary>
+		private readonly List<(int Index, TasBranch Branch)> _backupRemovals = new();
+
 		private BranchUndo _branchUndo = BranchUndo.None;
 
 		public void SetBackupMaxSteps(int value)
 		{
 			if (_backupBranch != null) _backupBranch.ChangeLog.MaxSteps = value;
+			foreach (var (_, branch) in _backupRemovals) branch.ChangeLog.MaxSteps = value;
 		}
 
 		public void ClearBackupBranch()
 		{
 			_backupBranch = null;
+			_backupRemovals.Clear();
 			UndoBranchToolStripMenuItem.Enabled = UndoBranchButton.Enabled = false;
 		}
 
@@ -59,6 +66,7 @@ namespace Chimera.Client.GUI
 			AddWithTextBranchButton.Image = Resources.AddEdit;
 			AddBranchButton.Image = Resources.Add;
 			LoadBranchButton.Image = Resources.Debugger;
+			DeleteBranchButton.Image = Resources.Delete;
 			AddBranchContextMenu.Image = Resources.Add;
 			AddBranchWithTextContextMenuItem.Image = Resources.AddEdit;
 			LoadBranchContextMenuItem.Image = Resources.Debugger;
@@ -82,6 +90,15 @@ namespace Chimera.Client.GUI
 			else
 			{
 				toolTip1.SetToolTip(AddBranchButton, "Add Branch");
+			}
+
+			if (config.HotkeyBindings["Delete Branch"].Length > 0)
+			{
+				toolTip1.SetToolTip(DeleteBranchButton, $"Remove Branch ({config.HotkeyBindings["Delete Branch"]})");
+			}
+			else
+			{
+				toolTip1.SetToolTip(DeleteBranchButton, "Remove Branch");
 			}
 		}
 
@@ -224,7 +241,12 @@ namespace Chimera.Client.GUI
 		}
 
 		/// <summary>State files no branch names any more - and not the undo's either - are removed: they can be gigabytes each.</summary>
-		private void TidyBranchStates() => Movie.RemoveUnusedBranchStates(_backupBranch?.StateFile);
+		private void TidyBranchStates()
+		{
+			var keep = _backupRemovals.Select(static r => r.Branch.StateFile).ToList();
+			if (_backupBranch?.StateFile is { } one) keep.Add(one);
+			Movie.RemoveUnusedBranchStates(keep.Where(static s => s is not null).ToArray());
+		}
 
 		/// <summary>
 		/// Writes the state a branch needs after it was reached by replaying,
@@ -347,6 +369,7 @@ namespace Chimera.Client.GUI
 			// What "Undo Branch Load" goes back to. For a machine whose state is hundreds of
 			// megabytes that is a second state written on EVERY load, to serve an undo that is
 			// rarely used; such a backup keeps its input alone and the undo replays to it.
+			_backupRemovals.Clear();
 			_backupBranch = CreateBranch(withState: _lastStateBytes < UndoKeepsStateBelow, title: KeepingForUndoTitle);
 
 			var currentHashes = Branches.Select(b => b.Uuid.GetHashCode()).ToList();
@@ -387,6 +410,7 @@ namespace Chimera.Client.GUI
 			var updated = Branches[index];
 			Branches.Current = index;
 
+			_backupRemovals.Clear();
 			_backupBranch = updated.Clone();
 			UndoBranchToolStripMenuItem.Enabled = UndoBranchButton.Enabled = true;
 			UndoBranchToolStripMenuItem.Text = "Undo Branch Update";
@@ -430,6 +454,7 @@ namespace Chimera.Client.GUI
 
 			if (EditBranchTextPopUp(index))
 			{
+				_backupRemovals.Clear();
 				_backupBranch = SelectedBranch.Clone();
 				_backupBranch.UserText = oldText;
 				UndoBranchToolStripMenuItem.Enabled = UndoBranchButton.Enabled = true;
@@ -455,9 +480,12 @@ namespace Chimera.Client.GUI
 
 			var indices = BranchView.SelectedRows.ToList();
 			var branches = Branches.ToList();
+			_backupBranch = null;
+			_backupRemovals.Clear();
 			foreach (var index in indices)
 			{
-				_backupBranch =  branches[index].Clone();
+				// each picked branch, and where it was, so one Undo puts them all back
+				_backupRemovals.Add((index, branches[index].Clone()));
 				Branches.Remove(branches[index]);
 				Tastudio.BranchRemovedCallback?.Invoke(index);
 				Tastudio.MainForm.AddOnScreenMessage($"Removed branch {index + 1}");
@@ -510,9 +538,20 @@ namespace Chimera.Client.GUI
 			}
 			else if (_branchUndo == BranchUndo.Remove)
 			{
-				Branches.Add(_backupBranch);
+				// the places were taken before the removals, so putting them back in
+				// the order they came out restores the list as it was (upstream 692)
+				foreach (var (index, branch) in _backupRemovals.OrderBy(static r => r.Index))
+				{
+					var at = System.Math.Min(index, Branches.Count);
+					Branches.Insert(at, branch);
+					Tastudio.BranchSavedCallback?.Invoke(at);
+				}
+				if (_backupRemovals.Count is not 0)
+				{
+					Movie.FlagChanges();
+					Movie.OfferBranchStates();
+				}
 				BranchView.RowCount = Branches.Count;
-				Tastudio.BranchSavedCallback?.Invoke(Branches.IndexOf(_backupBranch));
 				Tastudio.MainForm.AddOnScreenMessage("Branch Removal canceled");
 			}
 
@@ -619,6 +658,7 @@ namespace Chimera.Client.GUI
 				LoadBranchButton.Enabled =
 				JumpToBranchButton.Enabled =
 					BranchView.SelectedRows.CountIsExactly(1);
+			DeleteBranchButton.Enabled = BranchView.AnyRowsSelected;
 		}
 
 		private void Select(int index, bool value)

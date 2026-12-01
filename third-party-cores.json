@@ -1,0 +1,54 @@
+{
+  "_comment": "Third-party cores: Chimera cores published from their own repositories, apart from the official roster. This project lists them for information only. It does not make, maintain or support them, and their issues go to their own repositories. The documentation and the website list them apart from the official cores (official-cores.json). Nothing reads this file to download or check a core. A row carries the core's name, its author, its repository, whether it is a game core, and each system's id and the core's own name for it, as its package declares them.",
+  "formatVersion": 1,
+  "cores": [
+    {
+      "id": "unrealspeccyp",
+      "name": "UnrealSpeccyP",
+      "author": "CloakTheLurker",
+      "systems": [
+        { "id": "ZXS", "name": "ZX Spectrum 128K" },
+        { "id": "ZXS48", "name": "ZX Spectrum 48K" }
+      ],
+      "repo": "CloakTheLurker/chimera-core-unrealspeccyp"
+    },
+    {
+      "id": "gens",
+      "name": "Gens-Rerecording",
+      "author": "DmytroM1998",
+      "systems": [
+        { "id": "GEN", "name": "Mega Drive / Genesis" }
+      ],
+      "repo": "DmytroM1998/chimera-core-gens"
+    },
+    {
+      "id": "np2kai",
+      "name": "NP2kai",
+      "author": "ShinobiWannabe",
+      "systems": [
+        { "id": "PC9821", "name": "NEC PC-9801 / PC-9821, IA-32 CPU" },
+        { "id": "PC98", "name": "NEC PC-9801, 286 CPU" }
+      ],
+      "repo": "ShinobiWannabe/chimera-core-np2kai"
+    },
+    {
+      "id": "zxpoly",
+      "name": "ZX-Poly",
+      "author": "CloakTheLurker",
+      "systems": [
+        { "id": "ZXPOLY", "name": "ZX-Poly" }
+      ],
+      "repo": "CloakTheLurker/chimera-core-zxpoly"
+    },
+    {
+      "id": "srb2",
+      "name": "SRB2",
+      "author": "P-AS",
+      "systems": [
+        { "id": "SRB2", "name": "Sonic Robo Blast 2" }
+      ],
+      "kind": "game",
+      "repo": "P-AS/chimera-core-srb2"
+    }
+  ]
+}

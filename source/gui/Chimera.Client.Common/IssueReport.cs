@@ -29,7 +29,11 @@ namespace Chimera.Client.Common
 		public sealed record ProjectFile(string Slot, string Name);
 
 		/// <summary>A setting whose value is not the core's default.</summary>
-		public sealed record ChangedSetting(string Name, string Value, string Default);
+		/// <param name="Key">the package's name for it, which the report uses to tell the renderer from the rest</param>
+		public sealed record ChangedSetting(string Name, string Value, string Default, string Key = "");
+
+		/// <summary>The name a package gives its renderer setting, the one New Project offers as the renderer.</summary>
+		public const string RendererSettingName = "renderer";
 
 		/// <summary>What is known when the window opens. Everything may be missing.</summary>
 		public sealed class Facts
@@ -63,6 +67,12 @@ namespace Chimera.Client.Common
 
 			/// <summary>The running core's settings that are not at their default, or null when no core runs.</summary>
 			public IReadOnlyList<ChangedSetting>? Settings { get; init; }
+
+			/// <summary>The system the core runs, as the package names it and with its id when they differ, or empty.</summary>
+			public string System { get; init; } = "";
+
+			/// <summary>The setting the package names "renderer", at its default or not; null when it declares none.</summary>
+			public ChangedSetting? Renderer { get; init; }
 		}
 
 		/// <summary>
@@ -78,6 +88,10 @@ namespace Chimera.Client.Common
 			List<string> fields = new();
 			fields.AddRange(VersionReport.Text(facts.Build, facts.CoreName, facts.CoreVersion).Split('\n'));
 			if (string.IsNullOrWhiteSpace(facts.CoreName)) fields.Add("**Core and version:** <!-- no core was running -->");
+			// which system, for a core that runs several (issue 698)
+			fields.Add("**System:** " + (string.IsNullOrWhiteSpace(facts.CoreName)
+				? "<!-- no core was running -->"
+				: string.IsNullOrWhiteSpace(facts.System) ? "<!-- the core did not say -->" : facts.System));
 
 			var os = string.IsNullOrWhiteSpace(facts.Os) ? "<!-- type your operating system here -->" : facts.Os.Trim();
 			var gpu = string.IsNullOrWhiteSpace(facts.Gpu)
@@ -103,11 +117,17 @@ namespace Chimera.Client.Common
 
 			StringBuilder settings = new("**Renderer and non-default settings:**");
 			if (facts.Settings is null) settings.Append(" <!-- no core was running -->");
-			else if (facts.Settings.Count is 0) settings.Append(" every setting is at its default");
-			else foreach (var setting in facts.Settings)
+			else
 			{
-				settings.Append("\n- ").Append(setting.Name).Append(": ").Append(setting.Value)
-					.Append(" (default: ").Append(setting.Default).Append(')');
+				// the renderer always has a line, at its default too (issue 698); the rest when changed
+				settings.Append("\n- Renderer: ").Append(RendererText(facts.Renderer));
+				var changed = facts.Settings.Where(static s => s.Key != RendererSettingName).ToList();
+				if (changed.Count is 0) settings.Append("\n- every other setting is at its default");
+				else foreach (var setting in changed)
+				{
+					settings.Append("\n- ").Append(setting.Name).Append(": ").Append(setting.Value)
+						.Append(" (default: ").Append(setting.Default).Append(')');
+				}
 			}
 			fields.Add(settings.ToString());
 
@@ -117,6 +137,23 @@ namespace Chimera.Client.Common
 		/// <summary>A file as the Game field lists it: its slot, and its name.</summary>
 		private static string Named(ProjectFile file, bool alone)
 			=> alone && string.Equals(file.Slot, "game", StringComparison.OrdinalIgnoreCase) ? file.Name : $"{file.Slot}: {file.Name}";
+
+		/// <summary>The system as a report names it: the package's name and its id, when they differ.</summary>
+		public static string SystemText(string? name, string? id)
+		{
+			name = name?.Trim() ?? "";
+			id = id?.Trim() ?? "";
+			if (name.Length is 0) return id;
+			return id.Length is 0 || string.Equals(id, name, StringComparison.Ordinal) ? name : $"{name} ({id})";
+		}
+
+		/// <summary>A renderer's line: its value and its default, or that the core declares none.</summary>
+		public static string RendererText(ChangedSetting? renderer)
+			=> renderer is null
+				? "none (the core has no renderer setting)"
+				: string.Equals(renderer.Value, renderer.Default, StringComparison.Ordinal)
+					? $"{renderer.Value} (the default)"
+					: $"{renderer.Value} (default: {renderer.Default})";
 
 		/// <summary>
 		/// The settings whose value differs from what the core declares as the
@@ -134,9 +171,29 @@ namespace Chimera.Client.Common
 				var value = Shown(declaration.Edited(declaration.Coerce(raw)));
 				var standard = Shown(declaration.Edited(declaration.DefaultValue));
 				if (string.Equals(value, standard, StringComparison.Ordinal)) continue;
-				changed.Add(new(declaration.DisplayName ?? declaration.Key, value, standard));
+				changed.Add(new(declaration.DisplayName ?? declaration.Key, value, standard, declaration.Name!));
 			}
 			return changed;
+		}
+
+		/// <summary>
+		/// One setting by the package's own name, whether or not it is at its
+		/// default, under the name its settings page shows; null when the core
+		/// declares none of that name (issue 698).
+		/// </summary>
+		public static ChangedSetting? NamedSetting(WaterboxSettingsBase? settings, string name)
+		{
+			if (settings?.Declarations is not { } declarations) return null;
+			foreach (var declaration in declarations)
+			{
+				if (!string.Equals(declaration.Name, name, StringComparison.Ordinal)) continue;
+				var standard = Shown(declaration.Edited(declaration.DefaultValue));
+				var value = settings.Values is not null && settings.Values.TryGetValue(declaration.Key, out var raw)
+					? Shown(declaration.Edited(declaration.Coerce(raw)))
+					: standard;
+				return new(declaration.DisplayName ?? declaration.Key, value, standard, declaration.Name!);
+			}
+			return null;
 		}
 
 		/// <summary>A value as a settings file writes it: no thousands separators, a dot for decimals.</summary>

@@ -123,7 +123,24 @@ One game each, run from the game's own files ([docs/game-cores.md](docs/game-cor
 | [OpenGMK](https://github.com/ToolAssisted-run/chimera-core-opengmk) | GameMaker 8.0 and 8.1 games, from your own game's .exe |
 | [OpenSurge](https://github.com/ToolAssisted-run/chimera-core-opensurge) | Surge the Rabbit (included) and games made with the Open Surge Engine |
 
-SRB2 (Sonic Robo Blast 2) is published by its author, P-AS, from [their own repository](https://github.com/P-AS/chimera-core-srb2), so it is not in the official roster.
+### Third-party cores
+
+Made and published from their own repositories, apart from the official roster, and listed here for information only. This project does not maintain or support them: report a problem with one in its own repository.
+
+#### Emulation
+
+| Core | Author | Systems |
+| --- | --- | --- |
+| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
+| [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) | [DmytroM1998](https://github.com/DmytroM1998) | Mega Drive / Genesis |
+| [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) | [ShinobiWannabe](https://github.com/ShinobiWannabe) | NEC PC-9801 / PC-9821 (IA-32 CPU), NEC PC-9801 (286 CPU) |
+| [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
+
+#### Games
+
+| Core | Author | Games |
+| --- | --- | --- |
+| [SRB2](https://github.com/P-AS/chimera-core-srb2) | [P-AS](https://github.com/P-AS) | Sonic Robo Blast 2 |
 
 ## Documentation
 

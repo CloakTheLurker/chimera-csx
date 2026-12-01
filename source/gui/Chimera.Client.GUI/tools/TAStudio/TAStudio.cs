@@ -1778,6 +1778,21 @@ namespace Chimera.Client.GUI
 		}
 
 		private bool _suspendEditLogic;
+
+		/// <summary>
+		/// The movie's input from this frame on was replaced - by a person's edit or by
+		/// a branch - so what the core said about each frame's read of it is not known
+		/// any more, until the frames run again (issue 691). A core that cannot say
+		/// whether it read its input has nothing to forget.
+		/// </summary>
+		public static void ForgetInputReadsFrom(IEmulator emulator, int frame)
+		{
+			if (emulator is not null && emulator.CanPollInput())
+			{
+				emulator.AsInputPollable().ForgetInputReadsFrom(frame);
+			}
+		}
+
 		public void LoadBranch(TasBranch branch)
 		{
 			if (Settings.OldControlSchemeForBranches && !TasPlaybackBox.RecordingMode)
@@ -1796,6 +1811,7 @@ namespace Chimera.Client.GUI
 				_suspendEditLogic = true;
 				CurrentTasMovie.LoadBranch(branch);
 				_suspendEditLogic = false;
+				ForgetInputReadsFrom(Emulator, branch.Frame);
 				ReplayToBranchFrame(branch,
 					"This branch has no saved state beside the project; replaying to its frame instead.",
 					$"No saved state for this branch: replaying to frame {branch.Frame}.");
@@ -1805,6 +1821,7 @@ namespace Chimera.Client.GUI
 			_suspendEditLogic = true;
 			CurrentTasMovie.LoadBranch(branch);
 			_suspendEditLogic = false;
+			ForgetInputReadsFrom(Emulator, branch.Frame);
 			try
 			{
 				LoadBranchState(branch, CurrentTasMovie.Branches.IndexOf(branch));

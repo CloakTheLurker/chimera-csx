@@ -1120,6 +1120,10 @@ namespace Chimera.Client.GUI
 
 			if (_suspendEditLogic) return false;
 
+			// The input from this frame on is not what the core last ran, so what it
+			// said about each frame's read of it is not known any more (issue 691).
+			ForgetInputReadsFrom(Emulator, frame);
+
 			// Recording multiple frames, or auto-extending the movie, while unpaused should count as a single undo action.
 			if (CurrentTasMovie.LastEditWasRecording && !MainForm.EmulatorPaused)
 			{

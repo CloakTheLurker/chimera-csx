@@ -23,5 +23,13 @@
 		bool IsLagFrame { get; set; }
 
 		IInputCallbackSystem InputCallbacks { get; }
+
+		/// <summary>
+		/// The frontend replaced the movie's input from this frame on, so what the
+		/// core said about each frame's read of it is no longer known there until
+		/// the frames run again (issue 691). A core that cannot say whether it read
+		/// its input has nothing to forget and does nothing.
+		/// </summary>
+		void ForgetInputReadsFrom(int frame);
 	}
 }

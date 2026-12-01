@@ -230,6 +230,9 @@ namespace Chimera.Tests.Client.Common.Movie
 		public int LagCount { get; set; }
 		public bool IsLagFrame { get; set; }
 
+		/// <summary>This core says nothing about which frames read the input, so there is nothing to forget.</summary>
+		public void ForgetInputReadsFrom(int frame) { }
+
 		private InputCallbackSystem _inputCallbacks = new();
 		public IInputCallbackSystem InputCallbacks => _inputCallbacks;
 

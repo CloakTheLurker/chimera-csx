@@ -864,6 +864,9 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract int ce_session_frame_advance(IntPtr session, ulong buttons, int render);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_session_input_forget(IntPtr session, long from);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_session_video(IntPtr session);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -2843,6 +2846,16 @@ namespace Chimera.Emulation.Common.Engine
 			}
 			Stopped = null;
 			return lag is not 0;
+		}
+
+		/// <summary>
+		/// The frontend replaced the movie's input from this frame on: what the engine
+		/// noted about each frame's read of it is not known any more, until the frames
+		/// run again (issue 691).
+		/// </summary>
+		public void ForgetInputReadsFrom(int frame)
+		{
+			if (!Disposed) E.ce_session_input_forget(Live, frame);
 		}
 
 		/// <summary>Why the last frame did not run - the core's machine is dead - or null when it ran.</summary>

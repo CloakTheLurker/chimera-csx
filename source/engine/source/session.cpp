@@ -982,6 +982,14 @@ struct ce_session
 	ce_movie_log *movie = nullptr;
 	int32_t movieMode = 0; // 0 none, 1 play, 2 record, 3 finished
 	int64_t frame = 0;
+	/* Whether the game read its input on each frame of the movie it ran (issue
+	 * 691): kInputRead, kInputNotRead (a lag frame) or kInputUnknown. The
+	 * machine's thread's. A frame the session has not run, or one an edit
+	 * replaced, is unknown. */
+	static constexpr int8_t kInputUnknown = -1, kInputNotRead = 0, kInputRead = 1;
+	std::vector<int8_t> inputReads;
+	void noteInputRead(int64_t at, int32_t lag);
+	void forgetInputReads(int64_t from);
 	std::string mnemonics; // one char per button, for generated entries
 	chimera::EntryLayout layout; // the Bk2 entry order (see movie_entry.hpp)
 	/* The movie's own columns, when its LogKey names them: lines are read and
@@ -1669,6 +1677,7 @@ int32_t ce_session::advanceCore(const uint8_t *buttons, int32_t render)
 	 * is not counted, recorded or stored, as one that died in FrameAdvance is
 	 * not (2026-10-18). */
 	const int32_t lag = inputWasRead != nullptr && inputWasRead() == 0 ? 1 : 0;
+	noteInputRead(frame, lag);
 	int32_t nsamp = getAudioSampleCount != nullptr ? getAudioSampleCount() : cfg.samplesPerFrame;
 	if (nsamp < 0) nsamp = 0;
 	if (nsamp > cfg.samplesPerFrame) nsamp = cfg.samplesPerFrame;
@@ -1709,6 +1718,20 @@ int32_t ce_session::advanceCore(const uint8_t *buttons, int32_t render)
 	ce_gl_release();
 	trace(lag, render);
 	return lag;
+}
+
+void ce_session::noteInputRead(int64_t at, int32_t lag)
+{
+	if (at < 0) return;
+	if (static_cast<size_t>(at) >= inputReads.size()) inputReads.resize(static_cast<size_t>(at) + 1, kInputUnknown);
+	/* a core that cannot say is not taken to have read it */
+	inputReads[static_cast<size_t>(at)] = inputWasRead == nullptr ? kInputUnknown : lag != 0 ? kInputNotRead : kInputRead;
+}
+
+void ce_session::forgetInputReads(int64_t from)
+{
+	if (from < 0) from = 0;
+	if (static_cast<size_t>(from) < inputReads.size()) inputReads.resize(static_cast<size_t>(from));
 }
 
 void ce_session::greenzoneCapture()
@@ -3041,6 +3064,7 @@ int32_t ce_session_frame_advance(ce_session *s, uint64_t buttons, int32_t render
 	}
 	/* asked before the frame is counted: the core can die in it (advanceCore) */
 	const int32_t lag = s->inputWasRead != nullptr && s->inputWasRead() == 0 ? 1 : 0;
+	if (s->machineFrame >= 0) s->noteInputRead(s->machineFrame, lag);
 	/* a core that reports its own count may produce a different number every
 	 * frame (blip resamplers do); the declared samplesPerFrame is the buffer
 	 * we must not overrun */
@@ -3073,6 +3097,17 @@ int32_t ce_session_frame_advance(ce_session *s, uint64_t buttons, int32_t render
 	ce_gl_release();
 	s->trace(lag, render);
 	return lag;
+}
+
+int32_t ce_session_input_read(const ce_session *s, int64_t frame)
+{
+	if (s == nullptr || frame < 0 || static_cast<size_t>(frame) >= s->inputReads.size()) return -1;
+	return s->inputReads[static_cast<size_t>(frame)];
+}
+
+void ce_session_input_forget(ce_session *s, int64_t from)
+{
+	if (s != nullptr) s->forgetInputReads(from);
 }
 
 const uint32_t *ce_session_video(const ce_session *s) { return s->videoBuf.data(); }
@@ -4114,6 +4149,7 @@ int32_t ce_session_movie_load(ce_session *s, const ce_movie_log *log)
 			}
 		}
 		s->history.invalidateAfter(agree);
+		s->forgetInputReads(agree);
 		/* and the pictures kept for frames past it, which were drawn for the
 		 * input the new log replaces (engine analysis, 2026-10-18) */
 		s->pictures.dropAfter(agree);

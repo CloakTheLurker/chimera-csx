@@ -66,6 +66,7 @@ env -u DISPLAY bash tests/ui/run-ui-tests.sh     # the interface tests
 ```
 
 - `meson install -C build/meson-linux` first: the managed tests and the witness load `build/dll/libchimera.so`, which only the install refreshes.
+- On Windows the managed tests load `build/tests/libchimera.dll`. A build of the solution does not copy it: after `meson install -C build/meson-windows`, copy it there too, or every test that opens a core fails with `Could not find the symbol` for the newest export.
 - `run-ui-tests.sh` does not build. After a C# change run `dotnet build ... --no-incremental` first, and distrust a test count that did not move.
 - After editing the synthetic core (`tests/synth/package-box/`), run `tests/synth/package-box/build-box.sh` and then `tests/synth/build-package.sh`, or the witness runs the old package.
 - A change to the engine or to miniBox must also compile for Windows (`meson compile -C build/meson-windows`).

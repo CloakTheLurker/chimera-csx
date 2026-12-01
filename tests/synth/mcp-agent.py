@@ -236,6 +236,13 @@ check("controls lists the buttons in order", names[:4] == ["P1 Up", "P1 Down", "
 got = facts("get_input", count=40)["entries"] + facts("get_input", **{"from": 40, "count": 1000})["entries"]
 check("get_input returns the movie's lines", got == movie)
 check("get_input past the end returns nothing", facts("get_input", **{"from": len(movie) + 5})["entries"] == [])
+# whether the game read its input on each frame (issue 691), one value a line.
+# The machine has run them all, save a window that began on the saved state an
+# earlier run of this project left (the witness's runs share a cache folder)
+seen = facts("get_input", count=1000)
+polled = seen.get("polled") or []
+check("get_input says per frame whether the game read its input: %s" % polled,
+      len(polled) == len(movie) and all(p in (True, False) or (window and p is None) for p in polled))
 error, text, _ = call("get_input", count=5000)
 check("get_input refuses more than 1000 frames", error and "1000" in text)
 
@@ -448,6 +455,34 @@ if holder and changes:
     check("the input moved later", all_input()[2:] == movie)
     check("delete_frames shortens it again", facts("delete_frames", frame=0, count=2).get("movie_length") == last)
     check("the input is the movie's again", all_input() == movie)
+    # whether the game read its input on each frame (issue 691): played, not
+    # sought, since a seek may load a saved state and run nothing, while
+    # advance_until runs the frames and makes them known
+    steps = {"domain": "RAM", "address": 4, "type": "u32"}
+    facts("seek", frame=0)
+    played = facts("advance_until", op="equal", value=999999, **steps)
+    check("the movie plays to its end", played.get("stopped_at") == "movie_end" and played.get("frame") == last)
+    known = facts("get_input", count=30).get("polled") or []
+    check("get_input says per frame whether the game read its input: %s" % known,
+          len(known) == 30 and None not in known and set(known) <= {True, False})
+    further = facts("get_input", **{"from": 40, "count": last - 40}).get("polled") or []
+    check("and the same further in: %s" % further,
+          len(further) == last - 40 and None not in further and set(further) <= {True, False})
+    # an edit: what its frames were is told, and nothing from it on is known
+    # until the frames run with the new input
+    flipped = [line[:5] + ("." if line[5] == "A" else "A") + line[6:] for line in movie[20:25]]
+    wrote = facts("set_input", frame=20, entries=flipped)
+    check("set_input's 'polled_before' is what get_input said of those frames", wrote.get("polled_before") == known[20:25])
+    check("set_input's 'polled' says they have not run with their new input", wrote.get("polled") == [None] * 5)
+    check("nor has any frame after them, and those before are as they were",
+          facts("get_input", count=30).get("polled") == known[:20] + [None] * 10)
+    check("the input is not the movie's until undone", all_input() != movie)
+    facts("undo")
+    check("an undo's frames are not known until they run", facts("get_input", count=30).get("polled")[20:] == [None] * 10)
+    check("the input is the movie's once more", all_input() == movie)
+    facts("seek", frame=0)
+    facts("advance_until", op="equal", value=999999, **steps)
+    check("frames that have run again are known again", facts("get_input", count=30).get("polled") == known)
     # a marker, and branches
     facts("add_marker", frame=9, text="placed by the witness")
     placed = [m for m in facts("list_markers").get("markers", []) if m.get("placed_by_user")]

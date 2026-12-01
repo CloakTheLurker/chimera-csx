@@ -73,8 +73,13 @@ namespace Chimera.Client.GUI
 
 			public void PlayUntil(int frame)
 			{
+				// The frames are played, not sought: a seek may load a saved state and
+				// skip the frames between, while advance_until promises to stop on the
+				// first frame to meet its condition. A frame that plays is also one whose
+				// read of the input the engine notes, which is what get_input's "polled"
+				// reports (issue 691).
 				_main._mcpAsked = (Frame, frame, true);
-				_main.Tools.TAStudio.GoToFrame(frame);
+				_main.Tools.TAStudio.GoToFrame(frame, skipLoadState: true);
 			}
 
 			public void PlayFrames(int frames) => _main.McpPlayFrames(frames);

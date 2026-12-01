@@ -886,5 +886,12 @@ namespace Chimera.Emulation.Common.Waterbox
 #pragma warning disable CA1065 // the convention for a feature a core lacks is to throw NIE
 			=> _inputCallbacks ?? throw new NotImplementedException($"{_cfg.CoreName} does not report its reads of the controls");
 #pragma warning restore CA1065
+
+		/// <summary>
+		/// The frontend replaced the movie's input from this frame on: what the engine
+		/// noted about each frame's read of it is not known any more, until the frames
+		/// run again (issue 691).
+		/// </summary>
+		public void ForgetInputReadsFrom(int frame) => _session.ForgetInputReadsFrom(frame);
 	}
 }

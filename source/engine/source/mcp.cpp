@@ -53,7 +53,10 @@ const McpTool kTools[] = {
 	{ "get_input",
 	  "The movie's input for a range of frames, one line a frame, as the movie file holds it. "
 	  "'key' names the columns: groups are separated by '|', a '.' is a button not pressed, a letter is a button pressed, "
-	  "and an axis is a number. At most 1000 frames a call.",
+	  "and an axis is a number. At most 1000 frames a call. 'polled' has one value a line, whether the game "
+	  "read its input on that frame: true it did, false it did not (a lag frame: input on it changes nothing), null not "
+	  "known (the frame has not run since its input, or an earlier frame's, last changed, or not "
+	  "in this session, or the core does not say; advance_until plays frames and makes them known, while seek may load a saved state and not run them).",
 	  "{\"type\":\"object\",\"properties\":{"
 	  "\"from\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The first frame. 0 when left out.\"},"
 	  "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000,\"description\":\"How many frames. 100 when left out.\"}"
@@ -212,7 +215,9 @@ const McpTool kTools[] = {
 	  true, true },
 	{ "set_input",
 	  "Replaces the movie's input from a frame on, one line a frame in the form get_input returns. "
-	  "Frames past the movie's end are added. It is one step in the undo history. At most 1000 frames a call.",
+	  "Frames past the movie's end are added. It is one step in the undo history. At most 1000 frames a call. "
+	  "The answer has one value a line written in 'polled', as get_input's (null until the machine runs the frame with its "
+	  "new input), and in 'polled_before', what it was just before (false: a lag frame, the game did not read its input there).",
 	  "{\"type\":\"object\",\"properties\":{"
 	  "\"frame\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The first frame to replace.\"},"
 	  "\"entries\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"maxItems\":1000}"
@@ -850,6 +855,8 @@ struct WaitingCall
 	std::string tool;
 	std::string arguments;
 	std::string prepared;  /* the arguments as the frontend was handed them, for a call it runs */
+	std::string polledBefore; /* set_input: "polled" of its frames before it, as JSON (issue 691) */
+	int64_t editFrom = -1;    /* the earliest frame an edit replaced, -1 for no edit (issue 691) */
 	std::chrono::steady_clock::time_point at;
 };
 
@@ -1142,7 +1149,100 @@ McpResult toolControls(ce_session *s, const ce_movie_log *log)
 	return textResult(out);
 }
 
-McpResult toolGetInput(const ce_movie_log *log, const cJSON *arguments)
+/* get_input's "polled" (issue 691), one value a frame: true the game read its
+ * input on it, false it did not (a lag frame), null not known */
+cJSON *polledList(const ce_session *s, int64_t from, int64_t count)
+{
+	cJSON *list = cJSON_CreateArray();
+	for (int64_t frame = from; frame < from + count; frame++)
+	{
+		const int32_t read = ce_session_input_read(s, frame);
+		cJSON_AddItemToArray(list, read < 0 ? cJSON_CreateNull() : cJSON_CreateBool(read > 0));
+	}
+	return list;
+}
+
+/* the frame and the line count of a prepared set_input step (0 for another
+ * edit), which is what "polled" and "polled_before" cover */
+bool editLines(const std::string &prepared, int64_t &frame, int64_t &count)
+{
+	cJSON *step = cJSON_Parse(prepared.c_str());
+	const cJSON *at = cJSON_GetObjectItemCaseSensitive(step, "frame");
+	const cJSON *entries = cJSON_GetObjectItemCaseSensitive(step, "entries");
+	frame = cJSON_IsNumber(at) ? static_cast<int64_t>(at->valuedouble) : -1;
+	count = cJSON_IsArray(entries) ? cJSON_GetArraySize(entries) : 0;
+	cJSON_Delete(step);
+	return frame >= 0 && count > 0;
+}
+
+/* the earliest frame any prepared edit replaces, -1 for no edit */
+int64_t editFrom(const std::string &prepared)
+{
+	cJSON *step = cJSON_Parse(prepared.c_str());
+	const cJSON *at = cJSON_GetObjectItemCaseSensitive(step, "frame");
+	const int64_t frame = cJSON_IsNumber(at) ? static_cast<int64_t>(at->valuedouble) : -1;
+	cJSON_Delete(step);
+	return frame;
+}
+
+std::string polledBefore(const ce_session *s, const std::string &prepared)
+{
+	int64_t frame = 0, count = 0;
+	if (!editLines(prepared, frame, count)) return "";
+	cJSON *list = polledList(s, frame, count);
+	const std::string out = printJson(list);
+	cJSON_Delete(list);
+	return out;
+}
+
+/* set_input's answer, with what is known of its frames now, and what was
+ * before it (issue 691) */
+std::string withPolled(const ce_session *s, const std::string &prepared, const std::string &before, const std::string &answer)
+{
+	int64_t frame = 0, count = 0;
+	if (!editLines(prepared, frame, count)) return answer;
+	cJSON *facts = cJSON_Parse(answer.c_str());
+	if (!cJSON_IsObject(facts))
+	{
+		cJSON_Delete(facts);
+		return answer;
+	}
+	cJSON_AddItemToObject(facts, "polled", polledList(s, frame, count));
+	cJSON *was = cJSON_Parse(before.c_str());
+	if (was != nullptr) cJSON_AddItemToObject(facts, "polled_before", was);
+	const std::string out = printJson(facts);
+	cJSON_Delete(facts);
+	return out;
+}
+
+/* An edit was made (issue 691): what was noted of the frames it replaced is
+ * not known any more, until they run again. */
+void forgetEdit(ce_session *s, const WaitingCall &call)
+{
+	if (s == nullptr || call.editFrom < 0) return;
+	ce_session_input_forget(s, call.editFrom);
+}
+
+/* An edit's answer, with what is known of the frames it wrote now, and what
+ * was known of them before it (issue 691). Only set_input writes lines: the
+ * other edits amount to one. */
+McpResult withPolledResult(ce_session *s, const McpResult &result, const WaitingCall &call)
+{
+	if (result.isError || call.tool != "set_input") return result;
+	cJSON *content = cJSON_Parse(result.content.c_str());
+	const cJSON *text = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(content, 0), "text");
+	if (!cJSON_IsString(text))
+	{
+		cJSON_Delete(content);
+		return result;
+	}
+	McpResult out = result;
+	out.content = mcpTextContent(withPolled(s, call.prepared, call.polledBefore, text->valuestring));
+	cJSON_Delete(content);
+	return out;
+}
+
+McpResult toolGetInput(ce_session *s, const ce_movie_log *log, const cJSON *arguments)
 {
 	if (log == nullptr) return mcpError("No movie is open in Chimera.");
 	int64_t from = 0, count = 0;
@@ -1162,6 +1262,7 @@ McpResult toolGetInput(const ce_movie_log *log, const cJSON *arguments)
 	}
 	cJSON_AddNumberToObject(out, "count", cJSON_GetArraySize(entries));
 	cJSON_AddItemToObject(out, "entries", entries);
+	cJSON_AddItemToObject(out, "polled", polledList(s, from, cJSON_GetArraySize(entries)));
 	return textResult(out);
 }
 
@@ -2417,7 +2518,7 @@ McpResult runEngineTool(Service &sv, const std::string &tool, ce_session *s, con
 		}
 		return result;
 	}
-	if (tool == "get_input") return toolGetInput(log, arguments);
+	if (tool == "get_input") return toolGetInput(s, log, arguments);
 	if (tool == "list_cores" || tool == "describe_core")
 	{
 		std::vector<std::string> folders;
@@ -2582,7 +2683,21 @@ McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson
 	McpResult refusal;
 	if (isEdit(tool) && !prepareEdit(s, log, true, -1, hostTool, hostArguments, refusal)) return refusal;
 	if (tool == "capture_series" && !prepareCapture(s, log, -1, hostArguments, refusal)) return refusal;
+	/* what the edit replaces, read before it is made (issue 691) */
+	WaitingCall edit;
+	if (isEdit(tool))
+	{
+		edit.tool = tool; /* prepareEdit renames the tool; the original decides "polled" */
+		edit.prepared = hostArguments;
+		edit.editFrom = editFrom(edit.prepared);
+		if (tool == "set_input") edit.polledBefore = polledBefore(s, edit.prepared);
+	}
 	McpResult result = host(hostTool, hostArguments);
+	if (isEdit(tool) && !result.isError)
+	{
+		forgetEdit(s, edit);
+		result = withPolledResult(s, result, edit);
+	}
 	if (!result.isError && carriesWatches(tool) && s != nullptr && !sv.watches.empty())
 	{
 		cJSON *content = cJSON_Parse(result.content.c_str());
@@ -2793,6 +2908,13 @@ int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, co
 					continue;
 				}
 				call.prepared = *heldArguments;
+				if (chimera::isEdit(call.tool))
+				{
+					/* what the edit replaces, and what was known of it before
+					 * it: the answer says both (issue 691) */
+					call.editFrom = chimera::editFrom(call.prepared);
+					if (call.tool == "set_input") call.polledBefore = chimera::polledBefore(s, call.prepared);
+				}
 				if (id_out != nullptr) *id_out = call.id;
 				if (tool_out != nullptr) *tool_out = heldTool->c_str();
 				if (arguments_out != nullptr) *arguments_out = heldArguments->c_str();
@@ -2828,11 +2950,16 @@ void ce_mcp_answer(ce_session *s, uint64_t id, const char *text, int32_t is_erro
 	}
 	const auto found = sv.withHost.find(id);
 	if (found == sv.withHost.end()) return;
+	const chimera::WaitingCall &held = found->second;
 	chimera::McpResult result;
 	std::string answer = text != nullptr ? text : "";
-	if (is_error == 0 && chimera::carriesWatches(found->second.tool)) answer = chimera::withWatches(sv, s, answer);
+	/* an edit that went through replaced the input the game's reads were noted
+	 * for, so what was known of its frames is not known any more (issue 691) */
+	if (is_error == 0) chimera::forgetEdit(s, held);
+	if (is_error == 0 && chimera::carriesWatches(held.tool)) answer = chimera::withWatches(sv, s, answer);
 	result.content = chimera::mcpTextContent(answer);
 	result.isError = is_error != 0;
+	result = chimera::withPolledResult(s, result, held);
 	/* capture_series: the pictures taken go with the answer */
 	const auto taken = sv.shots.find(id);
 	if (taken != sv.shots.end())
@@ -2840,7 +2967,7 @@ void ce_mcp_answer(ce_session *s, uint64_t id, const char *text, int32_t is_erro
 		if (is_error == 0) result.content = chimera::mcpShotsContent(answer, taken->second.facts, taken->second.pictures);
 		sv.shots.erase(taken);
 	}
-	chimera::finish(sv, found->second, result);
+	chimera::finish(sv, held, result);
 	sv.withHost.erase(found);
 }
 

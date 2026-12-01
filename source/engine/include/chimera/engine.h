@@ -1331,6 +1331,18 @@ CE_API void ce_session_set_memory_callback(ce_session *s, ce_memory_fn fn, void 
  * last frame with render 1. */
 CE_API int32_t ce_session_frame_advance(ce_session *s, uint64_t buttons, int32_t render);
 
+/* Whether the game read its input on a frame of the movie (issue 691): 1 it
+ * did, 0 it did not (a lag frame), -1 not known - the frame has not run in this
+ * session, or an edit replaced it, or the core has no lag export. Every frame
+ * the movie runs is noted, a seek's replay too; frames the frontend ran with
+ * ce_session_frame_advance are noted as well, by the machine's frame number,
+ * which is what the window's get_input asks about. The machine's thread. */
+CE_API int32_t ce_session_input_read(const ce_session *s, int64_t frame);
+/* The frontend's own edit replaced the input from this frame on (issue 691):
+ * what was noted there is not known any more until the frames run again. The
+ * engine's own edits forget it themselves. The machine's thread. */
+CE_API void ce_session_input_forget(ce_session *s, int64_t from);
+
 /* The last rendered frame, BGRA, video_width*video_height pixels.
  * Invalidated by the next rendered frame_advance. */
 CE_API const uint32_t *ce_session_video(const ce_session *s);

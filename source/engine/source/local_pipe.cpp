@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace chimera
 {
@@ -13,6 +14,12 @@ namespace
 
 std::string g_suffix;
 std::string g_name;
+std::function<void(const char *)> g_point;
+
+[[maybe_unused]] void at(const char *point)
+{
+	if (g_point) g_point(point);
+}
 
 /* What is added to the pipe's name: the tests' suffix, and the name in the
  * environment variable CHIMERA_MCP_NAME when it is set. Both ends must be
@@ -53,6 +60,7 @@ const char *const kOtherClient = "another agent is already connected to Chimera'
 
 void pipeNameSuffixForTests(const std::string &suffix) { g_suffix = suffix; }
 void pipeName(const std::string &name) { g_name = name; }
+void pipePointForTests(std::function<void(const char *)> reached) { g_point = std::move(reached); }
 
 } // namespace chimera
 
@@ -153,7 +161,13 @@ bool serverIsThisUser(HANDLE pipe)
 }
 
 /* One end's reading: an overlapped read that a wait with a time limit can be
- * put on. Shared by the server and the client. */
+ * put on. Shared by the server and the client.
+ *
+ * A wait whose time runs out leaves the read waiting, for the next wait.
+ * Windows cancels what a thread has waiting when the thread ends, so the
+ * thread that calls wait must last as long as the connection: after it ended,
+ * the next wait would find the read cancelled and take the other end to have
+ * gone (issue 693). */
 struct Reader
 {
 	OVERLAPPED ov{};
@@ -192,7 +206,10 @@ struct Reader
 	{
 		if (pending)
 		{
-			CancelIo(pipe);
+			/* this read, whichever thread began it (CancelIo would cancel only
+			 * this thread's, and the wait below might then never end); one
+			 * that has finished already is found finished */
+			CancelIoEx(pipe, &ov);
 			DWORD got = 0;
 			GetOverlappedResult(pipe, &ov, &got, TRUE);
 			pending = false;
@@ -304,7 +321,13 @@ void PipeServer::close()
 {
 	if (impl->pipe == INVALID_HANDLE_VALUE) return;
 	impl->reader.reset(impl->pipe);
-	CancelIo(impl->pipe);
+	if (impl->connecting)
+	{
+		/* begun by the thread that opened the pipe, or the one that waits on it */
+		CancelIoEx(impl->pipe, &impl->connectOv);
+		DWORD ignored = 0;
+		GetOverlappedResult(impl->pipe, &impl->connectOv, &ignored, TRUE);
+	}
 	DisconnectNamedPipe(impl->pipe);
 	CloseHandle(impl->pipe);
 	impl->pipe = INVALID_HANDLE_VALUE;
@@ -401,6 +424,8 @@ bool PipeClient::send(const std::string &line)
 	return impl->pipe != INVALID_HANDLE_VALUE && writeLine(impl->pipe, line);
 }
 
+void PipeClient::lineWasNotOurs() {}
+
 PipeEvent PipeClient::wait(int timeout_ms, std::string &line)
 {
 	if (impl->pipe == INVALID_HANDLE_VALUE) return PipeEvent::Disconnected;
@@ -413,6 +438,7 @@ PipeEvent PipeClient::wait(int timeout_ms, std::string &line)
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <fcntl.h>
 #include <poll.h>
@@ -518,7 +544,11 @@ struct PipeServer::Impl
 
 	void reopenIn()
 	{
-		if (inFd >= 0) ::close(inFd);
+		if (inFd >= 0)
+		{
+			::close(inFd);
+			at("server-not-reading");
+		}
 		inFd = ::open(in().c_str(), openFlags(O_RDONLY));
 		/* deleted under us (the runtime directory goes when the user's last
 		 * session ends): made again */
@@ -639,6 +669,7 @@ PipeEvent PipeServer::wait(int timeout_ms, std::string &line)
 	/* the writer closed its end (or there was an error) */
 	const bool was = impl->connected;
 	if (!was) usleep(20000); /* not a busy loop while nobody is there */
+	else at("server-sees-end");
 	impl->drop();
 	return was ? PipeEvent::Disconnected : PipeEvent::Nothing;
 }
@@ -676,16 +707,33 @@ bool PipeClient::connect(std::string &error)
 			close();
 			continue;
 		}
-		/* the reading end first: the server opens its writing end when it sees our
-		 * first bytes, and that needs a reader to be there */
-		impl->readFd = ::open((dir + "/from-chimera").c_str(), openFlags(O_RDONLY));
-		/* opening a FIFO for writing fails when nobody has it open for reading,
-		 * which is how a server that is not there is told from one that is */
-		impl->writeFd = impl->readFd < 0 ? -1 : ::open((dir + "/to-chimera").c_str(), openFlags(O_WRONLY));
-		if (impl->writeFd >= 0)
+		const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(kListenMs);
+		for (;;)
 		{
-			error.clear();
-			return true;
+			/* the reading end first: the server opens its writing end when it sees our
+			 * first bytes, and that needs a reader to be there */
+			impl->readFd = ::open((dir + "/from-chimera").c_str(), openFlags(O_RDONLY));
+			if (impl->readFd < 0) break;
+			at("client-half-open");
+			/* opening a FIFO for writing fails when nobody has it open for reading,
+			 * which is how a server that is not there is told from one that is */
+			impl->writeFd = ::open((dir + "/to-chimera").c_str(), openFlags(O_WRONLY));
+			if (impl->writeFd >= 0)
+			{
+				error.clear();
+				at("client-open");
+				return true;
+			}
+			/* ...but for the moment a server that saw a client leave takes to
+			 * close its reading end and open it again: asked again, both ends
+			 * afresh, as they may be another server's by then. One that was
+			 * stopped took the FIFOs with it, and is not waited for. */
+			if (errno != ENXIO) break;
+			at("client-refused");
+			::close(impl->readFd);
+			impl->readFd = -1;
+			if (std::chrono::steady_clock::now() >= until) break;
+			usleep(2000);
 		}
 		close();
 	}
@@ -706,8 +754,12 @@ bool PipeClient::connected() const { return impl->writeFd >= 0; }
 
 bool PipeClient::send(const std::string &line)
 {
-	return impl->writeFd >= 0 && writeAll(impl->writeFd, line);
+	if (impl->writeFd >= 0 && writeAll(impl->writeFd, line)) return true;
+	at("client-not-sent");
+	return false;
 }
+
+void PipeClient::lineWasNotOurs() { impl->heard = false; }
 
 PipeEvent PipeClient::wait(int timeout_ms, std::string &line)
 {
@@ -729,6 +781,7 @@ PipeEvent PipeClient::wait(int timeout_ms, std::string &line)
 	}
 	/* No writer. Before the server has written anything that is only the
 	 * moment before it opens its end; after, it means the server is gone. */
+	at("client-sees-end");
 	if (!impl->heard)
 	{
 		usleep(10000);

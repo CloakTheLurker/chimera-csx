@@ -486,6 +486,573 @@ void theServer()
 	ce_mcp_stop();
 }
 
+/* What one line written to the agent's program says: its id as JSON ("" for
+ * none), whether it is an error result, its first text, and its method. */
+struct Said
+{
+	std::string id, text, method, token;
+	bool isError = false;
+};
+Said said(const std::string &line)
+{
+	Said out;
+	cJSON *j = cJSON_Parse(line.c_str());
+	const cJSON *id = cJSON_GetObjectItemCaseSensitive(j, "id");
+	if (id != nullptr)
+	{
+		char *printed = cJSON_PrintUnformatted(id);
+		out.id = printed;
+		cJSON_free(printed);
+	}
+	const cJSON *method = cJSON_GetObjectItemCaseSensitive(j, "method");
+	if (cJSON_IsString(method)) out.method = method->valuestring;
+	const cJSON *token = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "params"), "progressToken");
+	if (cJSON_IsString(token)) out.token = token->valuestring;
+	const cJSON *result = cJSON_GetObjectItemCaseSensitive(j, "result");
+	out.isError = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "isError"));
+	const cJSON *text = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result, "content"), 0), "text");
+	if (cJSON_IsString(text)) out.text = text->valuestring;
+	cJSON_Delete(j);
+	return out;
+}
+
+/* The lines chimera-mcp writes to the agent's program, from any thread. */
+struct Written
+{
+	std::mutex lock;
+	std::condition_variable more;
+	std::vector<std::string> lines;
+	void add(const std::string &line)
+	{
+		std::lock_guard<std::mutex> hold(lock);
+		lines.push_back(line);
+		more.notify_all();
+	}
+	/* the answer to request `id` (as JSON), waited for up to `ms`; false when none came */
+	bool answer(const std::string &id, int ms, Said &out)
+	{
+		std::unique_lock<std::mutex> hold(lock);
+		return more.wait_for(hold, std::chrono::milliseconds(ms), [&] {
+			for (const std::string &l : lines)
+			{
+				const Said s = said(l);
+				if (s.id == id && s.method.empty())
+				{
+					out = s;
+					return true;
+				}
+			}
+			return false;
+		});
+	}
+	bool progressFor(const std::string &token, int ms)
+	{
+		std::unique_lock<std::mutex> hold(lock);
+		return more.wait_for(hold, std::chrono::milliseconds(ms), [&] {
+			for (const std::string &l : lines)
+				if (said(l).method == "notifications/progress" && said(l).token == token) return true;
+			return false;
+		});
+	}
+};
+
+std::string toolCall(int id, const char *tool, const char *more = "")
+{
+	return "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) + ",\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool +
+		"\",\"arguments\":{}" + more + "}}";
+}
+
+std::string cancelOf(int id)
+{
+	return "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":" + std::to_string(id) +
+		",\"reason\":\"timed out\"}}";
+}
+
+/* A slow call and a failed one (issue 693): a tool call ran longer than the
+ * agent's program waits (138 s against 60), and then failed. Its error went to
+ * the log and never reached the agent, and every call after it timed out too
+ * until the server was started again: chimera-mcp answered one line at a time,
+ * so everything the agent sent waited behind the slow call, and a call the
+ * agent gave up on still ran to its end. Now each call has a thread of its
+ * own, the agent's cancel stops a call, and a call that would wait behind a
+ * long one is answered at once with why. */
+void slowCalls()
+{
+	/* chimera-mcp's loop, with a runner that stands for the window */
+	{
+		Written out;
+		std::atomic<bool> release{ false }, sawCancel{ false };
+		const chimera::McpRunner run = [&](const std::string &tool, const std::string &, const std::atomic<bool> &cancelled) {
+			if (tool == "capture_series")
+			{
+				while (!cancelled.load() && !release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+				if (cancelled.load()) sawCancel = true;
+				return chimera::mcpError("The playback position stopped on frame 870, not on frame 871: the pictures were interrupted.");
+			}
+			chimera::McpResult r;
+			r.content = chimera::mcpTextContent("ran " + tool);
+			return r;
+		};
+		chimera::McpServer server(run, [&](const std::string &line) { out.add(line); }, nullptr);
+		server.setProgressEvery(50);
+		Said s;
+		server.line(toolCall(1, "capture_series", ",\"_meta\":{\"progressToken\":\"p1\"}"));
+		/* while it runs, a ping and another call are answered */
+		server.line("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}");
+		server.line(toolCall(3, "status"));
+		assert(out.answer("2", 2000, s));
+		assert(out.answer("3", 2000, s) && !s.isError && s.text == "ran status");
+		assert(!out.answer("1", 0, s));
+		/* the slow call is said to be running, to a program that gave a token */
+		assert(out.progressFor("p1", 2000));
+		/* it fails: the failure is its answer, an error result */
+		release = true;
+		assert(out.answer("1", 2000, s) && s.isError && has(s.text, "the pictures were interrupted"));
+		/* a call the agent's program gives up on is told so, and not answered */
+		release = false;
+		server.line(toolCall(4, "capture_series"));
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		server.line(cancelOf(4));
+		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		while (!sawCancel.load() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		assert(sawCancel.load());
+		server.line(toolCall(5, "status"));
+		assert(out.answer("5", 2000, s) && !s.isError);
+		assert(!out.answer("4", 200, s));
+	}
+
+	/* The whole way: chimera-mcp's loop, the link, and the server in the
+	 * window, with this test's thread as the window that holds a call it runs
+	 * (as it holds a capture_series while it plays to each picture) and
+	 * answers it late, with an error. */
+	chimera::mcpBusyLimitsForTests(300, 100);
+	const char *error = nullptr;
+	assert(ce_mcp_start(&error) == 1);
+	chimera::McpLink link;
+	link.setClient("Slow Agent 1.0");
+	Written out;
+	std::atomic<bool> stop{ false }, sawCancelled{ false };
+	std::atomic<int> answerAfterMs{ 1500 };
+	std::thread window([&] {
+		uint64_t held = 0;
+		std::chrono::steady_clock::time_point since;
+		while (!stop.load())
+		{
+			uint64_t id = 0;
+			const char *name = nullptr, *args = nullptr;
+			/* as the window does: nothing else is taken up while a call it runs is held */
+			if (held == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, -1, "{}", &id, &name, &args) == 1)
+			{
+				held = id;
+				since = std::chrono::steady_clock::now();
+			}
+			if (held != 0 && ce_mcp_cancelled(held) == 1)
+			{
+				ce_mcp_answer(nullptr, held, "", 1);
+				sawCancelled = true;
+				held = 0;
+			}
+			if (held != 0 && std::chrono::steady_clock::now() - since >= std::chrono::milliseconds(answerAfterMs.load()))
+			{
+				ce_mcp_answer(nullptr, held, "The playback position stopped on frame 870, not on frame 871: the pictures were interrupted.", 1);
+				held = 0;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	});
+	{
+		chimera::McpServer server([&](const std::string &tool, const std::string &arguments, const std::atomic<bool> &cancelled) {
+			return link.call(tool, arguments, &cancelled);
+		}, [&](const std::string &line) { out.add(line); }, nullptr);
+		Said s;
+		server.line(toolCall(1, "list_markers"));
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		/* behind a call that has run long, a call is told so at once, not left to time out */
+		server.line(toolCall(2, "status"));
+		assert(out.answer("2", 1200, s));
+		std::fprintf(stderr, "a call behind a long one: %s\n", s.text.c_str());
+		assert(s.isError && has(s.text, "still running list_markers"));
+		/* the long call fails late: its error reaches the agent */
+		assert(out.answer("1", 4000, s) && s.isError && has(s.text, "the pictures were interrupted"));
+		/* and the next call is run as usual */
+		server.line(toolCall(3, "status"));
+		assert(out.answer("3", 2000, s) && !s.isError && has(s.text, "\"machine_open\":false"));
+		/* a long call the agent's program cancels: the window is told and stops it; no answer reaches the agent */
+		answerAfterMs = 60000;
+		server.line(toolCall(4, "list_markers"));
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		server.line(cancelOf(4));
+		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		while (!sawCancelled.load() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		assert(sawCancelled.load());
+		server.line(toolCall(5, "status"));
+		assert(out.answer("5", 2000, s) && !s.isError);
+		assert(!out.answer("4", 200, s));
+		bool logged = false;
+		for (uint64_t i = 0; i < ce_mcp_log_total(); i++)
+			logged = logged || (has(ce_mcp_log_line(i), "list_markers") && has(ce_mcp_log_line(i), "Cancelled by the agent's program"));
+		assert(logged);
+	}
+	stop = true;
+	window.join();
+	ce_mcp_stop();
+	chimera::mcpBusyLimitsForTests(10000, 1000);
+}
+/* how many lines of the server's log since line `from` hold `part` */
+int logged(uint64_t from, const char *part)
+{
+	int n = 0;
+	for (uint64_t i = from; i < ce_mcp_log_total(); i++) n += has(ce_mcp_log_line(i), part) ? 1 : 0;
+	return n;
+}
+
+/* The window in this test: it takes the calls as they come, and holds a
+ * list_markers (as it holds a call that moves the machine) until it is let
+ * go, or cancelled. */
+struct HoldingWindow
+{
+	std::atomic<bool> stop{ false }, letGo{ false };
+	std::atomic<int> held{ 0 }, cancelled{ 0 };
+	std::thread thread;
+	HoldingWindow() : thread([this] { run(); }) {}
+	~HoldingWindow()
+	{
+		stop = true;
+		thread.join();
+	}
+	void run()
+	{
+		uint64_t holding = 0;
+		while (!stop.load())
+		{
+			uint64_t id = 0;
+			const char *name = nullptr, *args = nullptr;
+			if (holding == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, -1, "{}", &id, &name, &args) == 1)
+			{
+				holding = id;
+				held++;
+			}
+			const bool given = holding != 0 && ce_mcp_cancelled(holding) == 1;
+			if (holding != 0 && (given || letGo.load()))
+			{
+				if (given) cancelled++;
+				ce_mcp_answer(nullptr, holding, "{\"markers\":[]}", 0);
+				holding = 0;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+};
+
+template <typename Ready>
+bool soon(const Ready &ready)
+{
+	const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (!ready() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	return ready();
+}
+
+/* A call that ends leaves nothing of the connection behind with its thread
+ * (issue 693). Windows cancels what a thread has waiting when the thread
+ * ends; the first version of this had the calls' own threads read the pipe, so a
+ * call cancelled while its read waited (or one that timed out) took the
+ * connection with it, and the next was told the server had stopped. Linux
+ * has no such reads: the old code passes this there. */
+void aCallThatEnds()
+{
+	const char *error = nullptr;
+	assert(ce_mcp_start(&error) == 1);
+	const uint64_t from = ce_mcp_log_total();
+	{
+		chimera::McpLink link;
+		HoldingWindow window;
+		/* one call, cancelled after a wait of its own has timed out many times */
+		std::atomic<bool> giveUp{ false };
+		chimera::McpResult first;
+		std::thread call([&] { first = link.call("list_markers", "{}", &giveUp); });
+		assert(soon([&] { return window.held.load() == 1; }));
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		giveUp = true;
+		call.join();   /* its thread has ended */
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		assert(first.isError && has(textOf(first), "cancelled"));
+		assert(soon([&] { return window.cancelled.load() == 1; }));
+		chimera::McpResult next;
+		std::thread([&] { next = link.call("status", "{}"); }).join();
+		std::fprintf(stderr, "after a call that ended: %s\n", textOf(next).c_str());
+		assert(!next.isError && has(textOf(next), "\"machine_open\":false"));
+
+		assert(logged(from, "an agent's program connected") == 1 && logged(from, " disconnected") == 0);
+	}
+	ce_mcp_stop();
+}
+
+/* and beside another: the first's thread ends while the second waits */
+void aCallBesideOneThatEnds()
+{
+	const char *error = nullptr;
+	assert(ce_mcp_start(&error) == 1);
+	const uint64_t from = ce_mcp_log_total();
+	{
+		chimera::McpLink link;
+		HoldingWindow window;
+		std::atomic<bool> giveUp{ false };
+		chimera::McpResult first, second;
+		std::atomic<bool> answered{ false };
+		std::thread one([&] { first = link.call("list_markers", "{}", &giveUp); });
+		assert(soon([&] { return window.held.load() == 1; }));
+		std::thread two([&] { second = link.call("status", "{}"); answered = true; });
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		assert(!answered.load());   /* behind the first, which the window holds */
+		giveUp = true;
+		one.join();
+		two.join();
+		std::fprintf(stderr, "beside a call that ended: %s\n", textOf(second).c_str());
+		assert(!second.isError && has(textOf(second), "\"machine_open\":false"));
+		/* all on one connection */
+		assert(logged(from, "an agent's program connected") == 1 && logged(from, " disconnected") == 0);
+	}
+	ce_mcp_stop();
+}
+
+/* A pipe closed by another thread than the one whose read on it waits, which
+ * is still there (issue 693): on Windows the close cancelled only its own
+ * thread's reads, and then waited for that one for ever. */
+void closedByAnotherThread()
+{
+	std::string error, line;
+	chimera::PipeServer server;
+	chimera::PipeClient client;
+	assert(server.open(error) && client.connect(error) && client.send("hello"));
+	assert(next(server, line) == PipeEvent::Connected && next(server, line) == PipeEvent::Line);
+	std::atomic<bool> waited{ false }, done{ false };
+	std::thread reader([&] {
+		std::string none;
+		assert(client.wait(20, none) == PipeEvent::Nothing && server.wait(20, none) == PipeEvent::Nothing);
+		waited = true;
+		while (!done.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	});
+	assert(soon([&] { return waited.load(); }));
+	std::fprintf(stderr, "closing from another thread\n");
+	client.close();
+	server.close();
+	std::fprintf(stderr, "closed from another thread\n");
+	done = true;
+	reader.join();
+}
+
+/* Two calls whose sends fail on one dead connection (issue 693): the first
+ * reaches the window again and its call is begun, and only then does the
+ * second go on from its failed send. The connection it leaves is the dead
+ * one, not the first's new one. */
+void twoFailedSends()
+{
+	const char *error = nullptr;
+	assert(ce_mcp_start(&error) == 1);
+	const uint64_t from = ce_mcp_log_total();
+	{
+		chimera::McpLink link;
+		HoldingWindow window;
+		chimera::McpResult result = link.call("status", "{}");
+		assert(!result.isError);
+
+		std::atomic<int> failures{ 0 };
+		std::atomic<bool> goOn{ false };
+		chimera::mcpSendFaultForTests(
+			[&](const std::string &) { return failures.load() < 2; },
+			[&] {
+				/* the first to fail waits here; the second goes straight on */
+				if (failures++ == 0) while (!goOn.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+			});
+		chimera::McpResult late, early;
+		std::thread b([&] { late = link.call("status", "{}"); });
+		assert(soon([&] { return failures.load() == 1; }));
+		std::thread a([&] { early = link.call("list_markers", "{}"); });
+		assert(soon([&] { return window.held.load() == 1; }));   /* a's call, on its new connection */
+		goOn = true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		window.letGo = true;
+		a.join();
+		b.join();
+		chimera::mcpSendFaultForTests(nullptr, nullptr);
+		std::fprintf(stderr, "the call that reached the window again: %s\nthe one that failed beside it: %s\n",
+			textOf(early).c_str(), textOf(late).c_str());
+		assert(!early.isError && textOf(early) == "{\"markers\":[]}");
+		assert(!late.isError && has(textOf(late), "\"machine_open\":false"));
+		assert(logged(from, "the agent's program is") == 2);   /* the first connection and a's */
+	}
+
+	/* two calls with no connection yet reach the window once, together */
+	{
+		const uint64_t again = ce_mcp_log_total();
+		chimera::McpLink link;
+		HoldingWindow window;
+		chimera::McpResult r1, r2;
+		std::thread a([&] { r1 = link.call("status", "{}"); });
+		std::thread b([&] { r2 = link.call("status", "{}"); });
+		a.join();
+		b.join();
+		assert(!r1.isError && !r2.isError && logged(again, "the agent's program is") == 1);
+
+		/* a cancel that could not be sent: that connection is left, and the
+		 * next call is run on another */
+		std::atomic<bool> giveUp{ false };
+		chimera::mcpSendFaultForTests([](const std::string &line) { return has(line, "\"cancel\""); }, nullptr);
+		std::thread c([&] { r1 = link.call("list_markers", "{}", &giveUp); });
+		assert(soon([&] { return window.held.load() == 1; }));
+		giveUp = true;
+		c.join();
+		window.letGo = true;
+		chimera::mcpSendFaultForTests(nullptr, nullptr);
+		r2 = link.call("status", "{}");
+		const int greetings = logged(again, "the agent's program is");
+		if (r2.isError || greetings != 2)
+		{
+			std::fprintf(stderr, "after a cancel that could not be sent: %s%s (greetings %d, 2 expected)\n",
+				r2.isError ? "REFUSED: " : "", textOf(r2).c_str(), greetings);
+			for (uint64_t i = again; i < ce_mcp_log_total(); i++) std::fprintf(stderr, "  %s\n", ce_mcp_log_line(i));
+		}
+		assert(!r2.isError && greetings == 2);
+	}
+	ce_mcp_stop();
+}
+
+#ifndef _WIN32
+/* A link that leaves the window and reaches it again at once, while the
+ * window's end is still finding that it left (CI, 2026-12-01: one failure on
+ * a Mac). The window here is the test's own, and each order of events is
+ * made to happen: an end waits at a point until the other has passed its own.
+ * In each, the call must be answered, and the window must see it once. */
+struct Order
+{
+	std::mutex lock;
+	std::condition_variable changed;
+	std::vector<std::string> passed;
+	void pass(const std::string &point)
+	{
+		std::lock_guard<std::mutex> hold(lock);
+		passed.push_back(point);
+		changed.notify_all();
+	}
+	/* waits until the point has been passed this many times; false when it
+	 * was not within two seconds */
+	bool waitFor(const std::string &point, int times = 1)
+	{
+		std::unique_lock<std::mutex> hold(lock);
+		return changed.wait_for(hold, std::chrono::seconds(2), [&] { return std::count(passed.begin(), passed.end(), point) >= times; });
+	}
+	int count(const std::string &point)
+	{
+		std::lock_guard<std::mutex> hold(lock);
+		return static_cast<int>(std::count(passed.begin(), passed.end(), point));
+	}
+};
+
+void reachedWhileItLeaves(const char *which)
+{
+	const std::string order = which;
+	Order o;
+	std::atomic<bool> again{ false }, forced{ false };   /* the second time the link reaches the window */
+	chimera::pipePointForTests([&](const char *passed) {
+		const std::string point = passed;
+		if (!again.load() || forced.load()) return;
+		if (order == "refused")
+		{
+			/* the link opens its end while the window's is closed */
+			if (point == "client-half-open") assert(o.waitFor("server-not-reading"));
+			if (point == "server-not-reading")
+			{
+				o.pass(point);
+				o.waitFor("client-refused");
+				forced = true;
+			}
+			else o.pass(point);
+		}
+		else if (order == "not sent")
+		{
+			/* the link opens its end after the window saw the last one go, and
+			 * before it closes its own, and sends its greeting after that */
+			if (point == "client-half-open") assert(o.waitFor("server-sees-end"));
+			o.pass(point);
+			if (point == "server-sees-end") assert(o.waitFor("client-open"));
+			if (point == "client-open") assert(o.waitFor("server-not-reading"));
+			if (point == "server-not-reading")
+			{
+				o.waitFor("client-not-sent");
+				forced = true;
+			}
+		}
+		else if (order == "old answer")
+		{
+			/* the window sends the last connection's answer when the link has
+			 * opened its reading end, and sees the last one go before the
+			 * link has opened the other */
+			if (point == "client-half-open")
+			{
+				o.pass(point);
+				assert(o.waitFor("window saw it go"));
+			}
+			/* and the link reads that answer, and then the end the window
+			 * has closed, before the window reads its greeting */
+			if (point == "client-sees-end") o.pass(point);
+		}
+	});
+	{
+		chimera::PipeServer window;
+		std::string openError;
+		assert(window.open(openError));
+		std::atomic<bool> done{ false };
+		std::atomic<int> greetings{ 0 }, calls{ 0 };
+		std::thread answering([&] {
+			std::string line;
+			while (!done.load())
+			{
+				/* (the old answer goes before the window looks at the pipe again) */
+				if (order == "old answer" && again.load() && o.count("window saw it go") == 0)
+				{
+					assert(o.waitFor("client-half-open") && window.send("{\"id\":777,\"content\":[],\"isError\":false}"));
+					while (window.wait(20, line) != PipeEvent::Disconnected) {}
+					o.pass("window saw it go");
+					forced = o.waitFor("client-sees-end");
+				}
+				if (window.wait(20, line) != PipeEvent::Line) continue;
+				if (has(line, "\"hello\""))
+				{
+					greetings++;
+					window.send("{\"hello\":\"chimera\",\"build\":\"" CE_BUILD_COMMIT "\"}");
+				}
+				else if (has(line, "\"tool\""))
+				{
+					const size_t at = line.find("\"id\":");
+					if (calls++ == 0) again = true;   /* before the answer: the link reaches it again only after */
+					window.send("{\"id\":" + line.substr(at + 5, line.find_first_of(",}", at) - at - 5)
+						+ ",\"content\":[{\"type\":\"text\",\"text\":\"ran\"}],\"isError\":false}");
+				}
+			}
+		});
+		{
+			chimera::McpLink link;
+			const chimera::McpResult first = link.call("status", "{}");
+			assert(!first.isError);
+			/* the next send fails, so the link leaves that connection and
+			 * reaches the window again at once */
+			std::atomic<int> failures{ 0 };
+			chimera::mcpSendFaultForTests([&](const std::string &) { return failures++ == 0; }, nullptr);
+			const chimera::McpResult next = link.call("status", "{}");
+			std::fprintf(stderr, "reached while it leaves, %s: %s (order %s, greetings %d, calls %d)\n", which, textOf(next).c_str(),
+				forced.load() ? "forced" : "NOT forced", greetings.load(), calls.load());
+			assert(forced.load());
+			assert(!next.isError && textOf(next) == "ran");
+			assert(greetings.load() == 2 && calls.load() == 2);
+			chimera::mcpSendFaultForTests(nullptr, nullptr);
+		}
+		done = true;
+		answering.join();
+	}
+	chimera::pipePointForTests(nullptr);
+}
+#endif
+
 } // namespace
 
 /* Replies are valid UTF-8 (2026-10-18): valid text passes untouched, and each
@@ -519,6 +1086,16 @@ int main()
 	thePipe();
 	theProtocol();
 	theServer();
+	slowCalls();
+	aCallThatEnds();
+	aCallBesideOneThatEnds();
+	closedByAnotherThread();
+	twoFailedSends();
+#ifndef _WIN32
+	reachedWhileItLeaves("refused");
+	reachedWhileItLeaves("not sent");
+	reachedWhileItLeaves("old answer");
+#endif
 	std::printf("test_mcp: ok\n");
 	return 0;
 }

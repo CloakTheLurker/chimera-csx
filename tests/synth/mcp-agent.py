@@ -483,6 +483,36 @@ if holder and changes:
     facts("seek", frame=0)
     facts("advance_until", op="equal", value=999999, **steps)
     check("frames that have run again are known again", facts("get_input", count=30).get("polled") == known)
+    if window:
+        # a call given up on (issue 693): it is stopped on its way, it gets no
+        # answer, and the next call is run. The code waits for each frame and
+        # spends 0.3 s on it, so the stop lands a few frames in, well before the
+        # movie's end: a run to the end - the bug - cannot pass for a stop.
+        facts("seek", frame=0)
+        next_id += 1
+        agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": next_id, "method": "tools/call", "params": {
+            "name": "run_lua", "arguments": {"frames": 60,
+                "code": "for i = 1, 60 do local t = os.clock() while os.clock() - t < 0.3 do end emu.frameadvance() end"}}}) + chr(10))
+        agent.stdin.flush()
+        time.sleep(2)
+        agent.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": next_id}}) + chr(10))
+        agent.stdin.flush()
+        stopped = facts("status")
+        check("a call given up on is stopped on its way, and the next is run: frame %s" % stopped.get("frame"),
+              0 < stopped.get("frame", -1) <= len(movie) // 2 and stopped.get("paused") is True)
+        # and the same for a seek, the other thing the window stops: the cancel
+        # comes 0.3 s in, so the stop is well before the movie's end
+        facts("seek", frame=0)
+        next_id += 1
+        agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": next_id, "method": "tools/call", "params": {
+            "name": "advance_until", "arguments": {"domain": "RAM", "address": 0, "op": "greater", "value": 100000}}}) + chr(10))
+        agent.stdin.flush()
+        time.sleep(0.3)
+        agent.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": next_id}}) + chr(10))
+        agent.stdin.flush()
+        stopped = facts("status")
+        check("a seek given up on is stopped on its way: frame %s" % stopped.get("frame"),
+              0 < stopped.get("frame", -1) < len(movie) and stopped.get("paused") is True)
     # a marker, and branches
     facts("add_marker", frame=9, text="placed by the witness")
     placed = [m for m in facts("list_markers").get("markers", []) if m.get("placed_by_user")]

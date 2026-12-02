@@ -314,6 +314,16 @@ namespace Chimera.Client.GUI
 					EngineMcp.Answer(session, play.Id, "The project was closed while the frames were playing.", isError: true);
 					_mcpPlay = null;
 				}
+				else if (EngineMcp.Cancelled(play.Id))
+				{
+					// The agent's program gave up on the call: the machine stops where it is, the
+					// script's run ends, and the engine words the answer and keeps it in the log (issue 693).
+					PauseEmulator();
+					McpChimera luaChimera = new(this);
+					luaChimera.FinishLuaFrames();
+					EngineMcp.Answer(session, play.Id, "", isError: true);
+					_mcpPlay = null;
+				}
 				else if (!EmulatorPaused && Emulator.Frame < play.Target && Emulator.Frame < playMovie.InputLogLength - 1)
 				{
 					return;
@@ -346,6 +356,18 @@ namespace Chimera.Client.GUI
 				// condition is met.
 				if (tastudio && Tools.TAStudio.SeekInProgress)
 				{
+					if (EngineMcp.Cancelled(seek.Id))
+					{
+						// The agent's program gave up on the call: the machine stops where it is, on
+						// its way or on a frame of a capture_series, and the engine words the answer
+						// and keeps it in the log (issue 693).
+						Tools.TAStudio.StopSeeking();
+						PauseEmulator();
+						EngineMcp.Answer(session, seek.Id, "", isError: true);
+						_mcpSeek = null;
+						_mcpPictures = null;
+						return;
+					}
 					if (!seek.Until || !EngineMcp.ConditionMet(session)) return;
 					Tools.TAStudio.StopSeeking();
 					PauseEmulator();

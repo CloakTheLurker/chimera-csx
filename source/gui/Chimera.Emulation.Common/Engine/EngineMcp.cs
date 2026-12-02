@@ -81,6 +81,13 @@ namespace Chimera.Emulation.Common.Engine
 			=> ChimeraEngine.Instance.ce_mcp_answer(session, id, text, isError ? 1 : 0);
 
 		/// <summary>
+		/// Whether the agent's program cancelled a call the window is running (issue 693). Such a call
+		/// stops where it is: what moves the machine asks between frames, then answers as usual, and the
+		/// engine words the answer and keeps it in the log.
+		/// </summary>
+		public static bool Cancelled(ulong id) => ChimeraEngine.Instance.ce_mcp_cancelled(id) is not 0;
+
+		/// <summary>
 		/// Answers a screenshot with layers "with_lua": the window's picture as a PNG, with the facts that go
 		/// beside it (its size and the padding on each side). A null picture refuses, saying no window is shown.
 		/// </summary>

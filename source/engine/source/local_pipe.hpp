@@ -19,10 +19,15 @@
  * of the same user can serve under another name: set the environment variable
  * CHIMERA_MCP_NAME to the same word for it and for its chimera-mcp.
  *
- * Threads: an object of either class is used by one thread at a time.
+ * Threads: an object of either class is used by one thread at a time, but
+ * for send, which may run while another thread waits. Waiting (and a client's
+ * connecting) is for one thread that lasts as long as the connection: on
+ * Windows a wait leaves a read under way, which ends with the thread that
+ * began it (issue 693).
  */
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace chimera
@@ -74,14 +79,22 @@ public:
 	PipeClient &operator=(const PipeClient &) = delete;
 
 	/* Opens the pipe a server made. False with `error` when there is no
-	 * server, or when another client has it. */
+	 * server, or when another client has it. A server that is there but not
+	 * listening, as one is for a moment after a client leaves, is asked
+	 * again for up to kListenMs. */
 	bool connect(std::string &error);
+	static constexpr int kListenMs = 300;
 	void close();
 	bool connected() const;
 
 	bool send(const std::string &line);
 	/* Line, Nothing (time ran out) or Disconnected. */
 	PipeEvent wait(int timeout_ms, std::string &line);
+	/* The line wait gave last was for the client before this one. With FIFOs
+	 * (not on Windows) a client can be given such lines, and the end that
+	 * follows them, while the server has yet to see it come: they are not
+	 * the server's end gone. */
+	void lineWasNotOurs();
 
 private:
 	struct Impl;
@@ -95,5 +108,17 @@ void pipeName(const std::string &name);
 /* For tests only: a name added to the pipe's own, so that a test does not meet
  * the pipe of a Chimera the same user is running. Set before any open. */
 void pipeNameSuffixForTests(const std::string &suffix);
+
+/* For tests only: called as an end of the pipe passes a point where what the
+ * other end does meanwhile matters, so that a test can hold it there. Not on
+ * Windows, whose pipe has none of them. Set while no end is open. The points:
+ *   "client-half-open"   it has opened its reading end, not its writing end
+ *   "client-open"        it has opened both
+ *   "client-refused"     nobody reads what it would write
+ *   "client-not-sent"    it could not send a line
+ *   "client-sees-end"    nobody writes what it reads
+ *   "server-sees-end"    the client has gone, and the server has yet to act
+ *   "server-not-reading" it has closed its reading end, to open it again */
+void pipePointForTests(std::function<void(const char *point)> reached);
 
 } // namespace chimera

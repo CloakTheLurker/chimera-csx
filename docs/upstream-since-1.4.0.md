@@ -393,3 +393,89 @@ Upstream main is aad05dc6 (2026-12-01), thirteen commits after 1a7758ec, the tip
 ### Not proved
 
 #698, #692, #691 and the third-party list were taken on 2026-12-01, and #693 on 2026-12-02; the design log records what was measured. The other commits were read, not built, and #697, #696 and #682/#690 are not ported: their behaviour is upstream's measurement on their machines. The mGBA package was fetched and the contract classes run on it: 26 tests, 26 passed, 0 failed. The installed test folder held a `libchimera.dll` from 2026-11-15, before `ce_session_greenzone_held`, which the package asks for, so the first run failed to load it; the Windows engine was rebuilt and the test folder's DLLs refreshed, and the same run then passed. The aarch64 package was not fetched, no game was run, and the core was not added to the roster or to a cores set. The package's own `windows/` QML is ignored by the C# window, as before, and its own tools remain.
+
+## The eighth batch: upstream after the #693 port (2026-12-03)
+
+Upstream main is 0d5c0897 (2026-12-03), thirty commits after 7fc83089, the tip the #693 port ends at (the seventh batch's table stops at aad05dc6; #693 and its follow-up were ported on 2026-12-02). Main was not rebased. The official roster is unchanged at 78 cores: no commit here touches `official-cores.json` or the README's table. The miniBox submodule moves from 3a483f3 to c4b8f14, two commits: the kit for a core's own Lua functions (e694c17c) and Export Save Data as a zip (26276f22). This fork has no `languages/` folder, so the 26 language files those commits change have no counterpart here.
+
+### The short answer
+
+- **Engine candidates: eight commits, five of them small.** Two fix the state history this fork also has: the Windows slowdown of a long greenzone (de5e199d) and a saved history that does not say which movie it belongs to (4682397a). Two fix branches: a branch's state matched by text instead of by input (3cf4f650), and a branch saved before the machine has played the edit it came from (baf4b474). The hash cache takes a wrong hash for a file written a moment ago (2568b620). The other three are larger or change what Chimera is: a saved history keeping states from a machine an agent wrote to (e040f65d), Export Save Data as a zip that a save slot can open (26276f22), and a core declaring Lua functions of its own (e694c17c). The last two change what a package declares or what a save slot holds, so they are the owner's to decide.
+- **Portable, the C# window: eight commits.** A project with no game file gets a name (903ba2a8). Report an Issue's zip holds the project's save data (059efa81), with the save's path in the system's separators (da1c6c0c). A lost sound device is looked for until one opens (94cdefba; this fork already reopens it once). Tools > TAStudio brings TAStudio back (eb6db6d3). A restart with changes not saved asks to save first (9ccec5a8). The Media Maker's Browse starts in the ROM folder (e4af7c2e). Export Core Log starts in the core's own output folder (8997b002).
+- **Already here or not applicable: six.** The seek past the movie's end already authors its new frames from what is held (5face1b7, ed26ac49). The frame-advance mute is computed per frame, not latched (f0d7aca3). The locate-files wait is a modal dialog here, so no other project can be opened during it (91808db2). This fork has no core windows (3a0f5da6). Project Settings already puts the old settings back and boots them (e8a01d27, in part).
+- **Skip: eight.** Qt and QML changes, and tests: the list rows and the scroll bar (0d5c0897), the New Project firmware headings and their resizing (ae24a033, e9396f17), the captured mouse past the picture's edge (16627896), and four tests (5781799e, 0bec66c7, 2f56c1d5, a15d5c0a). The last one only moves test points in the pipe for a Mac, which this fork does not build for.
+
+### The thirty commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| a15d5c0a | test(mcp): the test of reaching the window again works on a Mac | skip (test points; no Mac build here) |
+| 4682397a | fix(history): a project's stored states are dropped when its movie is different | engine candidate (the history's movie fingerprint) |
+| ed26ac49 | fix(tastudio): a seek past the movie's end no longer adds an empty frame before it plays | already here (the C# authors past the end) |
+| 903ba2a8 | fix(projects): a project with no game file is suggested under its core's name (#705) | portable (the C# suggested name) |
+| 3a0f5da6 | fix(core windows): a file a core's window saves starts in the core's output folder (#717) | not here (no core windows) |
+| 16627896 | fix(qt): with the mouse captured, its movement goes on past the picture's edges (#703) | skip (Qt window) |
+| f0d7aca3 | fix(sound): letting go of frame advance always ends its mute | not here (the mute is per frame) |
+| 94cdefba | fix(sound): a lost sound device is opened again | portable (the C# half is here; add retry and message) |
+| 2f56c1d5 | fix(tests): the lost sound device test is no longer run on Windows | skip (test) |
+| 059efa81 | fix(help): a bug report's zip holds the project's save data (#719) | portable (the C# report) |
+| 91808db2 | fix(projects): opening another project ends the wait of the one waiting to open | not here (the C# wait is modal) |
+| e4af7c2e | fix(media maker): Browse starts in the ROM folder set in Paths (#702) | portable (the C# dialog) |
+| e9396f17 | feat(new project): the firmware page's columns resize and show cut names whole (#706) | skip (Qt) |
+| da1c6c0c | fix(help): a report lists save files with the system's own separators (#719) | portable (with 059efa81) |
+| baf4b474 | fix(branches): a branch made as an edit comes keeps a state of its own movie | portable (one export, `ce_session_edits_waiting`) |
+| 3cf4f650 | fix(branches): with the greenzone off, a branch's state is used by its input | portable (one export; `OfferBranchStates`) |
+| e040f65d | fix(history): no stored state is kept from a machine changed outside its movie | engine candidate (history vs. writes) |
+| eb6db6d3 | fix(tastudio): Tools > TAStudio brings TAStudio back, however it was lost (#704) | portable (the C# window) |
+| 26276f22 | feat(save data): Export Save Data names its zip after the game and the time, and a save slot opens a zip (#716) | engine candidate and portable (the owner's) |
+| 9ccec5a8 | fix(projects): a restart with changes not saved asks to save them first | portable (the C# restart) |
+| e8a01d27 | fix(projects): new settings that do not start put back the ones the project had | already here in part (the fallback is here) |
+| 5face1b7 | fix(tastudio): a seek past the movie's end adds its new frames from what is held | already here (issue 95's rule) |
+| e694c17c | feat(lua): a core declares Lua functions of its own, called as core.<name> (#711) | engine candidate (a new declaration; the owner's) |
+| 2568b620 | fix(engine): a file hashed within a moment of being written is not taken from the cache | engine candidate (the hash cache) |
+| 0bec66c7 | test(new project): the large-file step picks a file that was not written a moment ago | skip (test) |
+| 8997b002 | feat(core log): Export Core Log starts in the core's own folder of Output (#722) | portable (the C# dialog) |
+| ae24a033 | fix(new project): the firmware headings end where the table does (#723) | skip (Qt) |
+| 5781799e | test(core log): the test reads the dialog's folder on every system (#722) | skip (test) |
+| de5e199d | fix(history): a long greenzone no longer slows Windows down (#718) | engine candidate (the history's memory) |
+| 0d5c0897 | fix(lists): a list's rows end where its scroll bar begins (#724) | skip (Qt) |
+
+### The engine candidates
+
+**de5e199d, a long greenzone no longer slows Windows down (#718).** On Windows the heap took longer to hand out a history body the more bodies the history held: upstream measured a frame's delta going from 0.15 ms to 4.94 ms over 200,000 frames, and the machine's thread waiting 31.5 s for merges in the last 20,000. The fix has two parts: a body of 64 KB or more comes from `VirtualAlloc`, not the heap, and each thread keeps the zstd streams and buffers it packs, unpacks and merges with. This fork's history is its own implementation (it packs on a thread, spills to a file, and holds bodies in a vector with the `NoInit` allocator), but both seams are here: `NoInit::allocate` calls `::operator new`, and every restore and pack makes its zstd stream. The Windows measurement is upstream's; nothing was measured on Windows here.
+
+**4682397a, a project's stored states are dropped when its movie is different.** A saved history was checked against the machine but not against the movie, so after a row was changed outside Chimera, seeks went on from the old movie's states. The fix writes a fingerprint (SHA-1) of the whole movie's input with the states, and drops them when it does not match; a file from an older Chimera has none and is dropped the first time. The fork's `ce_session_history_save` and `_load` take exactly the signature this commit changes (path and machine id), and `TasMovie.SaveGreenzoneTo` has the movie at hand. It changes three existing exports' signatures, which this fork has done before, but it is a file-format change.
+
+**e040f65d, no stored state is kept from a machine changed outside its movie.** A memory, bus, property or register write, a state a script or an agent loaded, or a core window's command changed the machine in a way the movie does not hold; the states after it were saved and used as the movie's. Upstream records the first such frame and drops the saved states from there. The fork has `ce_session_greenzone_invalidate` for timeline changes, and its MCP uses it for an edited movie, but the write tools (`write_memory`, `set_property`, `set_register`) only set `wroteMemoryAt` and never invalidate: a saved history keeps states from after an agent's write. The fork has no `ce_session_changed_at`, and its state loads do not distinguish the movie's from a script's. This is the largest of the small ports, and partly a new engine notion.
+
+**3cf4f650, with the greenzone off, a branch's state is used by its input.** `TasMovie.OfferBranchStates` compares each line as text: `branch.InputLog[i] == GetInputLogEntry(i)`. Lines under columns in another order are the same input but compare unequal, and the same lines under other columns compare equal though the input differs. Upstream adds `ce_session_input_divergent_point`, which compares by the input each row gives the machine, and uses it here. One new export and one call site.
+
+**baf4b474, a branch made as an edit comes keeps a state of its own movie.** The movie changes before the machine has played the edit, so a branch asked for in between kept a movie with the edit and a machine without it. Upstream adds `ce_session_edits_waiting`, and the machine plays what it owes before the branch's frame. One new export; this fork has no such check when `BookmarksBranchesBox` saves its state.
+
+**2568b620, a file hashed within a moment of being written is not taken from the cache.** The cache remembers a hash by path, size, modified and change times, volume and index. A system stamps those times in ticks (about 16 ms on Windows, 2 s on FAT), so two versions of a file of one size written within a tick look the same and the second gets the first's hash. The fix remembers a hash only when the file's change time (modified where it has none) is 2 s or more before the read. The cost, accepted by the owner upstream, is that New Project rereads a file picked within 2 s of being written. The fork's `sha1.cpp` has the cache and the identity check and no such rule, so the bug is here.
+
+**e694c17c, a core declares Lua functions of its own (#711).** A package would list `luaFunctions` in `waterbox.config` (name, help key, arguments, returns, writes, example), scripts would call `core.<name>`, and Chimera would check each call and each answer against the declaration. It adds seven exports, the miniBox kit `waterbox_functions.h`, `run_lua` and the Lua Functions List, `chimera-run --call-function` and `--check-functions`, and a `publish-core.sh` check. It changes what a core package may declare, which this repository's rules put to the owner, and it moves the miniBox submodule.
+
+**26276f22, Export Save Data names its zip after the game and the time, and a save slot opens a zip (#716).** The fork already exports a zip, named `{game} (save data).zip`. Upstream always writes a zip, including for one file, suggests `{game} {date}.zip`, and - the larger half - opens a zip put in a save slot, with the project recording it and the engine's project check and New Project taking it. It needs the miniBox kit commit 28de8e7 and changes what a save slot may hold, so it is the owner's.
+
+### The portable C# fixes
+
+- **903ba2a8.** `SuggestedTasProjName` is `Game.FilesystemSafeName()` alone, and TAStudio's title is `CurrentTasMovie.Name`; a game core's project with no game file has neither. Upstream's rule is title, else the file's name, else the game's, else the core's.
+- **059efa81 and da1c6c0c.** `IssueFilesOfThisSession` lists the project, the crash copy and the core log, not the save files the project found. Upstream adds every slot whose id starts with `save` to the report's zip and counts them against the 25 MB warning. da1c6c0c is its Windows half: the engine joins such a file to the project's folder with `/`, and the list needs the system's separators.
+- **94cdefba.** `OpenALSoundOutput.ResetToDefaultDeviceIfDisconnected` already reopens the system's device once when `ALC_EXT_disconnect` says it is gone. Upstream tries the device chosen in Config > Sound first, then the system's, once a second until one opens, and says once on standard error. The C# already has the extension loaded, so the rest is small.
+- **eb6db6d3.** Tools has no TAStudio item: only "Show TAStudio >>" while TAStudio is hidden. Upstream adds the item and brings the window back from minimized or off the screens, raising it and giving it the keys.
+- **9ccec5a8.** `RebootProject` calls `KeepWorkSafe()` but never asks to save. Upstream asks Save, Don't Save or Cancel before a restart with changes not saved, saves first, and cancels the restart when the save is cancelled. This is a change to what a restart does, decided upstream by the owner.
+- **e4af7c2e.** The Media Maker's Browse starts wherever the last dialog was. Upstream starts in the ROM folder set in Paths, else the folder of the last pick, else where a game's dialog opens.
+- **8997b002.** Export Core Log starts in `ProjectCache.DataHome/Logs`. Upstream starts in `output/<core id>`, made as the dialog opens, and in the Output folder with no core open.
+
+### Already here, or not here
+
+- **5face1b7 and ed26ac49, the seek past the movie's end.** `TAStudio.IToolForm.UpdateBefore` authors a frame past the end from `MovieIn` when `WasRecording`, else from the sticky source and the autoholds, which is issue 95's rule; the comment says as much. `GoToFrame` loads the nearest state and plays on, so a state stored at the end is loaded and nothing is replayed, and the next frame past the end is authored rather than empty. The Qt view model's own parts (Turbo seek's one-by-one new frames, a branch's Jump To) have C# counterparts in `GoToFrame` and `IsTurboSeeking`; I did not run a seek past the end to see the frame.
+- **f0d7aca3.** The mute is not latched: `MainForm.cs` sets `atten = 0` on each frame while `_runloopFrameAdvance && Config.MuteFrameAdvance`, and letting go clears the flag, so a rewind cannot leave it on.
+- **91808db2.** `ProjectResolutionForm` is shown modally, so no script, agent or second start can open another project while it waits.
+- **3a0f5da6.** This fork has no core windows; the core package's `windows/` QML is not read.
+- **e8a01d27.** `ApplyProjectSettings` already changes the settings, reboots, and on a failed boot puts the old settings back and boots them again. Upstream's extra cases - a file the new settings need not found, and settings a core applies by a script - are not shown to exist here.
+
+### Not proved
+
+This is a reading of the thirty commits against this fork's files; nothing was built or run for it. The Windows numbers in de5e199d, and the tick and FAT cases in 2568b620, are upstream's measurements. The C# verdicts name the code path each one turns on; none of the behaviours was reproduced here. The four Qt-only commits and the four tests were read, not run. No package was fetched, no core was built, and the roster and the cores sets are untouched.

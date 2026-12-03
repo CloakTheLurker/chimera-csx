@@ -95,6 +95,9 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract long ce_movie_log_divergent_point(IntPtr a, IntPtr b);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract long ce_session_input_divergent_point(IntPtr session, IntPtr a, IntPtr b);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_movie_log_serialize(IntPtr log, int crlf, ref ulong lenOut);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -1634,6 +1637,18 @@ namespace Chimera.Emulation.Common.Engine
 		{
 			if (Freed || other.Freed) return Count == 0 && other.Count == 0 ? null : 0;   /* a freed log is an empty one */
 			var result = ChimeraEngine.Instance.ce_movie_log_divergent_point(_log, other.Handle);
+			return result < 0 ? null : result;
+		}
+
+		/// <summary>
+		/// First frame where the two logs differ as the input they give this session's machine, each
+		/// line read by its own LogKey; null when they agree, including when one is the other written
+		/// with another letter or under columns in another order.
+		/// </summary>
+		public long? InputDivergentPoint(IntPtr session, EngineMovieLog other)
+		{
+			if (Freed || other.Freed) return Count == 0 && other.Count == 0 ? null : 0;   /* a freed log is an empty one */
+			var result = ChimeraEngine.Instance.ce_session_input_divergent_point(session, _log, other.Handle);
 			return result < 0 ? null : result;
 		}
 

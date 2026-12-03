@@ -7,6 +7,7 @@ using System.Linq;
 using Chimera.Common.StringExtensions;
 using Chimera.Emulation.Common;
 using Chimera.Emulation.Common.Engine;
+using Chimera.Emulation.Common.Waterbox;
 
 namespace Chimera.Client.Common
 {
@@ -471,19 +472,40 @@ namespace Chimera.Client.Common
 			_externalStates.Clear();
 			States.ExternalClear();
 			if (_greenzonePeriod != 0) return;
+			// The input the rows give, not the text they are written as: the same
+			// lines under columns in another order are another movie, and the same
+			// input written another way is the same one (upstream, 2026-12-02).
+			// The engine compares the two logs by their own LogKeys; without a
+			// machine to ask (a test's fake) the text is compared as before.
+			var session = (Emulator as WaterboxCore)?.SessionHandle ?? IntPtr.Zero;
 			foreach (var branch in Branches)
 			{
 				if (branch?.StateFile is null || branch.Frame <= 0 || branch.InputLog is null) continue;
 				if (branch.InputLog.Count < branch.Frame) continue;
 				var path = BranchStatePath(branch.StateFile);
 				if (!File.Exists(path)) continue;
-				var fits = true;
-				for (var i = 0; i < branch.Frame && fits; i++) fits = branch.InputLog[i] == GetInputLogEntry(i);
+				var fits = false;
+				if (session != IntPtr.Zero && Log is EngineStringLog mine && branch.InputLog is EngineStringLog theirs)
+				{
+					fits = BranchStateFits(mine.Engine.InputDivergentPoint(session, theirs.Engine), branch.Frame);
+				}
+				else
+				{
+					fits = true;
+					for (var i = 0; i < branch.Frame && fits; i++) fits = branch.InputLog[i] == GetInputLogEntry(i);
+				}
 				if (!fits) continue;
 				_externalStates[branch.Frame] = path;
 				States.ExternalAdd(branch.Frame, path);
 			}
 		}
+
+		/// <summary>
+		/// Whether a branch's stored state may stand in for its frame: the branch's movie and the
+		/// project's agree, by the input they give the machine, at least up to that frame. <paramref name="parts"/>
+		/// is where they differ, null when they agree everywhere (ce_session_input_divergent_point).
+		/// </summary>
+		internal static bool BranchStateFits(long? parts, int frame) => parts is null || parts >= frame;
 
 		/// <summary>
 		/// The file offered for this frame, or null. TAStudio loads one of these

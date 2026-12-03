@@ -1675,6 +1675,14 @@ CE_API const uint8_t *ce_session_trace_drain(
  * (normally 0, right after open). 0 on success. */
 CE_API int32_t ce_session_movie_load(ce_session *s, const ce_movie_log *log);
 
+/* Where two movies part, by the input each row gives this session's machine
+ * rather than by text, each log's lines read by its own LogKey: as
+ * ce_movie_log_divergent_point (-1 the same; else the first row that differs,
+ * or the shorter one's length). Columns in another order, or the same press
+ * written with another letter, are the same input; the same lines under other
+ * columns are not (upstream, 2026-12-02). The machine's thread. */
+CE_API int64_t ce_session_input_divergent_point(const ce_session *s, const ce_movie_log *a, const ce_movie_log *b);
+
 /* Enters RECORD mode. mnemonics gives the character generated entries use
  * for each pressed button, one per button in config order (the frontend's
  * per-system vocabulary; pass NULL for a neutral fallback of the button

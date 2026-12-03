@@ -4082,3 +4082,15 @@ The cost, which the owner accepted upstream on 2026-12-03: New Project rereads a
 Tested: `test_sha1` passes on Linux, run from a directory on ext4 (this checkout's `/mnt/c` share is where that test's file times misbehave, as AGENTS.md says), including the new `testRewrittenWithinOneTick`, which rounds the times the cache sees to two seconds as FAT keeps them and writes a file twice within one tick, as it is and with the old date put back, and `testWrittenAMomentAgo`, which reads a just-written file twice and checks that nothing was kept, then moves the cache's clock three seconds on and checks that it is. The engine builds for Linux and for the Windows cross-build; Windows itself was not run, and a real FAT volume was not tried.
 
 Not proved: a network folder whose server's clock is more than two seconds behind this computer's, whose new files would look old to the rule.
+
+## A branch's state is used by the input it gives, not by its text (2026-12-03, upstream 3cf4f650)
+
+With the greenzone off, a branch's stored state stood in for its frame when the branch's movie and the project's had the same text up to there. Text is not input: the same lines under columns in another order matched though the input did not, and the same input written with other letters did not. Upstream's rule, which this port takes: compare the input each row gives the machine.
+
+The compare that `ce_session_movie_load` already made for a log whose LogKey changed is now one function, `entriesAgreed(s, one, two, byInput)`: lines of one LogKey are compared as text, and `byInput` falls back to each log's own layout when they differ. `ce_session_input_divergent_point(s, a, b)` answers -1 for the same movie, else the first row that differs, and it is declared next to `ce_session_movie_load`. Loading a movie is unchanged.
+
+In the window, `TasMovie.OfferBranchStates` asks that export with the session's handle and the two engine logs, and offers a branch's state when the movies agree at least up to the branch's frame (`BranchStateFits`: null, the same movie, or a divergence at or after the frame). Without a session - a test's fake emulator - it compares the text as before.
+
+Tested: the engine builds for Linux; `test_movie_log` and `test_state_history` pass, and with them the refactored compare that loading a movie uses. The C# builds. A new test, `TasMovieBranchStateTests`, holds the boundary of the offer - the same movie, a divergence on the frame, after it, before it and at the start - and fails when `>=` is made `>`; it does not exercise the engine's compare itself, which needs a machine. The witness's branch legs call it with a real session when they run.
+
+Not proved: a branch whose state was written from one input and offered for another, end to end, since no test makes the two movies differ by columns rather than by text.

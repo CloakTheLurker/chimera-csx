@@ -4108,6 +4108,54 @@ const uint8_t *ce_session_trace_drain(
 	return s->traceOut.data();
 }
 
+/* How many entries two logs have the same from the start, as the input they
+ * give the machine (movieLock held where one is the session's). Lines of one
+ * LogKey are compared as text, and so are taken to differ when they hold the
+ * same input in other letters; byInput reads those as input too. */
+static int64_t entriesAgreed(const ce_session *s, const ce_movie_log *one, const ce_movie_log *two, bool byInput = false)
+{
+	const int64_t was = ce_movie_log_count(one);
+	const int64_t now = ce_movie_log_count(two);
+	if (was == 0 || now == 0) return 0;
+	int64_t agree = 0;
+	const char *oldKey = ce_movie_log_key(one);
+	const char *newKey = ce_movie_log_key(two);
+	if (std::strcmp(oldKey != nullptr ? oldKey : "", newKey != nullptr ? newKey : "") == 0)
+	{
+		while (agree < was && agree < now
+			&& std::strcmp(ce_movie_log_entry(one, agree), ce_movie_log_entry(two, agree)) == 0)
+		{
+			agree++;
+		}
+		if (!byInput || agree == was || agree == now) return agree;
+	}
+	if (byInput || std::strcmp(oldKey != nullptr ? oldKey : "", newKey != nullptr ? newKey : "") != 0)
+	{
+		/* Other columns (a LogKey that gained a control): the lines differ
+		 * as text everywhere, so they are compared as the input they give
+		 * the machine, or the whole greenzone would go for nothing. */
+		const chimera::EntryLayout before = chimera::sessionLayoutOf(s, one);
+		const chimera::EntryLayout after = chimera::sessionLayoutOf(s, two);
+		std::vector<uint8_t> b1, b2;
+		std::vector<int32_t> a1, a2;
+		while (agree < was && agree < now
+			&& before.parse(ce_movie_log_entry(one, agree), b1, a1)
+			&& after.parse(ce_movie_log_entry(two, agree), b2, a2)
+			&& b1 == b2 && a1 == a2)
+		{
+			agree++;
+		}
+	}
+	return agree;
+}
+
+int64_t ce_session_input_divergent_point(const ce_session *s, const ce_movie_log *a, const ce_movie_log *b)
+{
+	if (s == nullptr || a == nullptr || b == nullptr) return 0;
+	const int64_t agree = entriesAgreed(s, a, b, true);
+	return agree == ce_movie_log_count(a) && agree == ce_movie_log_count(b) ? -1 : agree;
+}
+
 int32_t ce_session_movie_load(ce_session *s, const ce_movie_log *log)
 {
 	if (s->movie == nullptr) s->movie = ce_movie_log_new();
@@ -4118,36 +4166,7 @@ int32_t ce_session_movie_load(ce_session *s, const ce_movie_log *log)
 	 * A log that merely goes on further agrees everywhere the old one reached,
 	 * and what was played past the old end was the caller's input, not this. */
 	{
-		const int64_t was = ce_movie_log_count(s->movie);
-		const int64_t now = ce_movie_log_count(log);
-		int64_t agree = 0;
-		const char *oldKey = ce_movie_log_key(s->movie);
-		const char *newKey = ce_movie_log_key(log);
-		if (std::strcmp(oldKey != nullptr ? oldKey : "", newKey != nullptr ? newKey : "") == 0)
-		{
-			while (agree < was && agree < now
-				&& std::strcmp(ce_movie_log_entry(s->movie, agree), ce_movie_log_entry(log, agree)) == 0)
-			{
-				agree++;
-			}
-		}
-		else
-		{
-			/* Other columns (a LogKey that gained a control): the lines differ
-			 * as text everywhere, so they are compared as the input they give
-			 * the machine, or the whole greenzone would go for nothing. */
-			const chimera::EntryLayout before = chimera::sessionLayoutOf(s, s->movie);
-			const chimera::EntryLayout after = chimera::sessionLayoutOf(s, log);
-			std::vector<uint8_t> b1, b2;
-			std::vector<int32_t> a1, a2;
-			while (agree < was && agree < now
-				&& before.parse(ce_movie_log_entry(s->movie, agree), b1, a1)
-				&& after.parse(ce_movie_log_entry(log, agree), b2, a2)
-				&& b1 == b2 && a1 == a2)
-			{
-				agree++;
-			}
-		}
+		const int64_t agree = entriesAgreed(s, s->movie, log);
 		s->history.invalidateAfter(agree);
 		s->forgetInputReads(agree);
 		/* and the pictures kept for frames past it, which were drawn for the

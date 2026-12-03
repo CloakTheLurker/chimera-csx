@@ -172,6 +172,12 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				Assert.AreEqual(path, unread[0]);
 				Assert.AreEqual(0, index.Count);
 
+				// a file written less than two seconds before it is read is
+				// hashed but not remembered, since it may still be being
+				// written (2026-12-01); this one is old enough here, as a
+				// firmware copied in an earlier minute is
+				System.Threading.Thread.Sleep(2200);
+
 				Assert.AreEqual(ChimeraEngine.FileHashOutcome.Hashed,
 					ChimeraEngine.HashFile(path, null, out var sha1, out _));
 				var after = FirmwareLocator.BuildIndex([ ], [ path ], new List<string>());

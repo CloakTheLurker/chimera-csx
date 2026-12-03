@@ -29,6 +29,12 @@ namespace Chimera.Tests.Emulation.Common.Engine
 
 				Assert.IsFalse(ChimeraEngine.KnownFileHash(path, out _, out _), "a file never read is not known");
 
+				// a file written less than two seconds before it is read is
+				// hashed but not remembered, since it may still be being
+				// written (2026-12-01); every file this is asked of in the
+				// window is older than that
+				System.Threading.Thread.Sleep(2200);
+
 				var calls = 0;
 				ulong lastDone = 0, lastTotal = 0;
 				var stopped = ChimeraEngine.HashFile(path, (done, total) =>

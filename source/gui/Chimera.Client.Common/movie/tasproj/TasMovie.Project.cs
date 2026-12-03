@@ -304,13 +304,21 @@ namespace Chimera.Client.Common
 			}
 		}
 
+		/// <summary>
+		/// This movie's input as the engine's log, for the greenzone to name as
+		/// the input its states were made from (2026-12-03, upstream 4682397a).
+		/// Zero when the log is not the engine's, which is no log at all - a
+		/// test's stand-in.
+		/// </summary>
+		private IntPtr MovieHandle => (Log as EngineStringLog)?.Engine.Handle ?? IntPtr.Zero;
+
 		/// <summary>The greenzone to a file, under this machine's identity, for a machine about to be closed.</summary>
 		public bool SaveGreenzoneTo(string path)
-			=> States is not null && States.Save(path, MachineIdentityOf(Project));
+			=> States is not null && States.Save(path, MachineIdentityOf(Project), MovieHandle);
 
 		/// <summary>A greenzone written for this machine, put back over the new session's own.</summary>
 		public bool LoadGreenzoneFrom(string path)
-			=> States is not null && States.Load(path, MachineIdentityOf(Project));
+			=> States is not null && States.Load(path, MachineIdentityOf(Project), MovieHandle);
 
 		/// <summary>Raised when the input log is replaced by another object (a branch load), so a journal can follow it.</summary>
 		public event Action InputLogReplaced;
@@ -719,7 +727,7 @@ namespace Chimera.Client.Common
 			WriteCacheFile(GreenZoneFilename);
 			if (States is not null && !_savingWithoutGreenzone && GreenzoneMayOutliveSession)
 			{
-				States.SaveLater(StateHistoryFilename, MachineIdentityOf(p));
+				States.SaveLater(StateHistoryFilename, MachineIdentityOf(p), MovieHandle);
 			}
 			else
 			{

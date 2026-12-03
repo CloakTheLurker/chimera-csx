@@ -739,7 +739,7 @@ namespace Chimera.Emulation.Common.Waterbox
 
 		public void InvalidateAfter(int afterFrame) => _session.GreenzoneInvalidate(afterFrame);
 
-		public bool Save(string path, string machineId) => _session.HistorySave(path, machineId);
+		public bool Save(string path, string machineId, IntPtr movie = default) => _session.HistorySave(path, machineId, movie);
 
 		/// <summary>
 		/// The same save, queued on the engine's writer.
@@ -750,7 +750,7 @@ namespace Chimera.Emulation.Common.Waterbox
 		/// call; the run carries on. <see cref="SaveWait"/> is the barrier, and
 		/// it belongs where the project is let go of.
 		/// </summary>
-		public bool SaveLater(string path, string machineId) => _session.HistorySaveLater(path, machineId);
+		public bool SaveLater(string path, string machineId, IntPtr movie = default) => _session.HistorySaveLater(path, machineId, movie);
 
 		/// <summary>Whether a queued save is still being written.</summary>
 		public bool SavePending => _session.HistorySavePending;
@@ -758,14 +758,14 @@ namespace Chimera.Emulation.Common.Waterbox
 		/// <summary>Waits for a queued save; true when it worked or there was none.</summary>
 		public bool SaveWait() => _session.HistorySaveWait();
 
-		public bool Load(string path, string machineId)
+		public bool Load(string path, string machineId, IntPtr movie = default)
 		{
 			CheckDisposed();
-			var ok = _session.HistoryLoad(path, machineId);
+			var ok = _session.HistoryLoad(path, machineId, movie);
 			// A history with no anchor can produce no frame at all, and loading
-			// one that was absent, damaged or of another machine leaves exactly
-			// that. The machine as it stands becomes the anchor again, which is
-			// what a cold greenzone has always meant.
+			// one that was absent, damaged, of another machine or of another
+			// movie leaves exactly that. The machine as it stands becomes the
+			// anchor again, which is what a cold greenzone has always meant.
 			if (_session.GreenzoneCount is 0) Capture(Frame);
 			return ok;
 		}

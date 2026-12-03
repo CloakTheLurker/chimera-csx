@@ -73,10 +73,15 @@ namespace Chimera.Emulation.Common
 
 		/// <summary>
 		/// The history across sessions. Both answer "it did not throw", never
-		/// "the states are there": a history of another machine is dropped
-		/// rather than refused, because losing it costs replaying and never work.
+		/// "the states are there": a history of another machine, or made from
+		/// another movie, is dropped rather than refused, because losing it costs
+		/// replaying and never work.
+		///
+		/// <paramref name="movie"/> is the engine's log of the movie the states
+		/// are of; the default is the session's own, and what a project save
+		/// passes is the log being written.
 		/// </summary>
-		bool Save(string path, string machineId);
+		bool Save(string path, string machineId, IntPtr movie = default);
 
 		/// <summary>
 		/// The same save, queued on the engine's writer rather than waited for.
@@ -87,7 +92,7 @@ namespace Chimera.Emulation.Common
 		/// machine. What the file describes is the history as it stands at this
 		/// call; the run carries on while it is written.
 		/// </summary>
-		bool SaveLater(string path, string machineId);
+		bool SaveLater(string path, string machineId, IntPtr movie = default);
 
 		/// <summary>Whether a queued save is still being written.</summary>
 		bool SavePending { get; }
@@ -99,7 +104,7 @@ namespace Chimera.Emulation.Common
 		/// </summary>
 		bool SaveWait();
 
-		bool Load(string path, string machineId);
+		bool Load(string path, string machineId, IntPtr movie = default);
 
 		/// <summary>
 		/// Frames to keep reachable whatever the thinning would otherwise do.

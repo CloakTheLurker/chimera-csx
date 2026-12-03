@@ -103,7 +103,7 @@ namespace Chimera.Client.Common
 			// the movie in hand may have been edited since.
 			if (!_machineReplaced && GreenzoneMayOutliveSession && ProjectRecovery.LastSessionEndedCleanly(Project.Id))
 			{
-				States.Load(StateHistoryFilename, MachineIdentityOf(Project));
+				States.Load(StateHistoryFilename, MachineIdentityOf(Project), MovieHandle);
 			}
 			_machineReplaced = false;
 			RefreshPins();
@@ -201,11 +201,11 @@ namespace Chimera.Client.Common
 			public void Capture(int frame) {}
 			public bool RestoreTo(int frame) => false;
 			public void InvalidateAfter(int afterFrame) {}
-			public bool Save(string path, string machineId) => false;
-			public bool SaveLater(string path, string machineId) => false;
+			public bool Save(string path, string machineId, IntPtr movie = default) => false;
+			public bool SaveLater(string path, string machineId, IntPtr movie = default) => false;
 			public bool SavePending => false;
 			public bool SaveWait() => true;
-			public bool Load(string path, string machineId) => false;
+			public bool Load(string path, string machineId, IntPtr movie = default) => false;
 			public void Pin(int frame, bool pinned) {}
 			public void UnpinAll() {}
 			public void ExternalAdd(int frame, string path) {}

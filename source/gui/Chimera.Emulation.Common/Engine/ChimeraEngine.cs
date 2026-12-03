@@ -966,13 +966,14 @@ namespace Chimera.Emulation.Common.Engine
 
 
 		[ChimeraImport(CallingConvention.Cdecl)]
-		public abstract int ce_session_history_save(IntPtr session, string path, string machineId);
+		// movie: the log these states are of; null for the session's own
+		public abstract int ce_session_history_save(IntPtr session, string path, string machineId, IntPtr movie);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
-		public abstract int ce_session_history_load(IntPtr session, string path, string machineId);
+		public abstract int ce_session_history_load(IntPtr session, string path, string machineId, IntPtr movie);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
-		public abstract int ce_session_history_save_later(IntPtr session, string path, string machineId);
+		public abstract int ce_session_history_save_later(IntPtr session, string path, string machineId, IntPtr movie);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_history_save_pending(IntPtr session);
@@ -3048,15 +3049,27 @@ namespace Chimera.Emulation.Common.Engine
 		/// </summary>
 
 		/// <summary>
-		/// The history across sessions. A history naming a different machine is
-		/// dropped rather than refused, so both of these say "it did not throw",
-		/// never "the states are there" - losing them costs replaying.
+		/// The history across sessions. A history naming a different machine, or
+		/// made from another movie, is dropped rather than refused, so these say
+		/// "it did not throw", never "the states are there" - losing them costs
+		/// replaying.
+		///
+		/// <paramref name="movie"/> is the log the states are of: a project save
+		/// passes the movie being written, whose text may differ from the one the
+		/// machine was given. Default is the session's own.
 		/// </summary>
-		public bool HistorySave(string path, string machineId)
-			=> E.ce_session_history_save(Live, path, machineId ?? "") is 0;
+		public bool HistorySave(string path, string machineId, IntPtr movie = default)
+			=> E.ce_session_history_save(Live, path, machineId ?? "", movie) is 0;
 
-		public bool HistoryLoad(string path, string machineId)
-			=> E.ce_session_history_load(Live, path, machineId ?? "") is 0;
+		public bool HistoryLoad(string path, string machineId, IntPtr movie = default)
+		{
+			// 0 is no error: loaded, absent, or another machine's and dropped
+			// quietly. 2 and 3 are a history of an older Chimera's, or of
+			// another movie's: dropped, with a line on stderr, and losing a
+			// cache is not a failure here either
+			var answer = E.ce_session_history_load(Live, path, machineId ?? "", movie);
+			return answer is 0 or 2 or 3;
+		}
 
 		/// <summary>
 		/// The same save, queued on the engine's writer instead of waited for.
@@ -3067,8 +3080,8 @@ namespace Chimera.Emulation.Common.Engine
 		/// how often TAStudio autosaves. The file describes the history as it
 		/// stands at this call; the run carries on while it is written.
 		/// </summary>
-		public bool HistorySaveLater(string path, string machineId)
-			=> E.ce_session_history_save_later(Live, path, machineId ?? "") is 0;
+		public bool HistorySaveLater(string path, string machineId, IntPtr movie = default)
+			=> E.ce_session_history_save_later(Live, path, machineId ?? "", movie) is 0;
 
 		/// <summary>Whether a queued history save is still being written.</summary>
 		public bool HistorySavePending => !Disposed && E.ce_session_history_save_pending(Live) is not 0;

@@ -22,6 +22,7 @@
 #include "kept_pictures.hpp"
 #include "project_check.hpp"
 #include "state_format.hpp"
+#include "sha1.hpp"
 #include "game_properties.hpp"
 #include "mcp.hpp"
 
@@ -4579,10 +4580,104 @@ static std::string historyId(ce_session *s, const char *machine_id)
 	return id + format;
 }
 
-int32_t ce_session_history_save(ce_session *s, const char *path, const char *machine_id)
+/* Which movie a history was made from, and the rest of its id (2026-12-01).
+ *
+ * The id says which machine the states are of. It says nothing of the input
+ * that made them, so a project whose rows were changed in its file, outside
+ * Chimera, had its old states loaded under the new rows, and a seek went on
+ * from a machine those rows do not make. The id ends with a hash of the movie
+ * too: after this mark, in the same string, so that a Chimera from before it
+ * reads the id of another machine and drops the file.
+ *
+ * The whole movie is hashed, whatever part of it was played (upstream
+ * decision, 2026-12-01). */
+static const char kMovieMark[] = "#movie=";
+
+/* Hashed as what the machine is given, not as text: the controls by name,
+ * then each row read by the movie's own columns, its buttons a bit each and
+ * its axes as 32-bit numbers, both in the machine's order. Columns in another
+ * order or a column more with nothing pressed, other letters for a press, other
+ * spaces or line ends change nothing; the same letters under other columns
+ * do. Every number is written low byte first, so every computer gives the
+ * same. A row that cannot be read is hashed as its text. */
+static std::string movieHash(const ce_session *s, const ce_movie_log *log)
+{
+	const chimera::EntryLayout layout = chimera::sessionLayoutOf(s, log);
+	const int64_t rows = ce_movie_log_count(log);
+	chimera::Sha1Stream sha;
+	std::vector<uint8_t> out;
+	auto number = [&out](uint64_t v, int bytes) {
+		for (int i = 0; i < bytes; i++) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+	};
+	auto text = [&](const std::string &t) {
+		number(t.size(), 8);
+		out.insert(out.end(), t.begin(), t.end());
+	};
+	text("movie-input-1");
+	number(s->cfg.buttons.size(), 8);
+	for (const std::string &b : s->cfg.buttons) text(b);
+	number(s->cfg.axes.size(), 8);
+	for (const auto &a : s->cfg.axes) text(a.name);
+	number(static_cast<uint64_t>(rows), 8);
+	std::vector<uint8_t> buttons;
+	std::vector<int32_t> axes;
+	for (int64_t i = 0; i < rows; i++)
+	{
+		const char *entry = ce_movie_log_entry(log, i);
+		if (layout.parse(entry, buttons, axes))
+		{
+			out.push_back(1);
+			uint8_t bits = 0;
+			for (size_t b = 0; b < buttons.size(); b++)
+			{
+				if (buttons[b] != 0) bits |= static_cast<uint8_t>(1u << (b & 7));
+				if ((b & 7) != 7 && b + 1 != buttons.size()) continue;
+				out.push_back(bits);
+				bits = 0;
+			}
+			for (int32_t v : axes) number(static_cast<uint32_t>(v), 4);
+		}
+		else
+		{
+			out.push_back(0);
+			text(entry);
+		}
+		if (out.size() >= 65536)
+		{
+			sha.update(out.data(), out.size());
+			out.clear();
+		}
+	}
+	sha.update(out.data(), out.size());
+	return sha.finishHex();
+}
+
+/* The id a history is saved under now, and the history made what that id
+ * says: only states that `movie` made (the session's own when null).
+ *
+ * Before the id is made, the states past the first frame where the session's
+ * movie and `movie` agree are dropped, so one file cannot mix two movies. A
+ * session with no movie of its own - this window plays the movie itself and
+ * never loads it into the session - has nothing to compare, and every state
+ * is taken as the given movie's. */
+static std::string historyIdToSave(ce_session *s, const char *machine_id, const ce_movie_log *movie)
+{
+	std::string id = historyId(s, machine_id) + kMovieMark;
+	const ce_movie_log *const of = movie != nullptr ? movie : s->movie;
+	id += movieHash(s, of);
+	/* the states past the end were given input no row holds; with no movie at
+	 * all there is nothing to say which states are not its, so all are kept */
+	const int64_t agreed = of == nullptr ? INT64_MAX
+		: movie != nullptr && s->movie != nullptr ? entriesAgreed(s, s->movie, movie)
+		: ce_movie_log_count(of);
+	if (s->history.nearest(INT64_MAX) > agreed) s->history.invalidateAfter(agreed);
+	return id;
+}
+
+int32_t ce_session_history_save(ce_session *s, const char *path, const char *machine_id, const ce_movie_log *movie)
 {
 	s->error.clear();
-	return s->history.saveTo(path, historyId(s, machine_id).c_str(), s->error) ? 0 : 1;
+	return s->history.saveTo(path, historyIdToSave(s, machine_id, movie).c_str(), s->error) ? 0 : 1;
 }
 
 /* The same save, queued on the history's writer.
@@ -4595,10 +4690,10 @@ int32_t ce_session_history_save(ce_session *s, const char *path, const char *mac
  *
  * 0 means it was queued (or, with helpers off, written). The answer comes from
  * ce_session_history_save_wait, which is what closing a project must call. */
-int32_t ce_session_history_save_later(ce_session *s, const char *path, const char *machine_id)
+int32_t ce_session_history_save_later(ce_session *s, const char *path, const char *machine_id, const ce_movie_log *movie)
 {
 	s->error.clear();
-	return s->history.saveToLater(path, historyId(s, machine_id).c_str(), s->error) ? 0 : 1;
+	return s->history.saveToLater(path, historyIdToSave(s, machine_id, movie).c_str(), s->error) ? 0 : 1;
 }
 
 /* Whether a queued save is still being written. */
@@ -4620,27 +4715,67 @@ int32_t ce_session_history_save_wait(ce_session *s)
 	return 1;
 }
 
-static int32_t historyLoad(ce_session *s, const char *path, const char *machine_id)
+static int32_t historyLoad(ce_session *s, const char *path, const char *machine_id, const ce_movie_log *movie)
 {
 	s->error.clear();
+	/* whose the file is, from its start: nothing of its states is read, and
+	 * those held now stay, until it is known to be this movie's */
+	std::string saved;
+	const chimera::StateHistory::SavedId found = chimera::StateHistory::savedId(path, saved, s->error);
+	if (found == chimera::StateHistory::SavedId::Absent) return 0;
+	if (found == chimera::StateHistory::SavedId::Unreadable) return 1;
+	const size_t mark = saved.rfind(kMovieMark);
+	if (found == chimera::StateHistory::SavedId::Superseded || mark == std::string::npos)
+	{
+		fprintf(stderr, "[history] the stored states were dropped: an older Chimera made them and did not save which movie they "
+			"are for. The movie is safe; states are stored again as it plays.\n");
+		fflush(stderr);
+		return CE_HISTORY_NO_MOVIE;
+	}
 	/* a history this build can read, written in an older format, is kept */
-	const std::string id = historyId(s, machine_id);
+	const std::string id = historyId(s, machine_id), machine = saved.substr(0, mark);
 	const std::string now = chimera::historyFormatSuffix();
-	std::vector<std::string> older;
-	for (uint32_t f = chimera::kOldestReadableStateFormat; f < chimera::kStateFormat; f++)
-		older.push_back(id.substr(0, id.size() - now.size()) + chimera::historyFormatSuffix(f));
-	if (s->history.loadFrom(path, id.c_str(), s->error, older)) return 0;
+	bool ours = machine == id;
+	for (uint32_t f = chimera::kOldestReadableStateFormat; f < chimera::kStateFormat && !ours; f++)
+		ours = machine == id.substr(0, id.size() - now.size()) + chimera::historyFormatSuffix(f);
+	/* another machine's, as before: no error, and nothing to say */
+	if (!ours) return 0;
+	const std::string hash = saved.substr(mark + sizeof kMovieMark - 1);
+	if (hash.size() != 40 || hash.find_first_not_of("0123456789ABCDEF") != std::string::npos)
+	{
+		s->error = "the state history is damaged";
+		return 1;
+	}
+	std::string want;
+	want = movieHash(s, movie != nullptr ? movie : s->movie);
+	if (hash != want)
+	{
+		fprintf(stderr, "[history] the stored states were dropped: they were made from a different movie. "
+			"The movie is safe; states are stored again as it plays.\n");
+		fflush(stderr);
+		return CE_HISTORY_OTHER_MOVIE;
+	}
+	if (s->history.loadFrom(path, saved.c_str(), s->error))
+	{
+		/* the session's movie may have been changed since `movie`: the states
+		 * from before where they part are still its own. A session with no
+		 * movie of its own has nothing to compare, and keeps them all. */
+		int64_t agreed = INT64_MAX;
+		if (movie != nullptr && s->movie != nullptr) agreed = entriesAgreed(s, s->movie, movie);
+		if (s->history.nearest(INT64_MAX) > agreed) s->history.invalidateAfter(agreed);
+		return 0;
+	}
 	/* a file this machine's that turned out damaged has taken the states with
 	 * it: the machine's state now is the one it starts from again */
 	if (s->history.count() == 0) s->greenzoneCapture();
 	return 1;
 }
 
-int32_t ce_session_history_load(ce_session *s, const char *path, const char *machine_id)
+int32_t ce_session_history_load(ce_session *s, const char *path, const char *machine_id, const ce_movie_log *movie)
 {
 	try
 	{
-		return historyLoad(s, path, machine_id);
+		return historyLoad(s, path, machine_id, movie);
 	}
 	catch (const std::bad_alloc &)
 	{

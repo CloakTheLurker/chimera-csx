@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 
 using Chimera.Client.Common;
@@ -46,6 +47,46 @@ namespace Chimera.Tests.Client.Common.Movie
 				Assert.IsFalse(result.IsError, result.Exception?.Message ?? "the save failed");
 				Assert.AreEqual(1, emu.SavesQueued, "the history was not asked for a queued save");
 				Assert.IsNotNull(emu.LastSaveMachineId, "the history was saved without being told which machine it belongs to");
+			}
+			finally
+			{
+				Directory.Delete(dir, recursive: true);
+			}
+		}
+
+		/// <summary>
+		/// A history is only good for the movie it was made from, so every place
+		/// a project keeps or puts back its states names the movie as well as the
+		/// machine: the engine's log of this movie's input (upstream 4682397a).
+		/// Pinned here because the half a fake can see is the argument itself:
+		/// one that is left out is no log at all, and the engine then trusts a
+		/// history it cannot check, which is how a project went on seeking from
+		/// the states of the movie before it.
+		/// </summary>
+		[TestMethod]
+		public void TheStatesAreSavedAndLoadedAsOfThisMoviesInput()
+		{
+			var dir = TempDir();
+			try
+			{
+				FakeEmulator emu = new();
+				FakeMovieSession session = new(emu);
+				TasMovie movie = new(session, Path.Combine(dir, "run.chimeraProject"));
+				session.Movie = movie;
+				movie.Attach(emu);
+				movie.InsertEmptyFrame(0, 8);
+
+				var result = movie.Save();
+				Assert.IsFalse(result.IsError, result.Exception?.Message ?? "the save failed");
+
+				var log = emu.LastSaveMovie;
+				Assert.AreNotEqual(IntPtr.Zero, log, "the queued save named no movie");
+
+				Assert.IsTrue(movie.SaveGreenzoneTo(Path.Combine(dir, "green.history")), "the greenzone was not written");
+				Assert.AreEqual(log, emu.LastSaveMovie, "the greenzone was written as of another movie");
+
+				Assert.IsTrue(movie.LoadGreenzoneFrom(Path.Combine(dir, "green.history")), "the greenzone was not read");
+				Assert.AreEqual(log, emu.LastLoadMovie, "the greenzone was checked against another movie");
 			}
 			finally
 			{

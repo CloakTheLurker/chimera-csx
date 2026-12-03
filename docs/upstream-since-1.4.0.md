@@ -410,7 +410,7 @@ Upstream main is 0d5c0897 (2026-12-03), thirty commits after 7fc83089, the tip t
 | Commit | Subject | Verdict |
 | --- | --- | --- |
 | a15d5c0a | test(mcp): the test of reaching the window again works on a Mac | skip (test points; no Mac build here) |
-| 4682397a | fix(history): a project's stored states are dropped when its movie is different | engine candidate (the history's movie fingerprint) |
+| 4682397a | fix(history): a project's stored states are dropped when its movie is different | ported (the id's movie hash; the Qt status line is not) |
 | ed26ac49 | fix(tastudio): a seek past the movie's end no longer adds an empty frame before it plays | already here (the C# authors past the end) |
 | 903ba2a8 | fix(projects): a project with no game file is suggested under its core's name (#705) | portable (the C# suggested name) |
 | 3a0f5da6 | fix(core windows): a file a core's window saves starts in the core's output folder (#717) | not here (no core windows) |
@@ -424,7 +424,7 @@ Upstream main is 0d5c0897 (2026-12-03), thirty commits after 7fc83089, the tip t
 | e9396f17 | feat(new project): the firmware page's columns resize and show cut names whole (#706) | skip (Qt) |
 | da1c6c0c | fix(help): a report lists save files with the system's own separators (#719) | portable (with 059efa81) |
 | baf4b474 | fix(branches): a branch made as an edit comes keeps a state of its own movie | portable (one export, `ce_session_edits_waiting`) |
-| 3cf4f650 | fix(branches): with the greenzone off, a branch's state is used by its input | portable (one export; `OfferBranchStates`) |
+| 3cf4f650 | fix(branches): with the greenzone off, a branch's state is used by its input | ported (one export; `OfferBranchStates`) |
 | e040f65d | fix(history): no stored state is kept from a machine changed outside its movie | engine candidate (history vs. writes) |
 | eb6db6d3 | fix(tastudio): Tools > TAStudio brings TAStudio back, however it was lost (#704) | portable (the C# window) |
 | 26276f22 | feat(save data): Export Save Data names its zip after the game and the time, and a save slot opens a zip (#716) | engine candidate and portable (the owner's) |
@@ -432,7 +432,7 @@ Upstream main is 0d5c0897 (2026-12-03), thirty commits after 7fc83089, the tip t
 | e8a01d27 | fix(projects): new settings that do not start put back the ones the project had | already here in part (the fallback is here) |
 | 5face1b7 | fix(tastudio): a seek past the movie's end adds its new frames from what is held | already here (issue 95's rule) |
 | e694c17c | feat(lua): a core declares Lua functions of its own, called as core.<name> (#711) | engine candidate (a new declaration; the owner's) |
-| 2568b620 | fix(engine): a file hashed within a moment of being written is not taken from the cache | engine candidate (the hash cache) |
+| 2568b620 | fix(engine): a file hashed within a moment of being written is not taken from the cache | ported (the cache rule; two window tests wait 2 s) |
 | 0bec66c7 | test(new project): the large-file step picks a file that was not written a moment ago | skip (test) |
 | 8997b002 | feat(core log): Export Core Log starts in the core's own folder of Output (#722) | portable (the C# dialog) |
 | ae24a033 | fix(new project): the firmware headings end where the table does (#723) | skip (Qt) |

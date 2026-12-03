@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using System.Linq;
 
 using Chimera.Common;
@@ -148,11 +149,12 @@ namespace Chimera.Tests.Client.Common.Movie
 		/// arrives, and refuses one of another machine. What is IN it is the
 		/// engine's business and is proved in engine_state_history.
 		/// </summary>
-		public bool Save(string path, string machineId)
+		public bool Save(string path, string machineId, IntPtr movie = default)
 		{
 			SavesInLine++;
 			LastSavePath = path;
 			LastSaveMachineId = machineId;
+			LastSaveMovie = movie;
 			File.WriteAllLines(path, new[] { machineId }
 				.Concat(_states.Select(static f => f.ToString())).ToArray());
 			return true;
@@ -174,18 +176,25 @@ namespace Chimera.Tests.Client.Common.Movie
 		/// <summary>null until something has actually been saved.</summary>
 		public string? LastSaveMachineId { get; private set; }
 
-		public bool SaveLater(string path, string machineId)
+		/// <summary>The log the last save said these states are of; zero when it named none.</summary>
+		public IntPtr LastSaveMovie { get; private set; }
+
+		/// <summary>The log the last load checked these states against; zero when it named none.</summary>
+		public IntPtr LastLoadMovie { get; private set; }
+
+		public bool SaveLater(string path, string machineId, IntPtr movie = default)
 		{
 			SavesQueued++;
-			return Save(path, machineId);
+			return Save(path, machineId, movie);
 		}
 
 		public bool SavePending => false;
 
 		public bool SaveWait() => true;
 
-		public bool Load(string path, string machineId)
+		public bool Load(string path, string machineId, IntPtr movie = default)
 		{
+			LastLoadMovie = movie;
 			_states.Clear();
 			try
 			{

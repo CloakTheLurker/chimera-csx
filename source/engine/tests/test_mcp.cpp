@@ -9,6 +9,7 @@
 #include "chimera/engine.h"
 #include "../../../extern/cjson/cJSON.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>

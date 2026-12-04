@@ -7,7 +7,7 @@
  * the managed frontend produces.
  *
  *   chimera-run <package> <rom> <movie.txt>
- *       [--rerecord] [--seek <frame>] [--play <n>] [--edit-from <movie>] [--stop-at-seek] [--bands n,m,ms,fs,anchor] [--record <out.txt>]
+ *       [--rerecord] [--seek <frame>] [--play <n>] [--edit-from <movie>] [--edit-past <movie>] [--stop-at-seek] [--bands n,m,ms,fs,anchor] [--record <out.txt>]
  *       [--settings <json>]
  *       [--dump <domain>=<path>]... [--export-savedata <dir>] [--meta <path>]
  *       [--core-log <path>] [--controls <path>]
@@ -735,9 +735,14 @@ int main(int argc, char **argv)
 	 * where the first pass reached. What comes out has to be what a straight run
 	 * of the edited movie produces - that is the whole promise a tool-assisted
 	 * run rests on, and nothing else here tests it, because --seek replays the
-	 * same inputs and can pass with the edit path broken. */
+	 * same inputs and can pass with the edit path broken.
+	 *
+	 * --edit-past is the other order: play a while, put the different movie in
+	 * while the machine is already PAST the rows that changed, and let a seek
+	 * to the frame it is on go back before the edit and play it (upstream
+	 * baf4b474). It stops where a straight run of the edited movie stops. */
 	int64_t playFrames = -1;
-	std::string editFrom, finalStatePath, finalShot, finalBuses;
+	std::string editFrom, editPast, finalStatePath, finalShot, finalBuses;
 	std::vector<std::pair<std::string, std::string>> finalBusDumps;
 	/* --call-function <name> <arguments>, --check-functions (issue 711) */
 	std::vector<std::pair<std::string, std::string>> functionCalls;
@@ -818,6 +823,7 @@ int main(int argc, char **argv)
 		else if (arg == "--seek" && i + 1 < argc) seekFrame = wholeNumber(argv[++i], arg);
 		else if (arg == "--play" && i + 1 < argc) playFrames = wholeNumber(argv[++i], arg);
 		else if (arg == "--edit-from" && i + 1 < argc) editFrom = argv[++i];
+		else if (arg == "--edit-past" && i + 1 < argc) editPast = argv[++i];
 		else if (arg == "--final-state" && i + 1 < argc) finalStatePath = argv[++i];
 		else if (arg == "--final-screenshot" && i + 1 < argc) finalShot = argv[++i];
 		else if (arg == "--final-buses" && i + 1 < argc) finalBuses = argv[++i];
@@ -997,7 +1003,9 @@ int main(int argc, char **argv)
 	 * (engine analysis, 2026-10-18) */
 	if ((!editFrom.empty() || stopAtSeek) && seekFrame < 0)
 		return fail(metaPath, "--edit-from and --stop-at-seek act on a --seek: give one");
-	if (playFrames >= 0 && seekFrame < 0 && rewindTo < 0)
+	if (!editPast.empty() && (playFrames < 0 || seekFrame >= 0))
+		return fail(metaPath, "--edit-past needs --play to stop the run first, and no --seek");
+	if (playFrames >= 0 && seekFrame < 0 && rewindTo < 0 && editPast.empty())
 		return fail(metaPath, "--play is the first pass of a --seek or a --rewind-loop: give one, or use --frames");
 	/* one reference machine, for one frame: a seek and a rewind to two
 	 * different frames would compare one landing against the other's machine
@@ -1007,7 +1015,7 @@ int main(int argc, char **argv)
 	bool projectMode = !projectPath.empty();
 	if (projectMode ? packagePath == nullptr : (suggest || importMovie ? romPath == nullptr : moviePath == nullptr))
 	{
-		std::fprintf(stderr, "usage: chimera-run <package> <rom> <movie.txt> [--rerecord] [--seek <frame>] [--play <n>] [--edit-from <movie>] [--stop-at-seek] [--bands n,m,ms,fs,anchor] [--record <out.txt>] [--record-key <LogKey>] [--settings <json>] [--dump <domain>=<path>]... [--firmware <id>=<path>]... [--state <path>] [--frames <n>] [--save-state <frame>=<path>]... [--screenshot <frame>=<path>]... [--ram-search-bench <domain>] [--export-savedata <dir>] [--meta <path>] [--gpu] [--draw-every-frame] [--cache-dir <folder>]\n"
+		std::fprintf(stderr, "usage: chimera-run <package> <rom> <movie.txt> [--rerecord] [--seek <frame>] [--play <n>] [--edit-from <movie>] [--edit-past <movie>] [--stop-at-seek] [--bands n,m,ms,fs,anchor] [--record <out.txt>] [--record-key <LogKey>] [--settings <json>] [--dump <domain>=<path>]... [--firmware <id>=<path>]... [--state <path>] [--frames <n>] [--save-state <frame>=<path>]... [--screenshot <frame>=<path>]... [--ram-search-bench <domain>] [--export-savedata <dir>] [--meta <path>] [--gpu] [--draw-every-frame] [--cache-dir <folder>]\n"
 			"       chimera-run --project <p.chimeraProject> <package> [--files <dir>]... [--allow-core-mismatch] [the same run flags]\n"
 			"       chimera-run --new-project <out.chimeraProject> <package> [<game> [<movie.txt>]] [--file <slot>=<path>]... [--settings <json>] [--firmware <id>=<path>]...\n"
 			"       chimera-run <package> <rom> --suggest [--settings <json>] [--firmware <id>=<path>]...\n"
@@ -1268,7 +1276,7 @@ int main(int argc, char **argv)
 	 * without one fails at the first pass with "no stored state at or before
 	 * the target frame". */
 	const bool greenzoneOn = seekFrame >= 0 || rewindTo >= 0 || keptCheck >= 0 || (probeFrom >= 0 && !probeByState) || !historyIn.empty() || !historyOut.empty() || !greenzoneMap.empty()
-		|| greenzoneBytes > 0 || greenzonePeriod >= 0 || recoverStops;
+		|| greenzoneBytes > 0 || greenzonePeriod >= 0 || recoverStops || !editPast.empty();
 	const uint64_t greenzoneBudget = greenzoneBytes > 0 ? (uint64_t)greenzoneBytes : (uint64_t)greenzoneMb << 20;
 	if (greenzoneOn && !historyIn.empty() && (!stateIn.empty() || !stateFileIn.empty()))
 		return fail(metaPath, "--history-in describes the machine the movie starts from, and --state replaces that machine: they cannot be used together");
@@ -1688,6 +1696,51 @@ int main(int argc, char **argv)
 		std::fflush(stderr);
 		return nullptr;
 	};
+
+	/* --edit-past: the movie is replaced while the machine stands past the
+	 * first row that changed - what the window is in when an edit arrives
+	 * after the machine has run past it (upstream baf4b474). The session must
+	 * say so, and a seek to the frame it is already on must put it back before
+	 * the edit and play it: then the run ends where a straight run of the
+	 * edited movie does. */
+	if (!editPast.empty())
+	{
+		const int64_t at = ce_session_frame(session);
+		std::vector<uint8_t> editText;
+		if (!readWholeFile(editPast.c_str(), editText)) return fail(metaPath, "could not read " + editPast);
+		ce_movie_log *edited = ce_movie_log_new();
+		if (ce_movie_log_parse(edited, reinterpret_cast<const char *>(editText.data()), editText.size()) != 0)
+		{
+			const std::string why = std::string("edit movie: ") + ce_movie_log_last_error(edited);
+			ce_movie_log_free(edited);
+			return fail(metaPath, why);
+		}
+		if (ce_movie_log_count(edited) < frames)
+		{
+			ce_movie_log_free(edited);
+			return fail(metaPath, "the edit movie is shorter than the run");
+		}
+		if (ce_session_movie_load(session, edited) != 0)
+		{
+			ce_movie_log_free(edited);
+			return fail(metaPath, "could not load the edited movie");
+		}
+		ce_movie_log_free(edited);
+		const int32_t waiting = ce_session_edits_waiting(session, at);
+		std::fprintf(stderr, "[edits-waiting] the movie was edited, and the machine is on frame %lld: %s\n",
+			(long long)at, waiting != 0 ? "an edit waits" : "no edit waits");
+		if (waiting == 0) return fail(metaPath, "the session did not say an edit waited");
+		if (ce_session_seek(session, at) != 0)
+			return fail(metaPath, std::string("seek to the same frame: ") + ce_session_last_error(session));
+		if (ce_session_frame(session) != at) return fail(metaPath, "the seek to the same frame landed elsewhere");
+		const int32_t after = ce_session_edits_waiting(session, at);
+		std::fprintf(stderr, "[edits-waiting] after the seek to frame %lld: %s\n",
+			(long long)at, after != 0 ? "an edit still waits" : "no edit waits");
+		if (after != 0) return fail(metaPath, "the edit still waited after the seek");
+		if (ce_session_seek(session, frames) != 0)
+			return fail(metaPath, std::string("seek to the end: ") + ce_session_last_error(session));
+		if (ce_session_frame(session) != frames) return fail(metaPath, "the replay landed on the wrong frame");
+	}
 
 	if (seekFrame >= 0)
 	{

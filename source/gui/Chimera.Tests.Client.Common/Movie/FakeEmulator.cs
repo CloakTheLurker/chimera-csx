@@ -126,12 +126,14 @@ namespace Chimera.Tests.Client.Common.Movie
 			if (_states.Contains(frame))
 			{
 				Frame = frame;
+				ClearEditsRun(frame);
 				return true;
 			}
 			/* while off, a state kept in a file is a place to restore from too */
 			if (CapturePeriod == 0 && _external.ContainsKey(frame))
 			{
 				Frame = frame;
+				ClearEditsRun(frame);
 				return true;
 			}
 			return false;
@@ -141,6 +143,20 @@ namespace Chimera.Tests.Client.Common.Movie
 		{
 			_states.RemoveWhere(f => f > afterFrame);
 			foreach (var f in _external.Keys.Where(f => f > afterFrame).ToList()) _external.Remove(f);
+			/* a machine already past the row is not the movie's until it plays it
+			 * from before it (upstream baf4b474) */
+			if (Frame > afterFrame) _editedFrom = _editedFrom < 0 ? afterFrame : Math.Min(_editedFrom, afterFrame);
+		}
+
+		/// <summary>The first row whose input an edit replaced, or -1; what the engine's ce_session_edits_waiting answers.</summary>
+		private int _editedFrom = -1;
+
+		public bool EditsWaiting(int frame) => _editedFrom >= 0 && _editedFrom < frame;
+
+		/// <summary>Put on a frame at or before the edit: what it plays from here is the movie as it now stands.</summary>
+		private void ClearEditsRun(int frame)
+		{
+			if (_editedFrom >= 0 && frame <= _editedFrom) _editedFrom = -1;
 		}
 
 		/// <summary>
@@ -255,7 +271,9 @@ namespace Chimera.Tests.Client.Common.Movie
 		public void Dispose() { }
 		public bool FrameAdvance(IController controller, bool render, bool renderSound = true)
 		{
+			var played = Frame;
 			Frame++;
+			ClearEditsRun(played);
 			if (PollInputOnFrameAdvance) InputCallbacks.Call();
 			return true;
 		}

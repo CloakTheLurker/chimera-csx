@@ -1021,6 +1021,13 @@ struct ce_session
 	// Anchors and the deltas that walk forward from them, so a stored frame
 	// costs what the frame changed rather than what the machine is.
 	chimera::StateHistory history;
+	/* The first frame whose movie input was changed after the machine last
+	 * ran it, or -1 (upstream baf4b474): a caller that says so with
+	 * ce_session_greenzone_invalidate while the machine stands past that
+	 * frame leaves a machine the movie no longer makes. A restore onto a
+	 * frame at or before it puts the machine back on the movie's side of the
+	 * edit, and clears this; what the caller then plays is the new movie. */
+	int64_t editedFrom = -1;
 
 	void probeOptionalGroups();
 	int32_t advanceCore(const uint8_t *buttons, int32_t render);
@@ -1718,7 +1725,12 @@ int32_t ce_session::advanceCore(const uint8_t *buttons, int32_t render)
 		ce_gl_release();
 		return -1;
 	}
+	const int64_t played = frame;
 	frame++;
+	/* the row an edit changed has just been played, from a machine that was
+	 * on the movie's side of it: the machine is the movie's again (upstream
+	 * baf4b474) */
+	if (editedFrom >= 0 && played == editedFrom) editedFrom = -1;
 	afterFrame(render != 0, frame);
 	ce_gl_audit_frame(frame);   /* which frame the bridge's objects are being made on */
 	/* The frame is over and the caller draws next, so the GL context the bridge
@@ -1826,6 +1838,9 @@ void ce_session::greenzoneLoaded(int64_t at)
 	ce_gl_state_loaded(at);
 	vulkanStateLoaded();
 	frame = at;
+	/* the machine is back on the movie's side of an edit it had not run: what
+	 * it plays from here is the movie as it now stands (upstream baf4b474) */
+	if (editedFrom >= 0 && at <= editedFrom) editedFrom = -1;
 	afterLoad(at);
 }
 
@@ -3141,7 +3156,16 @@ int32_t ce_session_frame_advance(ce_session *s, uint64_t buttons, int32_t render
 int32_t ce_session_input_read(const ce_session *s, int64_t frame)
 {
 	if (s == nullptr || frame < 0 || static_cast<size_t>(frame) >= s->inputReads.size()) return -1;
+	/* an edit the machine has not run yet: what ran from its row on was
+	 * another movie's (upstream baf4b474) */
+	if (s->editedFrom >= 0 && frame >= s->editedFrom) return -1;
 	return s->inputReads[static_cast<size_t>(frame)];
+}
+
+int32_t ce_session_edits_waiting(const ce_session *s, int64_t frame)
+{
+	if (s == nullptr) return 0;
+	return s->editedFrom >= 0 && s->editedFrom < frame ? 1 : 0;
 }
 
 void ce_session_input_forget(ce_session *s, int64_t from)
@@ -4211,6 +4235,10 @@ int32_t ce_session_movie_load(ce_session *s, const ce_movie_log *log)
 		/* and the pictures kept for frames past it, which were drawn for the
 		 * input the new log replaces (engine analysis, 2026-10-18) */
 		s->pictures.dropAfter(agree);
+		/* a machine past the first row the two disagree on was made by the old
+		 * movie, and is not this one's until it goes back before the row and
+		 * plays it (upstream baf4b474) */
+		if (s->frame > agree) s->editedFrom = s->editedFrom < 0 ? agree : std::min(s->editedFrom, agree);
 	}
 	ce_movie_log_clear(s->movie);
 	int64_t n = ce_movie_log_count(log);
@@ -4320,6 +4348,11 @@ int32_t ce_session_movie_advance(ce_session *s, uint64_t buttons, const int32_t 
 		s->error = "the core stopped: " + s->death;
 		return -1;
 	}
+
+	/* an edit the machine has not run is honoured first: a machine past the
+	 * row goes back before it and plays it, and the frame it owes is then the
+	 * movie's (upstream baf4b474) */
+	if (s->editedFrom >= 0 && s->editedFrom < s->frame && ce_session_seek(s, s->frame) != 0) return -1;
 
 	/* the epoch the coming frame's delta is measured against, marked while the
 	 * machine is still where it starts */
@@ -4558,6 +4591,10 @@ void ce_session_greenzone_invalidate(ce_session *s, int64_t after_frame)
 {
 	s->history.invalidateAfter(after_frame);
 	s->pictures.dropAfter(after_frame); /* drawn for input that is no longer the movie's */
+	/* the first row the movie no longer says: a machine past it is not the
+	 * movie's until it is put back before the row and plays it again
+	 * (upstream baf4b474) */
+	s->editedFrom = s->editedFrom < 0 ? after_frame : std::min(s->editedFrom, after_frame);
 }
 
 void ce_session_greenzone_pictures(ce_session *s, uint64_t budget_bytes, int32_t settle_frames)
@@ -5020,6 +5057,21 @@ int32_t ce_session_seek(ce_session *s, int64_t frame)
 	{
 		s->error = "cannot seek past the movie's end";
 		return 1;
+	}
+
+	/* An edit the machine has not run: it goes back before the row and plays
+	 * it, even when the seek asks for the frame it is already on. Restoring
+	 * clears the edit, since what is played from there is the movie as it now
+	 * stands (upstream baf4b474). */
+	if (s->editedFrom >= 0 && s->editedFrom < s->frame && s->editedFrom <= frame)
+	{
+		const int64_t editBase = ce_session_greenzone_nearest(s, s->editedFrom);
+		if (editBase < 0)
+		{
+			s->error = "no stored state at or before the row the movie was edited at";
+			return 1;
+		}
+		if (!s->greenzoneRestore(editBase)) return 1;
 	}
 
 	int64_t base = ce_session_greenzone_nearest(s, frame);

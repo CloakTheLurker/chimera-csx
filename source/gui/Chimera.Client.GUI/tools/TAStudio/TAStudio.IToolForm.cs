@@ -165,6 +165,8 @@ namespace Chimera.Client.GUI
 			{
 				var reached = _branchAwaitingState;
 				_branchAwaitingState = null;
+				var caughtUp = _whenCaughtUp;
+				_whenCaughtUp = null;
 				bool smga = _shouldMoveGreenArrow;
 				StopSeeking();
 				_shouldMoveGreenArrow = smga;
@@ -176,6 +178,10 @@ namespace Chimera.Client.GUI
 				{
 					BookMarkControl.SaveStateAfterReplay(reached);
 				}
+				// and what waited for the machine to catch up with an edit - a
+				// branch - is taken now, on the frame the movie makes (upstream
+				// baf4b474)
+				caughtUp?.Invoke();
 			}
 			UpdateProgressBar();
 			SaveGreenzoneAtSelectedMarker();

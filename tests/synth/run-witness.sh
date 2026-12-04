@@ -198,6 +198,44 @@ KEYED
 			fi
 		done
 
+		# AN EDIT MADE AFTER THE MACHINE RAN THE ROW IT CHANGED (upstream
+		# baf4b474). The movie is replaced while the machine stands past the
+		# edit: the session says the edit waits, and a seek to the frame it is
+		# already on goes back before the row and plays it. The run must end
+		# where a straight run of the edited movie ends - a machine left on the
+		# old input cannot. The row changed is one whose press moves the
+		# machine, and the leg checks that too, so a still machine cannot pass.
+		pname=gridWalker.win
+		pmovie="$work/edits-past.txt"
+		prom="$here/roms/${pname%%.*}.testrom"
+		python3 - "$here/movies/$pname.txt" "$pmovie" <<'PASTPY'
+import sys
+rows = [l.rstrip("\r\n") for l in open(sys.argv[1]) if l.startswith("|")]
+if len(rows) < 12 or rows[7] != "|.D......|":
+    raise SystemExit("the movie changed shape: %r" % (rows[7] if len(rows) > 7 else rows))
+rows[7] = "|........|"
+open(sys.argv[2], "w").write("[Input]\nLogKey:#P1 Up|P1 Down|P1 Left|P1 Right|P1 A|P1 B|P1 Select|P1 Start|\n"
+                              + "\n".join(rows) + "\n[/Input]\n")
+PASTPY
+		"$chimera_run" "$epkg" "$prom" "$pmovie" \
+			--dump "RAM=$work/edits-past-ref.ram.bin" --dump "VRAM=$work/edits-past-ref.vram.bin" \
+			> "$work/edits-past-ref.log" 2>&1
+		"$chimera_run" "$epkg" "$prom" "$here/movies/$pname.txt" --play 30 --edit-past "$pmovie" \
+			--dump "RAM=$work/edits-past.ram.bin" --dump "VRAM=$work/edits-past.vram.bin" \
+			--meta "$work/edits-past.meta.txt" > "$work/edits-past.log" 2>&1
+		if [ ! -f "$work/edits-past.meta.txt" ] || ! grep -q "^status=OK" "$work/edits-past.meta.txt"; then
+			report "E:edits-past" FAIL "no OK meta (see work/edits-past.log)"
+		elif cmp -s "$work/edits-past-ref.ram.bin" "$golden_dir/$pname.ram.bin"; then
+			report "E:edits-past" FAIL "the edited row leaves the machine as the original did, so the check proves nothing"
+		elif grep -q "an edit waits" "$work/edits-past.log" \
+			&& grep -q "after the seek to frame 30: no edit waits" "$work/edits-past.log" \
+			&& cmp -s "$work/edits-past.ram.bin" "$work/edits-past-ref.ram.bin" \
+			&& cmp -s "$work/edits-past.vram.bin" "$work/edits-past-ref.vram.bin"; then
+			report "E:edits-past" PASS "an edit past the machine is said, and a seek back before it plays it: the run ends on the edited movie's machine"
+		else
+			report "E:edits-past" FAIL "the run did not end where the edited movie alone ends (see work/edits-past.log)"
+		fi
+
 		# A STATE KEPT IN A FILE (what a TAStudio branch keeps; engine.h). Saved to a
 		# file and loaded straight back mid-movie, the machine must not notice: the
 		# run ends byte for byte where the goldens say. Then the two ways a file can

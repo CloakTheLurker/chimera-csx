@@ -15,6 +15,9 @@ namespace Chimera.Client.GUI
 			_lastRecordAction = -1;
 			// a new target is not the branch the last replay was aiming at
 			_branchAwaitingState = null;
+			// nor does what waited for the machine to catch up go on: this seek is
+			// the person's own (upstream baf4b474)
+			_whenCaughtUp = null;
 			if (frame == Emulator.Frame)
 			{
 				StopSeeking();
@@ -125,6 +128,35 @@ namespace Chimera.Client.GUI
 				MainForm.PauseEmulator();
 				GoToFrame(RestorePositionFrame, skipLoadState: !Config.TurboSeek && !byEdit);
 			}
+		}
+
+		/// <summary>
+		/// Whether the movie was edited at a row before this frame and the machine
+		/// has not run the edit since (upstream baf4b474): standing there, it is not
+		/// what the movie makes.
+		/// </summary>
+		public bool EditsWaiting(int frame) => CurrentTasMovie.States.EditsWaiting(frame);
+
+		/// <summary>
+		/// Catches the machine up with an edit it has not run, before something takes
+		/// the machine as it stands - a branch (upstream baf4b474). The history's
+		/// nearest state at or before the edit is restored, and the movie is played
+		/// to the frame the machine is on now; <paramref name="then"/> runs when the
+		/// replay reaches it. True when that replay was started; false when there is
+		/// nothing to do, or nothing to replay from - the branch then keeps its input
+		/// alone and a load replays to its frame.
+		/// </summary>
+		public bool CatchUpBeforeBranch(Action then)
+		{
+			var frame = Emulator.Frame;
+			if (SeekingTo != -1 || !EditsWaiting(frame)) return false;
+			var baseFrame = CurrentTasMovie.States.Nearest(frame);
+			if (baseFrame < 0 || baseFrame >= frame) return false;
+			LoadStateAt(baseFrame);
+			GoToFrame(frame);
+			if (SeekingTo == -1) return false;   // refused, or the question was answered no
+			_whenCaughtUp = then;
+			return true;
 		}
 
 		/// <summary>

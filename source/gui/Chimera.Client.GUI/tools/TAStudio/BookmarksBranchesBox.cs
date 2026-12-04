@@ -180,9 +180,28 @@ namespace Chimera.Client.GUI
 		}
 
 		/// <summary>
-		/// Add a new branch.
+		/// Add a new branch. When the movie was edited at a row the machine has not
+		/// run yet, the machine is first played up to this frame with the edit in
+		/// it, and the branch is taken when that replay lands (upstream baf4b474):
+		/// its input and its state are then of one moment.
 		/// </summary>
-		public void Branch()
+		/// <param name="after">what the caller says once it exists - after the replay, when there is one</param>
+		public void Branch(Action after = null)
+		{
+			if (Tastudio.CatchUpBeforeBranch(() =>
+				{
+					AddBranchNow();
+					after?.Invoke();
+				}))
+			{
+				return;
+			}
+			AddBranchNow();
+			after?.Invoke();
+		}
+
+		/// <summary>The branch, from the machine as it stands.</summary>
+		private void AddBranchNow()
 		{
 			var branch = CreateBranch();
 			Movie.Branches.NewBranchText = ""; // reset every time it's used
@@ -193,8 +212,12 @@ namespace Chimera.Client.GUI
 			Movie.TasSession.UpdateValues(Tastudio.Emulator.Frame, Branches.Current);
 			// the branch was made from the machine as it stands, so this frame is
 			// worth having in the history too - and pinning it, which RefreshPins
-			// does, keeps it there
-			Movie.States.Capture(Tastudio.Emulator.Frame);
+			// does, keeps it there. Not when an edit the machine has not run
+			// means this state is not the movie's (upstream baf4b474).
+			if (!Tastudio.EditsWaiting(Tastudio.Emulator.Frame))
+			{
+				Movie.States.Capture(Tastudio.Emulator.Frame);
+			}
 			Movie.RefreshPins();
 			TidyBranchStates();
 			BranchView.ScrollToIndex(Branches.Current);
@@ -222,6 +245,15 @@ namespace Chimera.Client.GUI
 		/// <param name="title">what the window says while it lasts: a branch made, or the machine kept for an undo</param>
 		private string SaveBranchState(string title)
 		{
+			// An edit the machine has not run leaves a machine the movie does not
+			// make: the branch keeps its input alone, and loading it replays to its
+			// frame (upstream baf4b474).
+			if (Tastudio.EditsWaiting(Tastudio.Emulator.Frame))
+			{
+				Tastudio.MainForm.AddOnScreenMessage(
+					"This branch has no saved state (the movie was edited after the machine ran that frame); loading it will replay to its frame.");
+				return null;
+			}
 			try
 			{
 				var path = Movie.NewBranchStatePath(out var stateFile);
@@ -315,17 +347,21 @@ namespace Chimera.Client.GUI
 
 		private void AddBranchToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			Branch();
-			Tastudio.BranchSavedCallback?.Invoke(Branches.Count - 1);
-			Tastudio.MainForm.AddOnScreenMessage($"Added branch {Branches.Current + 1}");
+			Branch(() =>
+			{
+				Tastudio.BranchSavedCallback?.Invoke(Branches.Count - 1);
+				Tastudio.MainForm.AddOnScreenMessage($"Added branch {Branches.Current + 1}");
+			});
 		}
 
 		private void AddBranchWithTexToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			Branch();
-			EditBranchTextPopUp(Branches.Current);
-			Tastudio.BranchSavedCallback?.Invoke(Branches.Count - 1);
-			Tastudio.MainForm.AddOnScreenMessage($"Added branch {Branches.Current + 1}");
+			Branch(() =>
+			{
+				EditBranchTextPopUp(Branches.Current);
+				Tastudio.BranchSavedCallback?.Invoke(Branches.Count - 1);
+				Tastudio.MainForm.AddOnScreenMessage($"Added branch {Branches.Current + 1}");
+			});
 		}
 
 		/// <summary>
@@ -348,7 +384,9 @@ namespace Chimera.Client.GUI
 				"Update the current branch?",
 				EMsgBoxIcon.Question);
 			if (answer is null) return false;
-			if (answer.Value) UpdateBranchAt(current);
+			// now, because the load follows at once; a machine an edit has left
+			// behind keeps no state in it (upstream baf4b474)
+			if (answer.Value) UpdateBranchAtNow(current);
 			return true;
 		}
 
@@ -395,17 +433,33 @@ namespace Chimera.Client.GUI
 		private void LoadBranchToolStripMenuItem_Click(object sender, EventArgs e)
 			=> PrepareHistoryAndLoadSelectedBranch(ask: true);
 
-		private void UpdateSelectedBranch()
+		private void UpdateSelectedBranch(Action after = null)
 		{
 			if (SelectedBranch == null)
 			{
 				return;
 			}
 
-			UpdateBranchAt(BranchView.FirstSelectedRowIndex);
+			UpdateBranchAt(BranchView.FirstSelectedRowIndex, after);
 		}
 
-		private void UpdateBranchAt(int index)
+		private void UpdateBranchAt(int index, Action after = null)
+		{
+			// the machine as the movie makes it at this frame, not as an edit the
+			// machine has not run left it (upstream baf4b474)
+			if (Tastudio.CatchUpBeforeBranch(() =>
+				{
+					UpdateBranchAtNow(index);
+					after?.Invoke();
+				}))
+			{
+				return;
+			}
+			UpdateBranchAtNow(index);
+			after?.Invoke();
+		}
+
+		private void UpdateBranchAtNow(int index)
 		{
 			var updated = Branches[index];
 			Branches.Current = index;
@@ -420,7 +474,10 @@ namespace Chimera.Client.GUI
 			BranchView.ScrollToIndex(Branches.Current);
 			var branch = CreateBranch();
 			Branches.Replace(updated, branch);
-			Movie.States.Capture(Tastudio.Emulator.Frame);
+			if (!Tastudio.EditsWaiting(Tastudio.Emulator.Frame))
+			{
+				Movie.States.Capture(Tastudio.Emulator.Frame);
+			}
 			Movie.RefreshPins();
 			TidyBranchStates();
 			Tastudio.BranchSavedCallback?.Invoke(Branches.Current);
@@ -428,18 +485,22 @@ namespace Chimera.Client.GUI
 
 		private void UpdateBranchToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			UpdateSelectedBranch();
-			Tastudio.RefreshDialog();
-			Tastudio.MainForm.AddOnScreenMessage($"Saved branch {Branches.Current + 1}");
+			UpdateSelectedBranch(() =>
+			{
+				Tastudio.RefreshDialog();
+				Tastudio.MainForm.AddOnScreenMessage($"Saved branch {Branches.Current + 1}");
+			});
 		}
 
 		private void UpdateWithTextToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			UpdateSelectedBranch();
-			EditBranchTextPopUp(BranchView.FirstSelectedRowIndex);
-			// no need to do anything with branch undo: undoing the replacement will also restore the original text
-			Tastudio.RefreshDialog();
-			Tastudio.MainForm.AddOnScreenMessage($"Saved branch {Branches.Current + 1}");
+			UpdateSelectedBranch(() =>
+			{
+				EditBranchTextPopUp(BranchView.FirstSelectedRowIndex);
+				// no need to do anything with branch undo: undoing the replacement will also restore the original text
+				Tastudio.RefreshDialog();
+				Tastudio.MainForm.AddOnScreenMessage($"Saved branch {Branches.Current + 1}");
+			});
 		}
 
 		private void EditBranchTextToolStripMenuItem_Click(object sender, EventArgs e)
@@ -560,8 +621,18 @@ namespace Chimera.Client.GUI
 			Tastudio.RefreshDialog();
 		}
 
+		/// <summary>
+		/// A branch taken from outside the window - a hotkey, a script or an agent -
+		/// which is answered with the branch as soon as it exists. The machine is
+		/// not replayed first, so a branch made while an edit waits keeps its input
+		/// alone and a load replays to its frame (upstream baf4b474).
+		/// </summary>
 		public void AddBranchExternal()
-			=> AddBranchToolStripMenuItem_Click(null, EventArgs.Empty);
+		{
+			AddBranchNow();
+			Tastudio.BranchSavedCallback?.Invoke(Branches.Count - 1);
+			Tastudio.MainForm.AddOnScreenMessage($"Added branch {Branches.Current + 1}");
+		}
 
 		/// <param name="ask">a person's own load (a hotkey): offered to update the current branch first; a script's or an agent's is not asked</param>
 		public bool LoadBranchExternal(int slot = -1, bool ask = false)

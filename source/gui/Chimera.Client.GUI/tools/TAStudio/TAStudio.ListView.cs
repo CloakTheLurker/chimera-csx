@@ -101,6 +101,14 @@ namespace Chimera.Client.GUI
 		/// <summary>A branch whose state could not be used, waiting for the replay that reaches its frame (upstream issue 614).</summary>
 		private TasBranch _branchAwaitingState;
 
+		/// <summary>
+		/// What waits for the replay that catches the machine up with an edit
+		/// (upstream baf4b474): a branch is taken when the machine is on the frame
+		/// its movie makes again, and this runs then. A seek that stops short, or
+		/// another seek, lets it go.
+		/// </summary>
+		private Action _whenCaughtUp;
+
 		private readonly Dictionary<string, bool> _alternateRowColor = new();
 
 		private ControllerDefinition ControllerType => MovieSession.MovieController.Definition;
@@ -110,8 +118,10 @@ namespace Chimera.Client.GUI
 		public void StopSeeking(bool skipRecModeCheck = false)
 		{
 			// a seek that ends here did not reach what it was replaying for, or
-			// was cancelled: no branch state is written for a stopped replay
+			// was cancelled: no branch state is written for a stopped replay, and
+			// nothing that waited on the machine catching up runs
 			_branchAwaitingState = null;
+			_whenCaughtUp = null;
 			_shouldMoveGreenArrow = true;
 			if (SeekingTo == -1) return;
 

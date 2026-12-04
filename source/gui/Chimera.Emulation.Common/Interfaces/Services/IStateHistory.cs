@@ -72,6 +72,14 @@ namespace Chimera.Emulation.Common
 		void InvalidateAfter(int afterFrame);
 
 		/// <summary>
+		/// Whether the movie was edited at a row before this frame and the machine
+		/// has not run the edit since (upstream baf4b474). Standing on this frame
+		/// the machine is then not what the movie makes there: it is put right by
+		/// <see cref="RestoreTo"/> at or before the edited row and playing forward.
+		/// </summary>
+		bool EditsWaiting(int frame);
+
+		/// <summary>
 		/// The history across sessions. Both answer "it did not throw", never
 		/// "the states are there": a history of another machine, or made from
 		/// another movie, is dropped rather than refused, because losing it costs

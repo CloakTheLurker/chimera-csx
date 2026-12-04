@@ -873,6 +873,9 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract void ce_session_input_forget(IntPtr session, long from);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_edits_waiting(IntPtr session, long frame);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_session_video(IntPtr session);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -3055,6 +3058,14 @@ namespace Chimera.Emulation.Common.Engine
 
 		/// <summary>False when that frame is not one the history can produce.</summary>
 		public bool GreenzoneRestore(long frame) => E.ce_session_greenzone_restore(Live, frame) is 0;
+
+		/// <summary>
+		/// Whether the movie was edited at a row before this one and the machine has
+		/// not run the edit since (upstream baf4b474): standing on this frame it is
+		/// not what the movie makes there until it is put back at or before the row
+		/// and plays it again.
+		/// </summary>
+		public bool EditsWaiting(long frame) => E.ce_session_edits_waiting(Live, frame) is not 0;
 
 		/// <summary>
 		/// Walks backwards towards a frame and answers with the one it reached.

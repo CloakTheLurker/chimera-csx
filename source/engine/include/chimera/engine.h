@@ -1345,6 +1345,13 @@ CE_API int32_t ce_session_frame_advance(ce_session *s, uint64_t buttons, int32_t
  * ce_session_frame_advance are noted as well, by the machine's frame number,
  * which is what the window's get_input asks about. The machine's thread. */
 CE_API int32_t ce_session_input_read(const ce_session *s, int64_t frame);
+/* Whether the movie has been edited at a row before `frame` and the machine
+ * has not run the edit since (upstream baf4b474): 1 when the machine, standing
+ * on `frame`, is not what the movie makes there. It is cleared when the machine
+ * plays the edited row from before it, or is put on a stored frame at or before
+ * it (ce_session_greenzone_restore, ce_session_seek). 0 otherwise. The machine's
+ * thread. */
+CE_API int32_t ce_session_edits_waiting(const ce_session *s, int64_t frame);
 /* The frontend's own edit replaced the input from this frame on (issue 691):
  * what was noted there is not known any more until the frames run again. The
  * engine's own edits forget it themselves. The machine's thread. */
@@ -1845,9 +1852,11 @@ CE_API void ce_session_greenzone_bands(ce_session *s, int64_t near_frames, int64
  * back and playing the same input forward keeps what is ahead. A caller that
  * CHANGES the timeline - an edit, recording over an entry, input that is not
  * the movie's - says so with ce_session_greenzone_invalidate before the frame
- * is played (user-decided, 2026-09-13). _restore puts the machine on a
- * stored frame, one ce_session_greenzone_nearest offered, and replaying from
- * there is then the caller's business.
+ * is played (user-decided, 2026-09-13). That also records the edit for
+ * ce_session_edits_waiting: a machine already past the row is not the movie's
+ * until _restore puts it back at or before the row and it plays it again.
+ * _restore puts the machine on a stored frame, one ce_session_greenzone_nearest
+ * offered, and replaying from there is then the caller's business.
  *
  * ce_session_movie_advance and ce_session_seek are these same three, for a
  * caller that lets the engine hold the movie. 0 on success. */

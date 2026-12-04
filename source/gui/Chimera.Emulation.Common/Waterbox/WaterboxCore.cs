@@ -739,6 +739,8 @@ namespace Chimera.Emulation.Common.Waterbox
 
 		public void InvalidateAfter(int afterFrame) => _session.GreenzoneInvalidate(afterFrame);
 
+		public bool EditsWaiting(int frame) => _session.EditsWaiting(frame);
+
 		public bool Save(string path, string machineId, IntPtr movie = default) => _session.HistorySave(path, machineId, movie);
 
 		/// <summary>

@@ -153,6 +153,9 @@ namespace Chimera.Tests.Client.Common.Movie
 
 		public bool EditsWaiting(int frame) => _editedFrom >= 0 && _editedFrom < frame;
 
+		/// <summary>The first frame the machine was changed outside its movie, or -1; settable, so a test can say one was.</summary>
+		public int ChangedAt { get; set; } = -1;
+
 		/// <summary>Put on a frame at or before the edit: what it plays from here is the movie as it now stands.</summary>
 		private void ClearEditsRun(int frame)
 		{

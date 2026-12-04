@@ -202,6 +202,7 @@ namespace Chimera.Client.Common
 			public bool RestoreTo(int frame) => false;
 			public void InvalidateAfter(int afterFrame) {}
 			public bool EditsWaiting(int frame) => false;
+			public int ChangedAt => -1;
 			public bool Save(string path, string machineId, IntPtr movie = default) => false;
 			public bool SaveLater(string path, string machineId, IntPtr movie = default) => false;
 			public bool SavePending => false;

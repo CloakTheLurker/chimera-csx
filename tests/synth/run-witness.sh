@@ -1487,6 +1487,12 @@ if [ "$level" = "both" ] || [ "$level" = "b" ]; then
 	# WHOLE data directory, tools and all, and the encode leg then cannot find
 	# ffmpeg. This moves only where per-user data is kept.
 	export XDG_DATA_HOME="$work/data-home"
+	# From nothing: a project opened from the same path as an earlier run keeps
+	# that run's cache, by design (a copy that moved is discarded, the same path
+	# is the same project), so a leg would inherit its greenzone and its history
+	# and start where that run ended. The witness's own folder is the whole of
+	# the per-user data here, so it goes.
+	rm -rf "$XDG_DATA_HOME"
 	xvfb_pid=""
 	cleanup() { [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null; }
 	trap cleanup EXIT
@@ -1774,7 +1780,10 @@ MCPPY
 			# the input and undoes it, inserts and deletes frames, places a marker,
 			# saves and loads branches and moves the playback position - and the
 			# movie must then still play to the reference memory.
-			for wallow in "" changes; do
+			# A third time, with changes allowed: memory written on frame 20, and
+			# the history the window keeps as it closes looked at (upstream
+			# e040f65d, user-decided there 2026-12-02).
+			for wallow in "" changes history; do
 				wtag="M:mcp:window${wallow:+:$wallow}"
 				wsub="$wdir/${wallow:-look}"
 				mkdir -p "$wsub"
@@ -1793,13 +1802,15 @@ MCPPY
 				done
 				wrc=99
 				if [ -f "$wsub/ready" ]; then
-					timeout 180 python3 "$here/mcp-agent.py" "$wmcp" "$golden_dir/$wname.ram.bin" "$golden_dir/$wname.vram.bin" \
+					MCP_TEST_FIRST_WRITE="$wsub/first-write.txt" timeout 180 python3 "$here/mcp-agent.py" "$wmcp" "$golden_dir/$wname.ram.bin" "$golden_dir/$wname.vram.bin" \
 						"$here/movies/$wname.txt" - "window${wallow:+-$wallow}" > "$wsub/agent.log" 2>&1
 					wrc=$?
 				fi
 				: > "$wsub/done"
 				wait "$wpid"; wexit=$?
-				if [ "$wrc" -eq 0 ] && [ "$wexit" -eq 0 ] && grep -q "^\[mcp\] the server is started" "$wsub/chimera.log"; then
+				if [ "$wallow" = history ]; then
+					:
+				elif [ "$wrc" -eq 0 ] && [ "$wexit" -eq 0 ] && grep -q "^\[mcp\] the server is started" "$wsub/chimera.log"; then
 					if [ -z "$wallow" ]; then
 						report "$wtag" PASS "an agent reads the open project through the window's server: memory, input, markers, branches; changes are refused"
 					else
@@ -1810,6 +1821,62 @@ MCPPY
 				else
 					report "$wtag" FAIL "agent rc=$wrc, Chimera rc=$wexit (see work/mcp-window/${wallow:-look}/agent.log and chimera.log)"
 				fi
+				# The agent wrote to the machine's memory: the history the window
+				# kept as it closed holds no state from that frame on, which the
+				# movie alone would not make (upstream e040f65d).
+				[ "$wallow" = history ] || continue
+				if [ "$wrc" -ne 0 ] || [ "$wexit" -ne 0 ]; then
+					report "M:mcp:window:history" FAIL "agent rc=$wrc, Chimera rc=$wexit (see work/mcp-window/history)"
+					continue
+				fi
+				wsaid="$(python3 - "$XDG_DATA_HOME/chimera/Projects" "$wsub/$wname.chimeraProject" "$wsub/first-write.txt" <<'HISTPY'
+import json, os, struct, sys
+cache, project, first = sys.argv[1:4]
+def newest(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    at = 15
+    def u64():
+        nonlocal at
+        v = struct.unpack_from("<Q", data, at)[0]
+        at += 8
+        return v
+    if data[:15] != b"ChimeraHistory5":
+        return None
+    def skip():
+        nonlocal at
+        n = u64()
+        at += n
+    skip()  # the id
+    last = -1
+    for _ in range(u64()):
+        last = max(last, u64())  # the anchor's frame
+        u64(); skip()            # its body: raw length, then held length and bytes
+        skip()                   # its note
+        for _ in range(u64()):
+            last = max(last, u64())  # where a link lands
+            skip()                   # its note
+            u64(); skip()            # its body
+    return last
+for name in sorted(os.listdir(cache)):
+    about = os.path.join(cache, name, "about.json")
+    if os.path.exists(about) and os.path.realpath(json.load(open(about)).get("projectPath", "")) == os.path.realpath(project):
+        history = os.path.join(cache, name, "history.bin")
+        if not os.path.exists(history):
+            print("no history.bin was kept")
+        else:
+            written = int(open(first).read())
+            kept = newest(history)
+            print(("ok " if kept is not None and kept < written else "") + "newest state kept %s, memory first written on frame %d" % (kept, written))
+        break
+else:
+    print("no cache folder names the project")
+HISTPY
+)"
+				case "$wsaid" in
+					ok*) report "M:mcp:window:history" PASS "after the agent wrote to memory, the history kept at the close holds none of what followed (${wsaid#ok })" ;;
+					*) report "M:mcp:window:history" FAIL "$wsaid (see work/mcp-window/history)" ;;
+				esac
 			done
 			unset CHIMERA_MCP_NAME
 		fi

@@ -1433,7 +1433,9 @@ namespace Chimera.Client.GUI
 			{
 				try
 				{
-					StatableEmulator.LoadStateFromFile(external);
+					// the movie's own machine, from the file the movie kept: no change
+					// of the machine that its history would stop keeping (upstream e040f65d)
+					StatableEmulator.LoadMovieStateFromFile(external);
 					AfterStateLoaded(frame, null);
 					return;
 				}
@@ -1459,7 +1461,9 @@ namespace Chimera.Client.GUI
 		{
 			using (ProgressDialog.Begin(this, "Loading the branch", showAfterMs: 400))
 			{
-				StatableEmulator.LoadStateFromFile(CurrentTasMovie.BranchStatePath(branch.StateFile));
+				// a branch's state is one the movie made: loading it is no change of
+				// the machine outside the movie (upstream e040f65d)
+				StatableEmulator.LoadMovieStateFromFile(CurrentTasMovie.BranchStatePath(branch.StateFile));
 			}
 			AfterStateLoaded(branch.Frame, branchIndex);
 		}

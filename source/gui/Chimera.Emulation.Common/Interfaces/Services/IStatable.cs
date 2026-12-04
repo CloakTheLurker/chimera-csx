@@ -110,6 +110,42 @@ namespace Chimera.Emulation.Common
 			core.LoadStateBinary(br);
 		}
 
+		/// <summary>
+		/// A state the movie made, from a file (upstream e040f65d): not a change of
+		/// the machine, so a saved history keeps what followed it.
+		/// </summary>
+		/// <exception cref="System.InvalidOperationException">the machine refused the state</exception>
+		public static void LoadMovieStateFromFile(this IStatable core, string path)
+		{
+			if (core is IMovieStates movie)
+			{
+				movie.LoadMovieStateFromFile(path);
+				return;
+			}
+			core.LoadStateFromFile(path);
+		}
+
+		/// <summary>A state the movie made, from memory: a preview of the frames ahead, the movie's own state (upstream e040f65d).</summary>
+		/// <exception cref="System.InvalidOperationException">the machine refused the state</exception>
+		public static void LoadMovieStateBinary(this IStatable core, byte[] state)
+		{
+			using var stream = new MemoryStream(state, false);
+			core.LoadMovieStateBinary(stream);
+		}
+
+		/// <summary>The same, from a stream, so a preview of the frames ahead is not copied first.</summary>
+		/// <exception cref="System.InvalidOperationException">the machine refused the state</exception>
+		public static void LoadMovieStateBinary(this IStatable core, Stream state)
+		{
+			if (core is IMovieStates movie)
+			{
+				movie.LoadMovieStateBinary(state);
+				return;
+			}
+			using var reader = new BinaryReader(state, System.Text.Encoding.UTF8, leaveOpen: true);
+			core.LoadStateBinary(reader);
+		}
+
 		public static byte[] CloneSavestate(this IStatable core)
 		{
 			using var ms = new MemoryStream();

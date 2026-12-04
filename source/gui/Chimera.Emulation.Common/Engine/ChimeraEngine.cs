@@ -842,6 +842,10 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_state_load_file(IntPtr session, string utf8Path, byte[] tagOut, uint tagCap, ref uint tagLenOut);
 
+		/// <summary>A state the movie made, in a file: no change of the machine unless it will not load (upstream e040f65d).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_movie_state_load_file(IntPtr session, string utf8Path, byte[] tagOut, uint tagCap, ref uint tagLenOut);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_session_drive_media_name(IntPtr session, int index, int media);
 
@@ -892,6 +896,10 @@ namespace Chimera.Emulation.Common.Engine
 
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_load_state(IntPtr session, byte[] data, ulong len);
+
+		/// <summary>A state the movie made: no change of the machine unless it will not load (upstream e040f65d).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_load_movie_state(IntPtr session, byte[] data, ulong len);
 
 		// ---- the state history (docs/state-manager.md) ----
 		// Every declaration keeps its own attribute: an attribute separated from
@@ -1020,6 +1028,13 @@ namespace Chimera.Emulation.Common.Engine
 		/// <summary>The same bytes for reading only, through a view that never runs the core's code (engine.h).</summary>
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract ulong ce_session_domain_read_ptr(IntPtr session, int index);
+
+		/// <summary>Writes through the engine, which records a change the movie does not hold (upstream e040f65d).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract long ce_session_domain_write(IntPtr session, int index, long offset, byte[] buf, long len);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract long ce_session_changed_at(IntPtr session);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_session_last_error(IntPtr session);
@@ -2939,11 +2954,14 @@ namespace Chimera.Emulation.Common.Engine
 		}
 
 		/// <summary>Loads one back and returns its tag. Throws when the machine refuses it or the file is not one.</summary>
-		public byte[] LoadStateFromFile(string path)
+		public byte[] LoadStateFromFile(string path, bool movieState = false)
 		{
 			var tag = new byte[256];
 			uint length = 0;
-			if (E.ce_session_state_load_file(Live, path, tag, (uint) tag.Length, ref length) is not 0)
+			var rc = movieState
+				? E.ce_session_movie_state_load_file(Live, path, tag, (uint) tag.Length, ref length)
+				: E.ce_session_state_load_file(Live, path, tag, (uint) tag.Length, ref length);
+			if (rc is not 0)
 			{
 				throw new InvalidOperationException(LastError);
 			}
@@ -2954,6 +2972,15 @@ namespace Chimera.Emulation.Common.Engine
 		public void LoadState(byte[] data, int length)
 		{
 			if (E.ce_session_load_state(Live, data, (ulong)length) is not 0)
+			{
+				throw new InvalidOperationException(LastError);
+			}
+		}
+
+		/// <summary>A state the movie made - a branch's, a preview, the machine put back where it was (upstream e040f65d).</summary>
+		public void LoadMovieState(byte[] data, int length)
+		{
+			if (E.ce_session_load_movie_state(Live, data, (ulong)length) is not 0)
 			{
 				throw new InvalidOperationException(LastError);
 			}
@@ -3126,6 +3153,17 @@ namespace Chimera.Emulation.Common.Engine
 		public IntPtr DomainPtr(int index) => unchecked((IntPtr)(long)E.ce_session_domain_ptr(Live, index));
 		/// <summary>The same bytes for reading only, through a view that never runs the core's code (see ce_session_domain_read_ptr).</summary>
 		public IntPtr DomainReadPtr(int index) => unchecked((IntPtr)(long)E.ce_session_domain_read_ptr(Live, index));
+
+		/// <summary>Writes one byte through the engine, which records a change the movie does not hold (upstream e040f65d).</summary>
+		public bool DomainWrite(int index, long offset, byte value)
+		{
+			_one[0] = value;
+			return E.ce_session_domain_write(Live, index, offset, _one, 1) == 1;
+		}
+		private readonly byte[] _one = new byte[1];
+
+		/// <summary>The first frame the machine was changed by something its movie does not hold, or -1 (upstream e040f65d).</summary>
+		public long ChangedAt => E.ce_session_changed_at(Live);
 
 		/// <returns>true when the running guest took the settings; false when it has no live-settings group (reboot instead)</returns>
 		/// <exception cref="InvalidOperationException">the guest has the group but the push failed</exception>

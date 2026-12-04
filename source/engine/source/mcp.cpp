@@ -2047,12 +2047,12 @@ McpResult toolWriteMemory(ce_session *s, const cJSON *arguments)
 		return mcpError("'" + domain + "' is " + std::to_string(size) + " bytes, and the write goes past its end.");
 	if (domainIndex >= 0)
 	{
-		/* the same way the frontend's own memory tools write: through the
-		 * domain's memory itself */
-		uint8_t *memory = reinterpret_cast<uint8_t *>(ce_session_domain_ptr(s, domainIndex));
-		if (ce_session_domain_writable(s, domainIndex) == 0 || memory == nullptr)
+		/* the same way the frontend's own memory tools write: through the engine,
+		 * which records that the machine was changed outside its movie (upstream
+		 * e040f65d) */
+		if (ce_session_domain_writable(s, domainIndex) == 0 || ce_session_domain_ptr(s, domainIndex) == 0 ||
+			ce_session_domain_write(s, domainIndex, address, bytes.data(), static_cast<int64_t>(bytes.size())) != static_cast<int64_t>(bytes.size()))
 			return mcpError("'" + domain + "' cannot be written.");
-		std::memcpy(memory + address, bytes.data(), bytes.size());
 	}
 	else
 	{

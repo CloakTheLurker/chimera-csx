@@ -2989,7 +2989,9 @@ namespace Chimera.Client.GUI
 					}
 
 					state.Seek(0, SeekOrigin.Begin);
-					statable.LoadStateBinary(new(state));
+					// a preview of the frames ahead: the machine put back where it was,
+					// which is no change outside the movie (upstream e040f65d)
+					statable.LoadMovieStateBinary(state);
 				}
 
 				if (!PauseAvi && newFrame)

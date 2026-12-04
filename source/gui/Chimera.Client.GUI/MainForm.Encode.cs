@@ -384,7 +384,9 @@ namespace Chimera.Client.GUI
 
 			try
 			{
-				Emulator.AsStatable().LoadStateFromFile(job.RestoreStatePath);
+				// the state the encode kept is the movie's own machine, put back
+				// (upstream e040f65d)
+				Emulator.AsStatable().LoadMovieStateFromFile(job.RestoreStatePath);
 			}
 			catch (Exception e)
 			{

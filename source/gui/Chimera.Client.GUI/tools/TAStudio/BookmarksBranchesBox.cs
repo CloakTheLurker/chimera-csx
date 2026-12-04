@@ -254,6 +254,16 @@ namespace Chimera.Client.GUI
 					"This branch has no saved state (the movie was edited after the machine ran that frame); loading it will replay to its frame.");
 				return null;
 			}
+			// Nor has a branch made after something changed the machine outside
+			// its movie: what is here now is not what the movie makes, and a load
+			// plays the branch's movie to its frame (upstream e040f65d,
+			// user-decided 2026-12-02).
+			if (Movie.States.ChangedAt >= 0)
+			{
+				Tastudio.MainForm.AddOnScreenMessage(
+					"This branch has no saved state (memory or a state was changed outside the movie); loading it will replay to its frame.");
+				return null;
+			}
 			try
 			{
 				var path = Movie.NewBranchStatePath(out var stateFile);
@@ -290,6 +300,10 @@ namespace Chimera.Client.GUI
 		public void SaveStateAfterReplay(TasBranch branch)
 		{
 			if (branch.StateFile is not null) return;
+			// the machine was changed by something the movie does not hold, so
+			// what plays now is not the branch's own movie (upstream e040f65d,
+			// user-decided 2026-12-02)
+			if (Movie.States.ChangedAt >= 0) return;
 			var stateFile = SaveBranchState(SavingTitle);
 			if (stateFile is null) return;
 			branch.StateFile = stateFile;

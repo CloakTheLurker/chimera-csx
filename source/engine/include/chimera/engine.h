@@ -1392,6 +1392,11 @@ CE_API const int16_t *ce_session_audio(const ce_session *s, int32_t *sample_coun
  * invalidated by the next save. Load returns 0 on success. */
 CE_API const uint8_t *ce_session_save_state(ce_session *s, uint64_t *len_out);
 CE_API int32_t ce_session_load_state(ce_session *s, const uint8_t *data, uint64_t len);
+/* The same, for a state this movie made - the machine put back where it was, a
+ * branch's own - which is no change of the machine (ce_session_changed_at),
+ * unless it does not load: then the machine is not the movie's, and it is
+ * (upstream e040f65d, user-decided there 2026-12-02). */
+CE_API int32_t ce_session_load_movie_state(ce_session *s, const uint8_t *data, uint64_t len);
 
 /* A state kept in a file. _save_state hands the whole machine over as one
  * buffer, and a frontend array cannot be more than 2 GiB; a PS3's state is
@@ -1417,6 +1422,11 @@ CE_API int32_t ce_session_load_state(ce_session *s, const uint8_t *data, uint64_
  * _last_error says which. */
 CE_API int32_t ce_session_state_save_file(ce_session *s, const char *utf8_path, const uint8_t *tag, uint32_t tag_len);
 CE_API int32_t ce_session_state_load_file(ce_session *s, const char *utf8_path, uint8_t *tag_out, uint32_t tag_cap, uint32_t *tag_len_out);
+/* _movie_state_load_file: a state this movie made (a branch's own, the machine
+ * put back), no change of the machine (ce_session_changed_at) unless it is
+ * loaded and refused (1); _state_load_file is a change whenever it reaches the
+ * machine (0 or 1). */
+CE_API int32_t ce_session_movie_state_load_file(ce_session *s, const char *utf8_path, uint8_t *tag_out, uint32_t tag_cap, uint32_t *tag_len_out);
 /* What the last state saved to or loaded from a file weighed: as the machine gave
  * it, and as the file holds it. Both saves and loads report through ce_progress_set
  * as they go - a load against the file's length, a save against what the last
@@ -1440,6 +1450,12 @@ CE_API int32_t ce_session_domain_writable(const ce_session *s, int32_t index);
 CE_API int32_t ce_session_domain_hidden(const ce_session *s, int32_t index);
 /* Copies out [offset, offset+len); returns bytes copied (clamped at end). */
 CE_API int64_t ce_session_domain_read(const ce_session *s, int32_t index, int64_t offset, uint8_t *buf, int64_t len);
+/* Copies [offset, offset+len) in, through the engine, so a write the movie
+ * does not hold is recorded (ce_session_changed_at); returns bytes written
+ * (clamped at end), 0 when the domain cannot be written or has no linear
+ * backing. The path every memory tool and script writes through (upstream
+ * e040f65d). */
+CE_API int64_t ce_session_domain_write(ce_session *s, int32_t index, int64_t offset, const uint8_t *buf, int64_t len);
 
 /* A game core's properties (docs/game-cores.md): named places in the memory
  * domains above - integers, floats, bools, text, bytes, arrays of them, bit
@@ -1697,6 +1713,14 @@ CE_API int32_t ce_session_movie_load(ce_session *s, const ce_movie_log *log);
  * written with another letter, are the same input; the same lines under other
  * columns are not (upstream, 2026-12-02). The machine's thread. */
 CE_API int64_t ce_session_input_divergent_point(const ce_session *s, const ce_movie_log *a, const ce_movie_log *b);
+/* The first frame of this session on which the machine was changed by
+ * something its movie does not hold, or -1 (upstream e040f65d, user-decided
+ * there 2026-12-02). A write to memory, a bus, a property or a register, a
+ * state loaded with ce_session_load_state or ce_session_state_load_file, and a
+ * core function declared to write all say so themselves. A saved history keeps
+ * no state from that frame on, and a branch keeps no state after it. Within the
+ * session nothing is dropped: the person sees the machine they changed. */
+CE_API int64_t ce_session_changed_at(const ce_session *s);
 
 /* A CORE'S OWN LUA FUNCTIONS (issue 711, user-decided 2026-12-02). A package
  * may declare functions of its core's own under "luaFunctions" in

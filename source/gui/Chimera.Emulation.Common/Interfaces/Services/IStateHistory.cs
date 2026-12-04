@@ -80,6 +80,14 @@ namespace Chimera.Emulation.Common
 		bool EditsWaiting(int frame);
 
 		/// <summary>
+		/// The first frame the machine was changed by something its movie does not
+		/// hold - memory or a register written, an address frozen, a state a script
+		/// or an agent loaded - or -1 (upstream e040f65d). A saved history keeps no
+		/// state from that frame on, and a branch keeps no state after it.
+		/// </summary>
+		int ChangedAt { get; }
+
+		/// <summary>
 		/// The history across sessions. Both answer "it did not throw", never
 		/// "the states are there": a history of another machine, or made from
 		/// another movie, is dropped rather than refused, because losing it costs

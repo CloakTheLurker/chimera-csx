@@ -244,7 +244,9 @@ namespace Chimera.Client.Common
 				}
 				else
 				{
-					emulator.AsStatable().LoadStateBinary(movie.BinarySavestate);
+					// a movie's own savestate is the machine its frames are made
+					// from, not a change outside the movie (upstream e040f65d)
+					emulator.AsStatable().LoadMovieStateBinary(movie.BinarySavestate);
 				}
 
 				if (movie.SavestateFramebuffer != null && emulator.HasVideoProvider())

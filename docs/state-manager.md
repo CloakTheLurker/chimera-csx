@@ -505,6 +505,70 @@ The caller vouches for the file, because only it knows what the movie's input is
 
 Measured: on this WSL checkout the engine suite is 26 of 30 passed, with `engine_sha1` and `engine_media` failing on the filesystem (they need ext4, as recorded in AGENTS.md) and `engine_state_history` and `engine_ram_search` timing out at the suite's 30 s limit; with `--timeout-multiplier 20` the state history passes, the new test included. The witness is 118 ok and 1 failed; the failed leg, `E:core-working`, fails the same way with a binary built from the commit before this change, because a compile cache on this WSL checkout's `/mnt/c` share blocks the process in the 9p client (the same command with its cache directory on ext4 takes 3 s). Removing the guard that lets a pinned frame through while off, and the branch input check, each fail their test, and both were put back. Not proved: a seek that restores a branch state in a running window, the lag counters after it, and a marker's state kept across a greenzone turned off and on again in a real session - the tests drive the offer and the engine, not a person's run.
 
+## The machine changed outside its movie (upstream e040f65d, user-decided there 2026-12-02)
+
+A state is the movie's only if nothing else changed the machine. Some things
+do: an address or a property frozen (written before every frame), memory, a
+bus, a game property or a register written by a person, a script or an agent,
+and a state a script or an agent loads. The session records the first frame on
+which any of them changed the machine (`ce_session_changed_at`). A saved
+history keeps the states before that frame and none from it on. Within the
+session nothing is dropped: the person sees the machine they changed.
+
+All of these go through one engine function, `changedOutsideMovie`, and the
+engine's own C functions are the only callers:
+
+| What changes the machine | Where it is recorded |
+|---|---|
+| memory (Lua `memory.write*`, RAM Search, RAM Watch, the hex editor, MCP `write_memory`) | `ce_session_domain_write` |
+| a bus | `ce_session_bus_poke`, which a write to a bus domain calls |
+| a game property (the Game window, RAM Watch, MCP `set_property`) | `ce_session_property_set`, `_set_text` |
+| a register (the debugger, scripts, MCP `set_register`) | `ce_session_register_set` |
+| an address or a property frozen | the same domain write, once a frame: this window applies a freeze by poking the domain |
+| a state a script or an agent loads | `ce_session_load_state`, `ce_session_state_load_file` |
+
+The frame recorded is the one the session can tell the machine is on
+(`machineFrame`), not `ce_session::frame`. Upstream's window moves the machine
+with `ce_session_movie_at` and `ce_session_movie_advance`, which keep that
+counter; this window drives it a frame at a time with
+`ce_session_frame_advance` and tells the session where it is when it stores a
+state, so `machineFrame` is the one that counts frames and both restore and
+capture correct it.
+
+A state the movie made is loaded with `ce_session_load_movie_state` or
+`ce_session_movie_state_load_file`, which record nothing unless the load fails:
+a branch's own state, the machine put back after an encode, a preview of the
+frames ahead, the movie's embedded savestate, and the branch state the
+greenzone restores from while it is off. The window loads each of those with
+`LoadMovieStateFromFile` or `LoadMovieStateBinary` instead of the older
+`LoadStateFromFile`, `LoadStateBinary`. A state a script loads through
+`MemorySaveStateApi`, and `chimera-run --state` and the state-file roundtrip,
+still go through the change-recording calls.
+
+A state of the caller's also marks the frame the frontend puts the machine on.
+That frame is not known when the load happens (the frontend learns it from the
+state's own tag), so the session keeps the load saying so and applies it at the
+next `ce_session_greenzone_capture`, which is where the frontend says where the
+machine is. Upstream does the same through `ce_session_movie_at` and its
+`loadedChanged` flag.
+
+A branch made after the change keeps no state, and none is stored when the
+branch is replayed to: `BookmarksBranchesBox` refuses the state when
+`IStateHistory.ChangedAt` is not -1, as it already refused one for a waiting
+edit, and `SaveStateAfterReplay` returns before offering the branch. A load
+then plays the branch's movie to its frame.
+
+Measured: the witness leg `M:mcp:window:history` has an agent write one byte on
+frame 20, play the movie to its end, save the project and read the `history.bin`
+the save wrote: the newest state kept is frame 19. With the clamp removed it is
+frame 70, the movie's end, which is the bug. The MCP window legs also found that
+this fork's own frame step never cleared a waiting edit - the movie path does -
+so a play after an edit left every frame's input unknown; the frame step clears
+it now.
+
+Not proved: a branch refused in a running window, and a state a script loads
+while a project is open.
+
 ## A selected marker is a checkpoint (user-decided, 2026-11-19)
 
 The greenzone reached the project's cache only when the project was saved, so a crash, a core that fell over, or a session closed without saving lost every state it held; the next open replayed from power-on. A marker row selected in TAStudio is now a checkpoint: when the machine reaches that marker's frame, the project's greenzone - the greenzone file, the lag log, the session position and the branch states - and its state history are written to the cache, under the same machine identity a save writes, so the next open loads them when the machine still matches and refuses them when it does not.

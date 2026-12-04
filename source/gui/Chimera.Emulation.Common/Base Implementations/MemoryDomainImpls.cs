@@ -185,6 +185,13 @@ namespace Chimera.Emulation.Common
 	{
 		public IntPtr Data { get; set; }
 
+		/// <summary>
+		/// Where a write goes, when not straight into <see cref="Data"/>: the
+		/// engine, which records that the machine was changed outside its movie
+		/// (upstream e040f65d). Null writes into Data, as before.
+		/// </summary>
+		public Action<long, byte> Poke { get; set; }
+
 		private IntPtr _readData;
 
 		/// <summary>
@@ -213,7 +220,8 @@ namespace Chimera.Emulation.Common
 			{
 				if ((ulong)addr < (ulong)Size)
 				{
-					((byte*)Data)[addr] = val;
+					if (Poke is { } poke) poke(addr, val);
+					else ((byte*)Data)[addr] = val;
 				}
 				else
 				{

@@ -28,7 +28,7 @@ namespace Chimera.Emulation.Common.Waterbox
 		author: "miniBox",
 		portedVersion: "1.0.0",
 		portedUrl: "https://github.com/SergioMartin86/miniBox")]
-	public sealed partial class WaterboxCore : IEmulator, IVideoProvider, ISoundProvider, IStatable, IStateHistory, IInputPollable, IGpuRendered, ICorePrecompile, ICoreStops,
+	public sealed partial class WaterboxCore : IEmulator, IVideoProvider, ISoundProvider, IStatable, IStateHistory, IInputPollable, IGpuRendered, ICorePrecompile, ICoreStops, IMovieStates,
 		ICoreIdentity, ISettable<WaterboxCoreSettings>, IDriveLights, IStateFiles, IControllerPicture
 	{
 		/// <summary>
@@ -265,12 +265,16 @@ namespace Chimera.Emulation.Common.Waterbox
 				var domains = new List<MemoryDomain>(_session.DomainCount);
 				for (int i = 0; i < _session.DomainCount; i++)
 				{
+					int domain = i;
 					domains.Add(new MemoryDomainIntPtr(
 						_session.DomainName(i), MemoryDomain.Endian.Little,
 						_session.DomainPtr(i), _session.DomainSize(i), _session.DomainWritable(i), 1)
 					{
 						Hidden = _session.DomainHidden(i),
 						ReadData = _session.DomainReadPtr(i),
+						// every write goes through the engine, which records that the
+						// machine was changed outside its movie (upstream e040f65d)
+						Poke = (addr, val) => { if (!_session.Disposed) _session.DomainWrite(domain, addr, val); },
 					});
 				}
 
@@ -741,6 +745,8 @@ namespace Chimera.Emulation.Common.Waterbox
 
 		public bool EditsWaiting(int frame) => _session.EditsWaiting(frame);
 
+		public int ChangedAt => checked((int)_session.ChangedAt);
+
 		public bool Save(string path, string machineId, IntPtr movie = default) => _session.HistorySave(path, machineId, movie);
 
 		/// <summary>
@@ -833,6 +839,32 @@ namespace Chimera.Emulation.Common.Waterbox
 		public void LoadStateBinary(BinaryReader reader)
 		{
 			CheckDisposed();
+			LoadStateBody(reader, movieState: false);
+		}
+
+		// ---------------- IMovieStates ----------------
+		// A state the movie made, loaded without counting as a change of the
+		// machine (upstream e040f65d): a branch's own, a preview of the frames
+		// ahead, the movie's embedded savestate.
+
+		public void LoadMovieStateFromFile(string path)
+		{
+			CheckDisposed();
+			using BinaryReader reader = new(new MemoryStream(_session.LoadStateFromFile(path, movieState: true)));
+			IsLagFrame = reader.ReadBoolean();
+			LagCount = reader.ReadInt32();
+			Frame = reader.ReadInt32();
+		}
+
+		public void LoadMovieStateBinary(Stream state)
+		{
+			CheckDisposed();
+			using BinaryReader reader = new(state, System.Text.Encoding.UTF8, leaveOpen: true);
+			LoadStateBody(reader, movieState: true);
+		}
+
+		private void LoadStateBody(BinaryReader reader, bool movieState)
+		{
 			int len = reader.ReadInt32();
 			if (_stateScratch.Length < len) _stateScratch = new byte[len];
 			int got = 0;
@@ -844,7 +876,8 @@ namespace Chimera.Emulation.Common.Waterbox
 			}
 			// (the engine re-asserts the tracing flag itself: a state load overwrites
 			// the guest memory it lives in)
-			_session.LoadState(_stateScratch, len);
+			if (movieState) _session.LoadMovieState(_stateScratch, len);
+			else _session.LoadState(_stateScratch, len);
 
 			IsLagFrame = reader.ReadBoolean();
 			LagCount = reader.ReadInt32();

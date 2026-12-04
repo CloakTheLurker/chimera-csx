@@ -22,6 +22,7 @@
 #include "kept_pictures.hpp"
 #include "project_check.hpp"
 #include "state_format.hpp"
+#include "core_functions.hpp"
 #include "sha1.hpp"
 #include "game_properties.hpp"
 #include "mcp.hpp"
@@ -917,6 +918,21 @@ struct ce_session
 	int32_t sampleCount = 0;
 	std::vector<uint8_t> stateBuf;
 	std::string error;
+	/* The core's own Lua functions (issue 711): those its package declares
+	 * that are offered (none without both exports), where the core takes a
+	 * request and where it answers, the last list given out and the last
+	 * call's values */
+	std::vector<chimera::fn::Function> functions;
+	uintptr_t (*functionRequestBuffer)(int32_t) = nullptr;
+	uintptr_t (*functionRequest)(int32_t) = nullptr;
+	std::string functionsJson;
+	std::vector<chimera::fn::Value> functionResults;
+	/* The first frame on which the machine was changed by something the movie
+	 * does not hold - a function of the core's declared to write - or -1. The
+	 * states from there on are not the movie's, and a saved history keeps
+	 * none of them (upstream e040f65d, taken for issue 711's writes). */
+	int64_t changedAt = -1;
+	void changedOutsideMovie() { changedAt = changedAt < 0 ? frame : std::min(changedAt, frame); }
 
 	// ---- the optional guest ABI groups, probed once post-Init ----
 	// surfaces
@@ -2011,6 +2027,14 @@ static ce_session *openSession(
 		if (cfgError == kConfigNotJson) cfgError += describeUnreadable(package_path, entry, len);
 		return abort(std::move(cfgError));
 	}
+	/* the core's own Lua functions (issue 711): those declared that can be
+	 * offered, read while the declarations are still in the buffer; what
+	 * keeps one out is the core author's to read */
+	{
+		std::vector<std::string> problems;
+		s->functions = chimera::fn::declared(reinterpret_cast<const char *>(entry), static_cast<size_t>(len), problems);
+		for (const std::string &line : problems) fprintf(stderr, "chimera functions: %s, not offered: %s\n", s->cfg.coreName.c_str(), line.c_str());
+	}
 	const char *sha1 = ce_package_sha1(pkg);
 	const std::string packageSha1 = sha1 != nullptr ? sha1 : "";
 	const int32_t asset_count = ce_package_asset_count(pkg);
@@ -2357,6 +2381,20 @@ static ce_session *openSession(
 		auto scopes = reinterpret_cast<uintptr_t (*)()>(s->proc("GetMemoryCallbackScopes", 0, false, ignored));
 		auto setMemoryCallback = reinterpret_cast<void (*)(uint64_t)>(s->proc("SetMemoryCallback", 1, false, ignored));
 		auto add = reinterpret_cast<int32_t (*)(int32_t, int32_t, uint64_t)>(s->proc("AddMemoryWatch", 3, false, ignored));
+		/* its own Lua functions (issue 711): both exports or none offered */
+		auto fnBuffer = reinterpret_cast<uintptr_t (*)(int32_t)>(s->proc("FunctionRequestBuffer", 1, false, ignored));
+		auto fnRequest = reinterpret_cast<uintptr_t (*)(int32_t)>(s->proc("FunctionRequest", 1, false, ignored));
+		if (fnBuffer != nullptr && fnRequest != nullptr)
+		{
+			s->functionRequestBuffer = fnBuffer;
+			s->functionRequest = fnRequest;
+		}
+		else if (!s->functions.empty())
+		{
+			fprintf(stderr, "chimera functions: %s declares %zu functions, and its core.wbx does not export both FunctionRequestBuffer and "
+				"FunctionRequest: none is offered\n", s->cfg.coreName.c_str(), s->functions.size());
+			s->functions.clear();
+		}
 		auto remove = reinterpret_cast<void (*)(int32_t, int32_t, uint64_t)>(s->proc("RemoveMemoryWatch", 3, false, ignored));
 		const char *names = scopes != nullptr ? reinterpret_cast<const char *>(scopes()) : nullptr;
 		if (names != nullptr && names[0] != 0 && setMemoryCallback != nullptr && add != nullptr && remove != nullptr)
@@ -4667,9 +4705,12 @@ static std::string historyIdToSave(ce_session *s, const char *machine_id, const 
 	id += movieHash(s, of);
 	/* the states past the end were given input no row holds; with no movie at
 	 * all there is nothing to say which states are not its, so all are kept */
-	const int64_t agreed = of == nullptr ? INT64_MAX
+	int64_t agreed = of == nullptr ? INT64_MAX
 		: movie != nullptr && s->movie != nullptr ? entriesAgreed(s, s->movie, movie)
 		: ce_movie_log_count(of);
+	/* and none from the frame the machine was first changed outside the
+	 * movie: the state stored on that frame may be the changed machine's too */
+	if (s->changedAt >= 0) agreed = std::min(agreed, s->changedAt - 1);
 	if (s->history.nearest(INT64_MAX) > agreed) s->history.invalidateAfter(agreed);
 	return id;
 }
@@ -4783,6 +4824,188 @@ int32_t ce_session_history_load(ce_session *s, const char *path, const char *mac
 		s->history.clear();
 		return 1;
 	}
+}
+
+/* ---- a core's own Lua functions (issue 711) ---- */
+
+const char *ce_session_functions(ce_session *s)
+{
+	if (s == nullptr) return "[]";
+	s->functionsJson = chimera::fn::describe(s->functions);
+	return s->functionsJson.c_str();
+}
+
+int32_t ce_session_function_count(const ce_session *s) { return s != nullptr ? static_cast<int32_t>(s->functions.size()) : 0; }
+
+const char *ce_session_function_name(const ce_session *s, int32_t index)
+{
+	if (s == nullptr || index < 0 || static_cast<size_t>(index) >= s->functions.size()) return nullptr;
+	return s->functions[static_cast<size_t>(index)].name.c_str();
+}
+
+/* whether host code may read (or write) the core's bytes [at, at + len) */
+static bool guestRangeOk(const ce_session *s, uintptr_t at, uint64_t len, bool write)
+{
+	if (at == 0 || len == 0) return false;
+	if (s->host->wbx_guest_range_ok == nullptr) return true;
+	chimera::WbxReturn r{};
+	s->host->wbx_guest_range_ok(s->obj, at, static_cast<uintptr_t>(len), write, &r);
+	return r.ok() && r.data != 0;
+}
+
+/* the core's bytes [at, at + len), copied through miniBox's read view, which
+ * never runs the core's fault handler (that could change the machine): false
+ * when they are not the core's memory */
+static bool guestCopy(const ce_session *s, uintptr_t at, uint64_t len, std::string &out)
+{
+	if (!guestRangeOk(s, at, len, false)) return false;
+	const uint8_t *p = reinterpret_cast<const uint8_t *>(at);
+	if (s->host->wbx_guest_read_view != nullptr)
+	{
+		chimera::WbxReturn r{};
+		s->host->wbx_guest_read_view(s->obj, at, static_cast<uintptr_t>(len), &r);
+		if (!r.ok() || r.data == 0) return false;
+		p = reinterpret_cast<const uint8_t *>(r.data);
+	}
+	out.assign(reinterpret_cast<const char *>(p), static_cast<size_t>(len));
+	return true;
+}
+
+int32_t ce_session_call_function(ce_session *s, const char *name, const ce_property_value *args, int32_t count,
+	ce_property_value *results, int32_t cap, int32_t *count_out, int32_t *changed_out)
+{
+	namespace fn = chimera::fn;
+	if (count_out != nullptr) *count_out = 0;
+	if (changed_out != nullptr) *changed_out = 0;
+	if (s == nullptr) return 1;
+	s->error.clear();
+	const std::string fname = name != nullptr ? name : "";
+	const fn::Function *f = nullptr;
+	for (const fn::Function &one : s->functions)
+		if (one.name == fname) f = &one;
+	if (f == nullptr || s->functionRequest == nullptr)
+	{
+		s->error = "the core open now has no function " + fname;
+		return 1;
+	}
+	/* part way through a frame (a callback of the core's) the core is in the
+	 * middle of its own work: no call there (user-decided, 2026-12-02) */
+	if (t_framing == s)
+	{
+		s->error = fname + " cannot be called part way through a frame";
+		return 1;
+	}
+	if (s->guestDied()) return 1;
+	std::vector<fn::Value> given;
+	for (int32_t k = 0; k < count && args != nullptr; k++)
+	{
+		const ce_property_value &a = args[k];
+		fn::Value v;
+		switch (a.kind)
+		{
+		case CE_PROPERTY_INT: v.type = fn::Int; v.i = a.i; break;
+		case CE_PROPERTY_UINT: v.type = fn::Int; v.i = static_cast<int64_t>(a.u); break;
+		case CE_PROPERTY_FLOAT: v.type = fn::Number; v.d = a.f; break;
+		case CE_PROPERTY_BOOL: v.type = fn::Bool; v.b = a.i != 0; break;
+		case CE_PROPERTY_TEXT:
+		case CE_PROPERTY_BYTES:
+			v.type = a.kind == CE_PROPERTY_TEXT ? fn::Text : fn::Bytes;
+			if (a.data != nullptr && a.len > 0) v.data.assign(a.data, static_cast<size_t>(a.len));
+			break;
+		default: break;
+		}
+		given.push_back(std::move(v));
+	}
+	std::string request, why;
+	if (!fn::request(*f, given, request, why))
+	{
+		s->error = why;
+		return 1;
+	}
+	/* written where the core says, into its own memory, which must be there */
+	const uintptr_t at = s->functionRequestBuffer(static_cast<int32_t>(request.size()));
+	if (at == 0)
+	{
+		s->error = fname + " was given more than the core takes (" + std::to_string(request.size()) + " bytes)";
+		return 1;
+	}
+	if (!guestRangeOk(s, at, request.size(), true))
+	{
+		fprintf(stderr, "chimera functions: the core gave no place of its own memory for a request to %s\n", fname.c_str());
+		s->error = "the core did not answer " + fname + " as its package says it does";
+		return 1;
+	}
+	std::memcpy(reinterpret_cast<void *>(at), request.data(), request.size());
+	/* watched as a frame is: a call that does not come back is stopped */
+	if (s->watchdog)
+	{
+		const int64_t limit = frameLimitMs();
+		s->watchdog->arm(limit, "the core did not finish calling " + fname + " in " + secondsText(limit));
+	}
+	const uintptr_t answer = s->functionRequest(static_cast<int32_t>(request.size()));
+	if (s->watchdog) s->watchdog->disarm();
+	ce_gl_release();
+	/* a function its package says changes the machine has changed it outside
+	 * its movie, as a memory write does, whether or not it then refused: the
+	 * core's code ran. One that only reads must leave it as it was (issue 711) */
+	if (f->writes)
+	{
+		if (changed_out != nullptr) *changed_out = 1;
+		s->changedOutsideMovie();
+	}
+	if (s->guestDied()) return 1;
+	std::string bytes;
+	if (answer == 0 || !guestCopy(s, answer, 6, bytes))
+	{
+		fprintf(stderr, "chimera functions: the core gave no answer to %s, or one outside its memory\n", fname.c_str());
+		s->error = "the core did not answer " + fname + " as its package says it does";
+		return 1;
+	}
+	const uint32_t total = fn::answerLength(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+	if (total < 6 || total > fn::kMaxAnswer || !guestCopy(s, answer, total, bytes))
+	{
+		fprintf(stderr, "chimera functions: the core's answer to %s says it has %u bytes, which are not there or are more than 16 MiB\n",
+			fname.c_str(), static_cast<unsigned>(total));
+		s->error = total > fn::kMaxAnswer ? "the core's answer to " + fname + " was too big"
+			: "the core did not answer " + fname + " as its package says it does";
+		return 1;
+	}
+	std::string refusal;
+	switch (fn::answer(*f, reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), s->functionResults, refusal))
+	{
+	case fn::Outcome::Values: break;
+	case fn::Outcome::Refused: s->error = refusal; return 1;
+	case fn::Outcome::Unreadable:
+		s->error = "the core could not read the call to " + fname + ": it may be older or newer than this Chimera";
+		return 1;
+	case fn::Outcome::NoSuchFunction:
+		s->error = "the core's package declares " + fname + ", and the core does not have it";
+		return 1;
+	case fn::Outcome::TooLarge: s->error = "the core's answer to " + fname + " was too big"; return 1;
+	case fn::Outcome::Malformed: s->error = "the core did not answer " + fname + " as its package says it does"; return 1;
+	}
+	int32_t n = 0;
+	for (const fn::Value &v : s->functionResults)
+	{
+		if (results == nullptr || n >= cap) break;
+		ce_property_value &out = results[n++];
+		out = ce_property_value{};
+		switch (v.type)
+		{
+		case fn::Int: out.kind = CE_PROPERTY_INT; out.i = v.i; break;
+		case fn::Number: out.kind = CE_PROPERTY_FLOAT; out.f = v.d; break;
+		case fn::Bool: out.kind = CE_PROPERTY_BOOL; out.i = v.b ? 1 : 0; break;
+		case fn::Text:
+		case fn::Bytes:
+			out.kind = v.type == fn::Text ? CE_PROPERTY_TEXT : CE_PROPERTY_BYTES;
+			out.data = v.data.data();
+			out.len = static_cast<int64_t>(v.data.size());
+			break;
+		default: out.kind = CE_PROPERTY_NIL; break;
+		}
+	}
+	if (count_out != nullptr) *count_out = n;
+	return 0;
 }
 
 int32_t ce_session_seek(ce_session *s, int64_t frame)

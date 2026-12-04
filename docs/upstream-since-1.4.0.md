@@ -431,7 +431,7 @@ Upstream main is 0d5c0897 (2026-12-03), thirty commits after 7fc83089, the tip t
 | 9ccec5a8 | fix(projects): a restart with changes not saved asks to save them first | portable (the C# restart) |
 | e8a01d27 | fix(projects): new settings that do not start put back the ones the project had | already here in part (the fallback is here) |
 | 5face1b7 | fix(tastudio): a seek past the movie's end adds its new frames from what is held | already here (issue 95's rule) |
-| e694c17c | feat(lua): a core declares Lua functions of its own, called as core.<name> (#711) | engine candidate (a new declaration; the owner's) |
+| e694c17c | feat(lua): a core declares Lua functions of its own, called as core.<name> (#711) | in part (the engine: declarations, calls, `chimera-run`; the window's core table, the synthetic core and the publish check are not) |
 | 2568b620 | fix(engine): a file hashed within a moment of being written is not taken from the cache | ported (the cache rule; two window tests wait 2 s) |
 | 0bec66c7 | test(new project): the large-file step picks a file that was not written a moment ago | skip (test) |
 | 8997b002 | feat(core log): Export Core Log starts in the core's own folder of Output (#722) | portable (the C# dialog) |

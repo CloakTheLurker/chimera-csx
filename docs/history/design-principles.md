@@ -4363,6 +4363,32 @@ builds compile. The commit after the batch adds one standard header to the MCP
 test, which the newer compiler CI uses needs; it builds and passes here.
 
 Not proved: Windows, which both builds compile for and where none of this was
-run; the Mono crash worked around for a core function, and left standing for the
-other calls that throw inside a core's callback; and no published core was
-fetched or built here.
+run; the Mono crash worked around for a core function and for a wait for a frame
+(2026-12-04), and left standing for the other calls that throw inside a core's
+callback; and no published core was fetched or built here.
+
+## run_lua refuses a wait for a frame before it runs (2026-12-04)
+
+A run_lua without frames runs the agent's code with nothing waiting to resume
+it, so `emu.frameadvance()` and `emu.yield()` are refused. That refusal was
+raised from inside the call Lua made, and on the machine that ran the witness
+on 2026-12-04 it took Mono down: `Assertion: should not be reached at
+mini-exceptions.c:452`, in NLua's `LuaMethodWrapper`, after which the window was
+gone and every call was answered "Chimera's MCP server is not started". The
+input line has refused the same text before running it since it was written,
+with a note that the check would be made properly later.
+
+The text is now asked first, as the input line asks it: a run_lua without frames
+whose text names `emu.frameadvance` or `emu.yield` is answered with why and
+nothing runs, and a run_lua with frames is untouched, since a frame resumes it.
+The refusal is a text and not a managed exception on its way back into Lua,
+which is the shape a core's own refusal took (2026-12-03).
+
+Measured: the C# builds, and the witness's window leg ran twice on this machine,
+the refusal in its log ("emu.frameadvance() and emu.yield() wait for a frame,
+which a run_lua without frames cannot: give it frames, or run it as a script.").
+
+Not proved: the other calls that throw from inside a callback of the core's -
+`emu.frameadvance` from an input poll is the one measured - are unchanged and
+can still take Mono down; nothing here makes them safe. A text that mentions
+the two names without calling them is refused too, as the input line refuses it.

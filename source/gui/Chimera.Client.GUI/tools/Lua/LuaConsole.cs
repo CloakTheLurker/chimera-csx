@@ -618,6 +618,17 @@ namespace Chimera.Client.GUI
 		public (object[] Results, string/*?*/ Error) RunForAgent(string code, double seconds = 10)
 		{
 			WriteToOutputWindow($"[agent] {code}\n");
+			// A function that waits for a frame cannot wait here, there being no frame to resume it. It is
+			// refused before the code runs, as the input line refuses it, and not by raising an error from
+			// inside the call Lua made: a managed exception on its way back through Lua took Mono down on
+			// the machine that ran the witness on 2026-12-04 (mini-exceptions.c, an assertion).
+			if (WaitsForAFrame(code))
+			{
+				const string refused = "emu.frameadvance() and emu.yield() wait for a frame, which a run_lua without frames cannot: give it frames, or run it as a script.";
+				WriteToOutputWindow(refused + "\n");
+				_messageCount = 0;
+				return ([ ], refused);
+			}
 			string/*?*/ error = null;
 			LuaFile agent = new(Path.Combine(Config.PathEntries.LuaAbsolutePath(), "agent"), UpdateRegisteredFunctionsDialog);
 			var results = LuaImp.RunText(agent, code, message =>
@@ -631,6 +642,10 @@ namespace Chimera.Client.GUI
 			_messageCount = 0;
 			return (results, error);
 		}
+
+		/// <summary>Whether the text names a function that waits for a frame, as the input line asks of its own.</summary>
+		private static bool WaitsForAFrame(string code)
+			=> code.Contains("emu.frameadvance(") || code.Contains("emu.yield(");
 
 		/// <summary>
 		/// run_lua with frames (issue 571): the agent's code started as a script that may wait for frames, where the

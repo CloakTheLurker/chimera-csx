@@ -205,7 +205,9 @@ namespace Chimera.Client.GUI
 
 		private void PowerMenuItem_Click(object sender, EventArgs e)
 		{
-			RebootCore();
+			// a restart with changes not saved asks about them first, as closing
+			// does (upstream 9ccec5a8, user-decided there 2026-12-02)
+			if (Tools.AskSave("Reboot Core")) RebootCore();
 		}
 
 		private void ViewSubMenu_DropDownOpened(object sender, EventArgs e)
@@ -983,6 +985,11 @@ namespace Chimera.Client.GUI
 			// simply greys these out.
 
 			MacroToolMenuItem.Enabled = MovieSession.Movie.IsActive() && Tools.IsAvailable<MacroInputTool>();
+
+			// TAStudio, while a project is open (issue 704): however it was lost, this brings it back
+			TAStudioMenuItem.Visible = _openProject is not null;
+			TAStudioMenuItem.Enabled = TAStudioMenuItem.Visible && Tools.IsAvailable<TAStudio>();
+			TAStudioMenuItem.ShortcutKeyDisplayString = Config.HotkeyBindings["TAStudio"];
 		}
 
 		private void RamWatchMenuItem_Click(object sender, EventArgs e)
@@ -1148,13 +1155,33 @@ namespace Chimera.Client.GUI
 		}
 
 		internal IReadOnlyList<string> IssueFilesOfThisSession()
-			=> IssueReport.FilesToAttach(
+		{
+			// the core's log, while Tools > Export Core Log... is on, and the project's save data:
+			// a project in the zip without it asks for files the zip does not hold (issue 719)
+			List<string> others = [ ChimeraEngine.CoreLogPath ];
+			others.AddRange(ProjectSaveFilesOfThisSession());
+			return IssueReport.FilesToAttach(
 				_openProject is null ? null : MovieSession.Movie?.Filename,
 				CrashCapture.Root,
 				[ PathUtils.ExeDirectoryPath, Environment.CurrentDirectory ],
-				// the core's log, while Tools > Export Core Log... is on
-				[ ChimeraEngine.CoreLogPath ],
+				others,
 				LastReportTime());
+		}
+
+		/// <summary>
+		/// The open project's save data, where this machine has it: the files of every slot whose id starts
+		/// with "save", resolved. A game's own files are never among them (issue 719).
+		/// </summary>
+		private IEnumerable<string> ProjectSaveFilesOfThisSession()
+		{
+			if (_openProject is null) yield break;
+			for (var i = 0; i < _openProject.FileCount; i++)
+			{
+				if (!IssueReport.IsSaveSlot(_openProject.FileSlot(i)) || _openProject.FileStatus(i) is not 0) continue;
+				var path = _openProject.FileSourcePath(i);
+				if (!string.IsNullOrWhiteSpace(path)) yield return path;
+			}
+		}
 
 		/// <summary>When a report was last saved, as a crash note writes its time; null when none was.</summary>
 		private DateTime? LastReportTime()

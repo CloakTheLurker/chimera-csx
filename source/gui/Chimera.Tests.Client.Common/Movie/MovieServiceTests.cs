@@ -48,6 +48,27 @@ namespace Chimera.Tests.Client.Common.Movie
 		}
 
 		/// <summary>
+		/// A project is named after its file, without the folder and the kind; one never saved, after its
+		/// game, else its core - a game core's project has no game file to be named after (upstream
+		/// 903ba2a8, issue 705).
+		/// </summary>
+		[TestMethod]
+		public void AProjectIsNamedAfterItsFileItsGameOrItsCore()
+		{
+			PathEntryCollection paths = new();
+			var movies = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "chimera-name");
+			paths[PathEntryCollection.GLOBAL, "Movies"].Path = movies;
+			var unsaved = MovieService.UnsavedProjectPath(paths);
+			Assert.AreEqual("run", MovieService.ProjectName(System.IO.Path.Combine(movies, "run.chimeraProject"), "game", "core", paths));
+			Assert.AreEqual("game", MovieService.ProjectName(unsaved, "game", "core", paths), "never saved: the game names it");
+			Assert.AreEqual("core", MovieService.ProjectName(unsaved, "", "core", paths), "never saved and no game file either");
+			Assert.AreEqual("core", MovieService.ProjectName(null, null, "core", paths));
+			Assert.AreEqual("", MovieService.ProjectName("", "", "", paths), "nothing names it");
+			Assert.IsTrue(MovieService.IsUnsavedProject(unsaved, paths));
+			Assert.IsFalse(MovieService.IsUnsavedProject(System.IO.Path.Combine(movies, "run.chimeraProject"), paths));
+		}
+
+		/// <summary>
 		/// "Open Project" starts in the folder of the project opened last; with none, or when
 		/// that folder is gone, in the Movies folder; and nowhere in particular when neither exists.
 		/// </summary>

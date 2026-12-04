@@ -58,7 +58,8 @@ namespace Chimera.Client.GUI
 					+ " Some cores keep their full log only from boot."
 					+ "\n\nThen do what shows the problem, and come back to Tools > Export Core Log... to turn it off."))
 			{
-				RebootCore();
+				// a restart with changes not saved asks about them first (upstream 9ccec5a8)
+				if (Tools.AskSave("Reboot Core")) RebootCore();
 			}
 		}
 

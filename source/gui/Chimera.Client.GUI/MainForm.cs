@@ -3768,13 +3768,34 @@ namespace Chimera.Client.GUI
 
 		public void TAStudioHidden(bool hidden) => ShowTAStudioMenuItem.Visible = hidden;
 
+		/// <summary>
+		/// Shows TAStudio however it was lost (upstream eb6db6d3, issue 704): restored from minimized, moved whole
+		/// onto a screen, raised and given the keys. The Tools item, "Show TAStudio &gt;&gt;" and the hotkey all
+		/// come here, and none of them is a restart.
+		/// </summary>
+		private void BringTAStudioBack()
+		{
+			var studio = Tools.Load<TAStudio>();
+			if (studio is null) return;
+			if (studio.WindowState is FormWindowState.Minimized) studio.WindowState = FormWindowState.Normal;
+			studio.Show();
+			var kept = WindowPlacement.KeptOnScreen(studio.Bounds, Screen.AllScreens.Select(static s => s.WorkingArea));
+			if (kept != studio.Bounds) studio.Bounds = kept;
+			studio.BringToFront();
+			studio.Activate();
+			studio.Focus();
+			TAStudioHidden(false);
+		}
+
+		private void TAStudioMenuItem_Click(object sender, EventArgs e) => BringTAStudioBack();
+
 		public void ProjectSavedAs(string path)
 		{
 			Config.RecentProjects.Add(path);
 			SaveConfig();
 		}
 
-		private void ShowTAStudioMenuItem_Click(object sender, EventArgs e) => Tools.Load<TAStudio>();
+		private void ShowTAStudioMenuItem_Click(object sender, EventArgs e) => BringTAStudioBack();
 
 		private void CaptureRewind(bool suppressCaptureRewind)
 		{

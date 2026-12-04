@@ -227,11 +227,11 @@ namespace Chimera.Client.GUI
 			Changes();
 		}
 
-		public override bool AskSaveChanges()
+		public override bool AskSaveChanges(string because = null)
 		{
 			if (!_watches.Changes) return true;
 			var result = DialogController.DoWithTempMute(() => this.ModalMessageBox3(
-				caption: "Closing with Unsaved Changes",
+				caption: SaveQuestion.Caption(because),
 				icon: EMsgBoxIcon.Question,
 				text: "Save watch file?"));
 			if (result is null) return false;

@@ -4136,3 +4136,137 @@ Not here: `tools/machine-changes.txt` and `check-machine-changes.py`, which this
 Measured: the engine builds on Linux and for the Windows cross-build. `meson test` is 27 of 31, the other four being this checkout's `/mnt/c` share - `engine_media` aborts there and `engine_sha1`, `engine_state_history` and `engine_ram_search` time out - and all four pass when their binaries run from a directory on ext4; `engine_core_functions` passes. The witness is 122 passed and 1 failed, the failure being `E:core-working`, the compile cache under the checkout on the share until its limit: `E:core-functions`, `T:box:coreFunctions` and `T:box:coreFunctionHang` pass, and the two checks added to `M:mcp:window:changes` pass with it. The interface tests are 1325, 0 failed, 25 skipped (127, 72, 692 and 434 by project). `publish-core.sh`'s check was tried by hand on three copies of the synthetic package: "yes" with the core's own exports, "no" with a core.wbx that has neither, and nothing to check without a declaration. Two corrections came out of running it: the script's in-frame check registers `event.oninputpoll`, since `event.on_bus_exec` is unavailable here, and that check first crashed Mono - the reason the refusal is now raised in Lua.
 
 Not proved: Windows, which was compiled for and not run; and the Mono crash itself, which is worked around for a core function and left standing for the other calls that throw inside a callback of the core's, `emu.frameadvance` from an input poll being the one measured.
+
+## A project with no game file gets a name (2026-12-03, upstream 903ba2a8)
+
+A game core's project may have no game file - the game is its firmware - so
+`Game.FilesystemSafeName()` is empty. Save As then suggested nothing but the
+Movies folder, and TAStudio's title was `default.chimeraProject`, the stand-in
+every unwritten project carries. Upstream's rule, which this port takes (issue
+705): a project is named after its file, without the folder and the kind; one
+never saved, after its game, else its core.
+
+`MovieService.ProjectName` and `MovieService.IsUnsavedProject` hold the rule so
+that everything asks one thing. `SuggestedTasProjName` keeps the game's name
+first when there is one - what Save As has always offered - and falls back to
+the project's. TAStudio's title names an unsaved project by
+`ProjectNameOfTheMovie`, in the window and in TAStudio.
+
+Measured: `MovieServiceTests` gains `AProjectIsNamedAfterItsFileItsGameOrItsCore`,
+which holds the file, the never-saved game, the never-saved core, nothing at
+all, and the stand-in path; 10 tests in that class pass.
+
+## A report's zip holds the project's save data (2026-12-03, upstream 059efa81 and da1c6c0c)
+
+Report an Issue attaches the project, the crash copy and the core log. The save
+data the game wrote into a save slot was not there, so a project opened from
+the zip asked for files the zip did not hold (issue 719).
+`IssueReport.IsSaveSlot` names the slots that are save data - the id starts
+with "save", as cores name them ("savedata", "savedata2", "save", "savedgame")
+- so a game's own files are never taken. `MainForm.IssueFilesOfThisSession`
+adds every resolved file of such a slot, and the list's existing 25 MB warning
+counts them too.
+
+da1c6c0c is upstream's Windows half: there the engine joins a save file to the
+project's folder with "/", and the list had to put the system's separators
+back. This fork's `IssueReport.WriteZip` asks each path for its file name with
+`Path.GetFileName`, which takes both separators on Windows, so there was
+nothing to change; the tests take the paths as this fork builds them.
+
+Measured: `IssueReportTests` gains `SaveSlotsAreTheOnesNamedSaveAndNothingElse`
+and `TheSaveDataOfTheProjectGoesInTheReport`; 16 tests in that class pass.
+
+## A lost sound device is looked for until one opens (2026-12-03, upstream 94cdefba)
+
+`OpenALSoundOutput` reopened the system's device once when `ALC_EXT_disconnect`
+said it was gone, and never again: a device unplugged for a moment, or a
+machine whose only device came back, stayed silent for good. Upstream tries the
+device chosen in Config > Sound first, then the system's own, at most once a
+second until one opens, and says so once - and says once that none would open.
+
+`SoundDeviceRetry` decides that with the opening, the saying and the clock
+given in, so the rules are tried without a sound card. `OpenALSoundOutput`
+keeps the chosen device's name, marks itself lost when its context will not
+open, answers a buffer's worth of silence while lost rather than taking the
+mixer's samples, and looks again as samples are asked for.
+
+Measured: `SoundDeviceRetryTests` is new (3 tests): the chosen device opens and
+is named; the system's is tried when the chosen one will not, and no more than
+once a second; both sentences are said once.
+
+## Tools > TAStudio brings the window back (2026-12-03, upstream eb6db6d3)
+
+TAStudio could be lost - left on a screen that is gone, or minimized with the
+main window's menu the only way back - and "Show TAStudio >>" exists only while
+the window is hidden. Tools > TAStudio is there whenever a project is open,
+hidden or not, and brings it back: shown, restored, moved onto a screen it fits
+on, raised and given the keys (issue 704).
+
+`WindowPlacement.KeptOnScreen` picks the screen the window overlaps most, else
+the one nearest its middle, clamps the size to that screen and then the
+position into it. `MainForm.BringTAStudioBack` loads, restores and shows the
+window, moves it, brings it to the front and tells the main window it is not
+hidden, so "Show TAStudio >>" goes. TAStudio tells the main window when it is
+minimized and when it is back.
+
+Measured: `WindowPlacementTests` is new (4 tests): a window on one screen is
+left alone; one off every screen goes to the nearest; one larger than a screen
+is shrunk to it and then placed; the screen it overlaps most wins over the one
+its middle is nearest.
+
+## A restart with changes not saved asks to save them first (2026-12-03, upstream 9ccec5a8)
+
+A restart of the machine keeps the project here - `RebootProject` keeps the
+movie, its inputs, markers, branches and unsaved edits - but it can still be
+the last chance to save them: the greenzone goes with the machine, and a
+restart that fails leaves the machine gone, the changes alive only in the copy
+begun against a crash. Upstream's reason is larger, since a restart there
+closed the project, and changes made the moment before one were not kept even
+by that copy. The owner decided upstream (2026-12-02) that a restart with
+changes not saved asks Save, Don't Save or Cancel first; this port follows that
+decision in the window, where a restart is a person's.
+
+`Tools.AskSave(because)` and `IToolForm.AskSaveChanges(because)` now take what
+is asking. The question is the one closing already asked; the box is titled by
+what restarts the machine - "Reboot Core", "Project Settings" - rather than by
+a closing that is not happening (`SaveQuestion.Caption`), and a close keeps its
+own title. The four window paths ask: System > Reboot Core
+(`PowerMenuItem_Click`), its hotkey, the core log's reboot, and Project
+Settings after its own "restart the machine?" question. `RebootCore` itself
+does not ask, so a script's `client.reboot_core` and the MCP server, which
+reaches it through a script, restart as before.
+
+Yes saves first, as closing saves; a Save As whose picker is closed wrote
+nothing and answered success before, so `AskSaveChanges` reads the flag
+`SaveAsTas` now leaves and does not let the close or the restart go on when the
+picker was closed (`SaveQuestion.WroteTheFile`). A save that fails restarts
+nothing: the retry box says why, and Cancel there cancels the restart. No
+restarts with the changes in memory; Cancel restarts nothing; Customize's
+"never ask to save" skips the question, as it does for closing.
+
+The engine half is already here: `RebootProject` calls `KeepWorkSafe()` before
+anything else, so the journal of the copy kept against a crash is begun before
+the machine goes, whether or not the project had changes. Upstream begins it in
+`openProjectOnMachine` when it is not yet begun; nothing was added.
+
+Measured: `RestartAsksTests` is new (4 tests): the box's title for a close and
+for each restart, that a save that wrote nothing does not let the restart go
+on, that each of the four window paths asks before it restarts (read from the
+source, as MenuContractTests reads the Designer files), and that `RebootCore`
+itself does not ask, so a script is never left waiting on a box. Broken on
+purpose, each alone and each caught: the menu restarting at once, the hotkey,
+the core log's reboot, Project Settings, an ask added inside `RebootCore`, the
+caption ignoring what asked, and a save that wrote nothing letting the restart
+go on.
+
+Not proved: no box was clicked in a running window - this fork has no driver
+that drives modal dialogs, so the four paths are read from the source and the
+two rules are tested directly - and a cancelled Save As was not clicked either.
+The pause before saving that upstream makes for a running machine (issue 501)
+is not here: closing does not pause in this fork, and the restart question
+saves as closing does. The core-stopped form's "Restart from frame zero" plays
+the movie again rather than rebuilding the machine, and asks nothing.
+
+The five ports above were measured together: the C# builds with `dotnet build
+source/gui/Chimera.sln -c Release -p:OS=Unix --no-incremental`, and the
+interface tests are 445, 0 failed, 1 skipped, fourteen of them new.

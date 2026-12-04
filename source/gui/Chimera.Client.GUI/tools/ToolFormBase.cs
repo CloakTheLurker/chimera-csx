@@ -26,7 +26,7 @@ namespace Chimera.Client.GUI
 
 		public IDialogController DialogController => MainForm;
 
-		public virtual bool AskSaveChanges() => true;
+		public virtual bool AskSaveChanges(string because = null) => true;
 
 		public virtual bool IsActive => IsHandleCreated && !IsDisposed;
 		public virtual bool IsLoaded => IsActive;

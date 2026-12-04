@@ -1,0 +1,132 @@
+using System;
+using System.IO;
+using System.Linq;
+
+using Chimera.Client.GUI;
+
+namespace Chimera.Tests.Client.GUI
+{
+	/// <summary>
+	/// Upstream 9ccec5a8: a restart of the machine with changes not saved asks
+	/// about them first, as closing does (user-decided there 2026-12-02). The
+	/// window's four restart paths - System > Reboot Core, its hotkey, the core
+	/// log's reboot and Project Settings - ask; a script's reboot does not. The
+	/// box is titled by what restarts the machine rather than by a close, and a
+	/// save that wrote nothing - a Save As whose picker was closed - stops it.
+	///
+	/// The window's paths are read from the source, as MenuContractTests reads
+	/// the Designer files: MainForm cannot be built without a frontend around it,
+	/// and the mistake being guarded against IS a path that reboots without
+	/// asking. The two answers the box can get wrong are tested directly.
+	/// </summary>
+	[TestClass]
+	public class RestartAsksTests
+	{
+		private static string? SourceRoot()
+		{
+			var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+			while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "official-cores.json")))
+			{
+				dir = dir.Parent;
+			}
+			return dir is null ? null : Path.Combine(dir.FullName, "source", "gui", "Chimera.Client.GUI");
+		}
+
+		/// <summary>The text of one method, from its opening brace to its own closing one.</summary>
+		private static string? BodyOf(string text, string signature)
+		{
+			var at = text.IndexOf(signature, StringComparison.Ordinal);
+			if (at < 0) return null;
+			var open = text.IndexOf('{', at);
+			if (open < 0) return null;
+			var depth = 0;
+			for (var i = open; i < text.Length; i++)
+			{
+				if (text[i] == '{') depth++;
+				else if (text[i] == '}' && --depth == 0) return text.Substring(open, i - open + 1);
+			}
+			return null;
+		}
+
+		[TestMethod]
+		public void TheBoxIsTitledByWhatRestartsTheMachine()
+		{
+			Assert.AreEqual("Closing with Unsaved Changes", SaveQuestion.Caption(null), "a close, as before");
+			Assert.AreEqual("Closing with Unsaved Changes", SaveQuestion.Caption(""), "nothing named still means a close");
+			Assert.AreEqual("Reboot Core", SaveQuestion.Caption("Reboot Core"));
+			Assert.AreEqual("Project Settings", SaveQuestion.Caption("Project Settings"));
+		}
+
+		[TestMethod]
+		public void ASaveThatWroteNothingStopsTheRestart()
+		{
+			Assert.IsFalse(SaveQuestion.WroteTheFile(saveAsWasClosed: true),
+				"a Save As whose picker was closed wrote nothing, so the restart does not go on");
+			Assert.IsTrue(SaveQuestion.WroteTheFile(saveAsWasClosed: false), "the file was written");
+		}
+
+		[TestMethod]
+		public void TheWindowAsksBeforeEveryRestartItStarts()
+		{
+			var root = SourceRoot();
+			if (root is null || !Directory.Exists(root))
+			{
+				Assert.Inconclusive("the source tree is not beside this assembly, so the window's source cannot be read");
+				return;
+			}
+
+			// the menu: one line, so the line itself must ask first
+			var menu = File.ReadAllLines(Path.Combine(root, "MainForm.Events.cs"))
+				.Where(static line => line.Contains("RebootCore();")).ToList();
+			Assert.AreEqual(1, menu.Count, "MainForm.Events.cs should restart from the menu in one place");
+			StringAssert.Contains(menu[0], "Tools.AskSave(",
+				"System > Reboot Core restarts without asking about changes not saved");
+			Assert.IsTrue(menu[0].IndexOf("Tools.AskSave(", StringComparison.Ordinal)
+				< menu[0].IndexOf("RebootCore()", StringComparison.Ordinal), "it asks after it has restarted");
+
+			// the hotkey: its case must ask before the restart
+			var hotkeyText = File.ReadAllText(Path.Combine(root, "MainForm.Hotkey.cs"));
+			var hotkeyAt = hotkeyText.IndexOf("case \"Reboot Core\":", StringComparison.Ordinal);
+			Assert.IsTrue(hotkeyAt >= 0, "the Reboot Core hotkey's case was not found");
+			var hotkey = hotkeyText.Substring(hotkeyAt,
+				hotkeyText.IndexOf("break;", hotkeyAt, StringComparison.Ordinal) - hotkeyAt);
+			Assert.IsTrue(hotkey.Contains("Tools.AskSave("), "the Reboot Core hotkey restarts without asking");
+			Assert.IsTrue(hotkey.IndexOf("Tools.AskSave(", StringComparison.Ordinal)
+				< hotkey.IndexOf("RebootCore()", StringComparison.Ordinal), "the hotkey asks after it has restarted");
+
+			// the core log's reboot: every restart line in that file asks on the same line
+			foreach (var line in File.ReadAllLines(Path.Combine(root, "MainForm.CoreLog.cs"))
+				.Where(static line => line.Contains("RebootCore();")))
+			{
+				StringAssert.Contains(line, "Tools.AskSave(", "the core log's reboot restarts without asking");
+			}
+
+			// Project Settings: the restart it gives the machine is asked about first
+			var settings = BodyOf(File.ReadAllText(Path.Combine(root, "MainForm.Project.cs")), "private void ProjectSettingsDialog()");
+			Assert.IsNotNull(settings, "ProjectSettingsDialog was not found");
+			Assert.IsTrue(settings!.Contains("Tools.AskSave(\"Project Settings\")"),
+				"Project Settings restarts the machine without asking about changes not saved");
+			Assert.IsTrue(settings.IndexOf("Tools.AskSave(\"Project Settings\")", StringComparison.Ordinal)
+				< settings.IndexOf("ApplyProjectSettings(", StringComparison.Ordinal),
+				"Project Settings asks after it has already restarted");
+		}
+
+		[TestMethod]
+		public void AScriptsRebootIsNotAsked()
+		{
+			var root = SourceRoot();
+			if (root is null || !Directory.Exists(root))
+			{
+				Assert.Inconclusive("the source tree is not beside this assembly, so the window's source cannot be read");
+				return;
+			}
+
+			// the API - a script's client.reboot_core, the MCP server - reaches
+			// RebootCore itself, which must not ask: nobody there can answer
+			var reboot = BodyOf(File.ReadAllText(Path.Combine(root, "MainForm.cs")), "public bool RebootCore()");
+			Assert.IsNotNull(reboot, "RebootCore was not found");
+			Assert.IsFalse(reboot!.Contains("AskSave"),
+				"RebootCore asks, so a script or an agent restarting the machine would wait on a box nobody answers");
+		}
+	}
+}

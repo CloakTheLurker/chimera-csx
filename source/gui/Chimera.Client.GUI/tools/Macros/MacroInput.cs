@@ -94,7 +94,7 @@ namespace Chimera.Client.GUI
 			MacroInputTool_Load(null, EventArgs.Empty);
 		}
 
-		public override bool AskSaveChanges()
+		public override bool AskSaveChanges(string because = null)
 		{
 			if (_unsavedZones.Count == 0)
 			{

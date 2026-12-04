@@ -402,6 +402,17 @@ namespace Chimera.Client.GUI
 			MainForm.TAStudioHidden(false);
 		}
 
+		/// <summary>
+		/// Minimized is another way the window is lost, and the main window offers it back then too (upstream
+		/// eb6db6d3, issue 704): "Show TAStudio &gt;&gt;" shows while it is, and goes when it is not.
+		/// </summary>
+		protected override void OnResize(EventArgs e)
+		{
+			base.OnResize(e);
+			if (WindowState is FormWindowState.Minimized) MainForm.TAStudioHidden(true);
+			else if (Visible) MainForm.TAStudioHidden(false);
+		}
+
 		/// <summary>the main window's right edge when we last looked, to tell whether we were docked to it</summary>
 		private int _lastMainRight;
 
@@ -1210,10 +1221,20 @@ namespace Chimera.Client.GUI
 		// Used for things like SaveFile dialogs to suggest a name to the user
 		private string SuggestedTasProjName()
 		{
+			// the game's name, else the project's: never none, which left the dialog with the name of
+			// another project saved in the same run (upstream 903ba2a8, issue 705)
+			var name = Game.IsNullInstance() ? string.Empty : Game.FilesystemSafeName();
+			if (string.IsNullOrWhiteSpace(name)) name = ProjectNameOfTheMovie();
+			if (string.IsNullOrWhiteSpace(name)) return Config.PathEntries.MovieAbsolutePath();
 			return Path.Combine(
 				Config.PathEntries.MovieAbsolutePath(),
-				$"{Game.FilesystemSafeName()}.{MovieService.TasMovieExtension}");
+				$"{name}.{MovieService.TasMovieExtension}");
 		}
+
+		/// <summary>The open project's name: its file's, else the game's, else the core's (issue 705).</summary>
+		private string ProjectNameOfTheMovie()
+			=> MovieService.ProjectName(CurrentTasMovie?.Filename, Game.IsNullInstance() ? string.Empty : Game.Name,
+				MainForm.CoreName, Config.PathEntries);
 
 		private void DisplayMessageIfFailed(Func<FileWriteResult> action, string message)
 		{
@@ -1227,8 +1248,17 @@ namespace Chimera.Client.GUI
 			}
 		}
 
+		/// <summary>
+		/// True when the last Save As closed without a file, so nothing was
+		/// written. The save answers success either way - a picker closed is not
+		/// a failure - but what waited for it (a close, a restart of the machine)
+		/// must not go on (upstream 9ccec5a8).
+		/// </summary>
+		private bool _saveAsCancelled;
+
 		private FileWriteResult SaveTas(bool saveBackup = false, bool withoutGreenzone = false)
 		{
+			_saveAsCancelled = false;
 			if (string.IsNullOrEmpty(CurrentTasMovie.Filename) || CurrentTasMovie.Filename == DefaultTasProjName())
 			{
 				return SaveAsTas(withoutGreenzone);
@@ -1290,6 +1320,8 @@ namespace Chimera.Client.GUI
 
 			if (fileInfo is null)
 			{
+				// no file chosen, so nothing was written, whatever asked for the save
+				_saveAsCancelled = true;
 				UpdateWindowTitle();
 				MainForm.UpdateWindowTitle();
 				return new(); // user cancelled, so we were successful in not saving
@@ -1329,11 +1361,18 @@ namespace Chimera.Client.GUI
 		}
 
 		protected override string WindowTitle
-			=> CurrentTasMovie == null
-				? "TAStudio"
-				: CurrentTasMovie.Changes
-					? $"TAStudio - {CurrentTasMovie.Name}*"
-					: $"TAStudio - {CurrentTasMovie.Name}";
+		{
+			get
+			{
+				if (CurrentTasMovie == null) return "TAStudio";
+				// a project with no file of its own is named after its game, else its core, never by the
+				// stand-in file every unwritten project carries (issue 705)
+				var name = MovieService.IsUnsavedProject(CurrentTasMovie.Filename, Config.PathEntries)
+					? ProjectNameOfTheMovie()
+					: CurrentTasMovie.Name;
+				return CurrentTasMovie.Changes ? $"TAStudio - {name}*" : $"TAStudio - {name}";
+			}
+		}
 
 		protected override string WindowTitleStatic => "TAStudio";
 

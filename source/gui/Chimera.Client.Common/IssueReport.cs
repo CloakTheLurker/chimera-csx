@@ -35,6 +35,14 @@ namespace Chimera.Client.Common
 		/// <summary>The name a package gives its renderer setting, the one New Project offers as the renderer.</summary>
 		public const string RendererSettingName = "renderer";
 
+		/// <summary>
+		/// A slot of a project's save data (upstream issue 719): its id starts with "save", as cores name
+		/// them ("savedata" as docs/save-data.md has it, "savedata2", "save", "savedgame", "savestate").
+		/// A game's slots never do, so a report never takes a game.
+		/// </summary>
+		public static bool IsSaveSlot(string? slot)
+			=> slot is not null && slot.StartsWith("save", StringComparison.Ordinal);
+
 		/// <summary>What is known when the window opens. Everything may be missing.</summary>
 		public sealed class Facts
 		{

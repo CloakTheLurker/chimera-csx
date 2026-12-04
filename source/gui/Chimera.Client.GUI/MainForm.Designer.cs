@@ -129,6 +129,7 @@ namespace Chimera.Client.GUI
 			this.GenericCoreSubMenu = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
 			this.HelpSubMenu = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
 			this.ShowTAStudioMenuItem = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
+			this.TAStudioMenuItem = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
 			this.OnlineHelpMenuItem = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
 			this.DocumentationMenuItem = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
 			this.CopyVersionInfoMenuItem = new Chimera.WinForms.Controls.ToolStripMenuItemEx();
@@ -784,6 +785,7 @@ namespace Chimera.Client.GUI
             this.PrecompiledModulesMenuItem,
             this.McpServerMenuItem,
             this.toolStripSeparatorManagers,
+            this.TAStudioMenuItem,
             this.RamWatchMenuItem,
             this.RamSearchMenuItem,
             this.LuaConsoleMenuItem,
@@ -863,6 +865,13 @@ namespace Chimera.Client.GUI
 			this.ShowTAStudioMenuItem.Text = "Show TAStudio >>";
 			this.ShowTAStudioMenuItem.Visible = false;
 			this.ShowTAStudioMenuItem.Click += new System.EventHandler(this.ShowTAStudioMenuItem_Click);
+			// 
+			// TAStudioMenuItem
+			// 
+			// While a project is open (issue 704): TAStudio is shown, restored from
+			// minimized, moved onto a screen and raised, however it was lost.
+			this.TAStudioMenuItem.Text = "&TAStudio";
+			this.TAStudioMenuItem.Click += new System.EventHandler(this.TAStudioMenuItem_Click);
 			// 
 			// DocumentationMenuItem
 			// 
@@ -1184,6 +1193,7 @@ namespace Chimera.Client.GUI
 		private Chimera.WinForms.Controls.ToolStripMenuItemEx ToolsSubMenu;
 		private Chimera.WinForms.Controls.ToolStripMenuItemEx HelpSubMenu;
 		private Chimera.WinForms.Controls.ToolStripMenuItemEx ShowTAStudioMenuItem;
+		private Chimera.WinForms.Controls.ToolStripMenuItemEx TAStudioMenuItem;
 		private Chimera.WinForms.Controls.ToolStripMenuItemEx PauseMenuItem;
 		private Chimera.WinForms.Controls.ToolStripSeparatorEx toolStripSeparator1;
 		private Chimera.WinForms.Controls.ToolStripMenuItemEx RebootCoreMenuItem;

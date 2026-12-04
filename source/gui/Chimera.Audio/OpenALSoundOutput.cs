@@ -52,14 +52,16 @@ namespace Chimera.Audio
 		private unsafe Device* _device;
 		private Disconnect _disconnectExt;
 		private FloatFormat _floatExt;
+		private readonly string _chosenDeviceName;
+		private bool _lost;
+		private readonly SoundDeviceRetry _retry;
 
 		public OpenALSoundOutput(IHostAudioManager sound, string chosenDeviceName)
 		{
 			_sound = sound;
-			_context = new(
-				GetDeviceNames().Contains(chosenDeviceName) ? chosenDeviceName : null,
-				_sound.SampleRate
-			);
+			// a device this system does not list is the system's own, as before
+			_chosenDeviceName = GetDeviceNames().Contains(chosenDeviceName) ? chosenDeviceName : null;
+			_context = new(_chosenDeviceName, _sound.SampleRate);
 
 			unsafe
 			{
@@ -68,13 +70,50 @@ namespace Chimera.Audio
 			}
 
 			_floatExt = _al.TryGetExtension<FloatFormat>(out var floatFormatExt) ? floatFormatExt : null;
+			_retry = new SoundDeviceRetry(_chosenDeviceName, TryOpenDevice,
+				static line => Console.Error.WriteLine($"Chimera: {line}"));
+		}
+
+		/// <summary>
+		/// Opens a device: the one named, or null for the system's own. False when it will not open, which is no
+		/// reason to stop asking: a sound card comes back after a sleep, or when its driver is restarted.
+		/// </summary>
+		private unsafe bool TryOpenDevice(string name)
+		{
+			try
+			{
+				_context = new AudioContext(name, _sound.SampleRate);
+				_device = _alc.GetContextsDevice(_alc.GetCurrentContext());
+				if (_device == null)
+				{
+					_context?.Dispose();
+					_context = null;
+					return false;
+				}
+				_disconnectExt = _alc.TryGetExtension<Disconnect>(_device, out var disconnectExt) ? disconnectExt : null;
+				_floatExt = _al.TryGetExtension<FloatFormat>(out var floatFormatExt) ? floatFormatExt : null;
+				return true;
+			}
+			catch (AudioException)
+			{
+				// the driver refused it: another is looked for
+				_context = null;
+				_device = null;
+				return false;
+			}
+			catch (InvalidOperationException)
+			{
+				_context = null;
+				_device = null;
+				return false;
+			}
 		}
 
 		public void Dispose()
 		{
 			if (_disposed) return;
 
-			_context.Dispose();
+			_context?.Dispose();
 			_context = null;
 
 			_disposed = true;
@@ -118,29 +157,42 @@ namespace Chimera.Audio
 			BufferSizeSamples = 0;
 		}
 
-		private unsafe void ResetToDefaultDeviceIfDisconnected()
+		/// <summary>
+		/// The device, when it is still there: one that is gone is closed, and another looked for, the chosen one
+		/// else the system's own, no more often than once a second (upstream 94cdefba). False while there is none,
+		/// the samples then dropped and the machine going on without sound.
+		/// </summary>
+		private unsafe bool SoundIsBack()
 		{
-			var connected = 1;
-			_disconnectExt?.GetContextProperty(_device, DisconnectContextInteger.Connected, 1, &connected);
-			if (connected != 0)
+			if (!_lost)
 			{
-				return;
+				var connected = 1;
+				_disconnectExt?.GetContextProperty(_device, DisconnectContextInteger.Connected, 1, &connected);
+				if (connected != 0)
+				{
+					return true;
+				}
+
+				// gone: what it held goes with it, and a device is looked for at once
+				StopSound();
+				_context?.Dispose();
+				_context = null;
+				_device = null;
+				_lost = true;
 			}
 
-			StopSound();
-			_context.Dispose();
-
-			_context = new(device: null, _sound.SampleRate);
-			_device = _alc.GetContextsDevice(_alc.GetCurrentContext());
-			_disconnectExt = _alc.TryGetExtension<Disconnect>(_device, out var ext) ? ext : null;
-			_floatExt = _al.TryGetExtension<FloatFormat>(out var floatFormatExt) ? floatFormatExt : null;
-
+			if (!_retry.TryOpen(out _))
+			{
+				return false;
+			}
+			_lost = false;
 			StartSound();
+			return true;
 		}
 
 		public int CalculateSamplesNeeded()
 		{
-			ResetToDefaultDeviceIfDisconnected();
+			if (!SoundIsBack()) return BufferSizeSamples;
 			var currentSamplesPlayed = GetSource(GetSourceInteger.SampleOffset);
 			var sourceState = GetSourceState();
 			var isInitializing = sourceState == SourceState.Initial;
@@ -163,6 +215,8 @@ namespace Chimera.Audio
 		public unsafe void WriteSamples(short[] samples, int sampleOffset, int sampleCount)
 		{
 			if (sampleCount == 0) return;
+			// no device: the samples are dropped, and one is looked for on the next call
+			if (!SoundIsBack()) return;
 			UnqueueProcessedBuffers();
 			var byteCount = sampleCount * _sound.BlockAlign;
 			if (sampleOffset != 0)

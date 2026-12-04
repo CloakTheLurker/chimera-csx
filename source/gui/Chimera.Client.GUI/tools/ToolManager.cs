@@ -540,14 +540,16 @@ namespace Chimera.Client.GUI
 		/// <summary>
 		/// Runs AskSave on every tool dialog, false is returned if any tool returns false
 		/// </summary>
-		public bool AskSave()
+		/// <param name="because">What is asking, when it is not a close: a restart of the machine says its own name
+		/// and the tools title their boxes with it (upstream 9ccec5a8). Null is closing's question.</param>
+		public bool AskSave(string because = null)
 		{
 			if (_config.SuppressAskSave) // User has elected to not be nagged
 			{
 				return true;
 			}
 
-			return _tools.TrueForAll(tool => !tool.IsActive || tool.AskSaveChanges());
+			return _tools.TrueForAll(tool => !tool.IsActive || tool.AskSaveChanges(because));
 		}
 
 		/// <summary>

@@ -38,7 +38,10 @@
 		/// This tool dialog edits a file.  Returning false will tell the client the user wants to cancel the given action,
 		/// Return false to tell the client to back out of an action (such as closing the emulator)
 		/// </summary>
-		bool AskSaveChanges();
+		/// <param name="because">What is asking, when it is not a close: a restart of the machine says its own name
+		/// ("Reboot Core", "Project Settings"), and the box is titled with it (upstream 9ccec5a8). Null is closing's
+		/// question, as it was before.</param>
+		bool AskSaveChanges(string because = null);
 
 		/// <summary>
 		/// Returns a value indicating whether or not the current tool is active and running

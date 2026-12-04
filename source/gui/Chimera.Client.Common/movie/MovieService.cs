@@ -21,6 +21,27 @@ namespace Chimera.Client.Common
 		public static string UnsavedProjectPath(PathEntryCollection paths)
 			=> System.IO.Path.Combine(paths.MovieAbsolutePath(), $"{UnsavedProjectName}.{TasMovie.Extension}");
 
+		/// <summary>Whether a project was never saved: no path at all, or the stand-in one.</summary>
+		public static bool IsUnsavedProject(string filename, PathEntryCollection paths)
+			=> string.IsNullOrWhiteSpace(filename) || filename == UnsavedProjectPath(paths);
+
+		/// <summary>
+		/// The name a project is known by (upstream 903ba2a8, issue 705): its file's name without the folder and
+		/// the kind, else the game's, else the core's. A game core's project may have no game file - the game is
+		/// its firmware - so its file and its game name it not at all, and Save As used to suggest nothing, or
+		/// another project's name saved in the same run.
+		/// </summary>
+		public static string ProjectName(string filename, string gameName, string coreName, PathEntryCollection paths)
+		{
+			if (!IsUnsavedProject(filename, paths))
+			{
+				var file = System.IO.Path.GetFileNameWithoutExtension(filename);
+				if (!string.IsNullOrWhiteSpace(file)) return file;
+			}
+			if (!string.IsNullOrWhiteSpace(gameName)) return gameName;
+			return coreName ?? string.Empty;
+		}
+
 		/// <summary>
 		/// Makes sure the Movies folder exists (the one Config > Paths calls "Movies", beside
 		/// Chimera.exe unless it was changed). A fresh install then shows where projects go, and

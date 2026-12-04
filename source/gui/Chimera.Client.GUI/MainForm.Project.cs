@@ -136,6 +136,9 @@ namespace Chimera.Client.GUI
 			{
 				return;
 			}
+			// a restart with changes not saved asks about them first, titled by
+			// what is restarting (upstream 9ccec5a8, user-decided there 2026-12-02)
+			if (!Tools.AskSave("Project Settings")) return;
 			if (!ApplyProjectSettings(tasMovie, form.Settings, form.ClockStart))
 			{
 				ShowMessageBox(

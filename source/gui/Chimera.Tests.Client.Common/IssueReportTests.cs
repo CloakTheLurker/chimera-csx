@@ -212,6 +212,48 @@ namespace Chimera.Tests.Client.Common
 			}
 		}
 
+		/// <summary>
+		/// A project's save data is what its slots calling themselves "save..." name, and a game's or a board's
+		/// memory never is: a report may attach the saves, and must never take a game (upstream issue 719).
+		/// </summary>
+		[TestMethod]
+		public void SaveSlotsAreTheOnesNamedSaveAndNothingElse()
+		{
+			foreach (var slot in new[] { "save", "savedata", "savedata2", "savedgame", "savestate" })
+				Assert.IsTrue(IssueReport.IsSaveSlot(slot), slot);
+			foreach (var slot in new[] { "game", "boardmemory", "support", "firmware", "Sav ed", "" })
+				Assert.IsFalse(IssueReport.IsSaveSlot(slot), slot);
+			Assert.IsFalse(IssueReport.IsSaveSlot(null));
+		}
+
+		/// <summary>
+		/// A project's save data goes in the report's zip beside the project, where the project finds it:
+		/// without it the project opened from the zip asks for files the zip does not hold (upstream 719).
+		/// </summary>
+		[TestMethod]
+		public void TheSaveDataOfTheProjectGoesInTheReport()
+		{
+			var root = Path.Combine(Path.GetTempPath(), "chimera-issue-saves-" + Path.GetRandomFileName());
+			Directory.CreateDirectory(root);
+			try
+			{
+				var project = Path.Combine(root, "run.chimeraProject");
+				var save = Path.Combine(root, "savedata.bin");
+				var second = Path.Combine(root, "save2.bin");
+				File.WriteAllText(project, "{}");
+				File.WriteAllText(save, "save");
+				File.WriteAllText(second, "more");
+				CollectionAssert.AreEqual(
+					new[] { project, save, second },
+					(System.Collections.ICollection) IssueReport.FilesToAttach(project, Path.Combine(root, "none"), [ ], [ save, null, second, save ]),
+					"each save once, in the order the project lists them");
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
 		/// <summary>A crash note as the crash module writes one: its time, and the project its session names.</summary>
 		private static void WriteNote(string path, System.DateTime localTime, string? project)
 		{

@@ -931,11 +931,11 @@ namespace Chimera.Client.GUI
 			}
 		}
 
-		public override bool AskSaveChanges()
+		public override bool AskSaveChanges(string because = null)
 		{
 			if (!_openedFiles.Changes || string.IsNullOrEmpty(_openedFiles.Filename)) return true;
 			var result = DialogController.DoWithTempMute(() => this.ModalMessageBox3(
-				caption: "Closing with Unsaved Changes",
+				caption: SaveQuestion.Caption(because),
 				icon: EMsgBoxIcon.Question,
 				text: $"Save {WindowTitleStatic} session?"));
 			if (result is null) return false;

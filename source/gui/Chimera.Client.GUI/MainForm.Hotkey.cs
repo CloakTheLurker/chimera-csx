@@ -137,7 +137,8 @@ namespace Chimera.Client.GUI
 					DecreaseSpeed();
 					break;
 				case "Reboot Core":
-					RebootCore();
+					// the hotkey goes through the window's question, as the menu does
+					if (Tools.AskSave("Reboot Core")) RebootCore();
 					break;
 				case "Toggle Skip Lag Frame":
 					Config.SkipLagFrame = !Config.SkipLagFrame;

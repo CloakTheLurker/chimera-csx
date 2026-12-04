@@ -4340,8 +4340,9 @@ calls `core.<name>`, the Lua Functions List and an agent's `lua_functions` show
 them in the package's words, and the engine checks each call and each answer
 against the declaration. A package that declares them is of no use to an older
 build, so the package format has gained something every core could use, which is
-a design change and more than a patch; the number is the owner's, and this tag
-is made by hand on this commit, as a minor's is.
+a design change and more than a patch; the number is the owner's, and a minor's
+tag is made by hand - this one at `268d3eab`, the tip of the branch when CI
+passed on it, and the release was published from there.
 
 What the batch changed in detail is in the sections above it and in
 `docs/upstream-since-1.4.0.md`, one entry per ported upstream commit and one per
@@ -4359,8 +4360,11 @@ share (`engine_sha1` and `engine_media` fail on its file times and names, and
 run from a directory on ext4); the witness is 124 ok and 1 failed,
 `E:core-working`, the share's compile cache, which fails the same way without
 this batch; the interface tests are 1341, 0 failed and 25 skipped; both engine
-builds compile. The commit after the batch adds one standard header to the MCP
-test, which the newer compiler CI uses needs; it builds and passes here.
+builds compile. The commits between the batch and the tag are what CI asked
+for: a standard header the newer compiler needs in the MCP test, the MCP agent
+printing a check as it fails, its cancellation of a seek that would end before
+the cancellation arrived, and run_lua refusing a wait for a frame before
+running the text (2026-12-04).
 
 Not proved: Windows, which both builds compile for and where none of this was
 run; the Mono crash worked around for a core function and for a wait for a frame

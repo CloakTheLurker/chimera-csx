@@ -4328,3 +4328,41 @@ Not ported from e040f65d: a core window's request being counted (this fork has n
 Measured: the engine suite is 27 of 31 - `engine_sha1` and `engine_media` fail on the filesystem, and `engine_state_history` and `engine_ram_search` hit the suite's 30 s limit on it; both pass run from a directory on ext4 with `libzstd.so` beside them, as AGENTS.md records. The witness is 124 ok and 1 failed, the failure `E:core-working` - a compile cache on this checkout's `/mnt/c` share blocks in the 9p client, as AGENTS.md records, and it does the same without this change. Its level-B part is 33 ok and 0 failed, the new leg among them: `newest state kept 19, memory first written on frame 20`. With the clamp in `historyIdToSave` removed, that leg fails alone with `newest state kept 70, memory first written on frame 20`, which is the bug; the clamp was put back. The window's frame step also clears a waiting edit when it plays the edited row now, the half of `baf4b474` this fork's `ce_session_frame_advance` was missing: without it the MCP window's changes leg reports every frame's input as not known after an edit and a play, which is `get_input`'s `polled`.
 
 Not proved: a branch made after the change was not clicked through in a running window - the refusal is in `BookmarksBranchesBox` and no test drives that code. A script's `savestate.load` marks the frame its state landed on, and no test loads one. A core window's request is not counted, this fork having no core windows. The MCP window legs depend on the project's cache: a project opened from the same path as an earlier run keeps that run's greenzone and history by design, and a run that started where the earlier ended crashed the window's Lua. The witness now empties its own data folder before Level B, and the leg passes from nothing.
+
+## 1.7.0 is a minor (user-decided, 2026-12-04)
+
+The batch since 1.6.1 is the sixth, seventh and eighth upstream batches, the two
+issues ported beside them - #691, `get_input` and `set_input` saying whether the
+game read its input, and #693, a slow or failed call over the MCP pipe no longer
+holding up the calls after it - and one addition that is not a fix: a core may
+bring Lua functions of its own (2026-12-03). A package declares them, a script
+calls `core.<name>`, the Lua Functions List and an agent's `lua_functions` show
+them in the package's words, and the engine checks each call and each answer
+against the declaration. A package that declares them is of no use to an older
+build, so the package format has gained something every core could use, which is
+a design change and more than a patch; the number is the owner's, and this tag
+is made by hand on this commit, as a minor's is.
+
+What the batch changed in detail is in the sections above it and in
+`docs/upstream-since-1.4.0.md`, one entry per ported upstream commit and one per
+batch.
+
+The core roster is unchanged since 1.5.3 - 77 cores in `official-cores.json`;
+mGBA, upstream's 78th, has not been added here - so there is no `1.7.0Cores` set
+to publish, and `1.5.3Cores` is still the set a 1.7.0 install uses.
+`third-party-cores.json`, which the seventh batch added, lists cores published
+outside the roster, for information only and read by nothing.
+
+Measured: the engine suite is 27 of 31, the four being this checkout's `/mnt/c`
+share (`engine_sha1` and `engine_media` fail on its file times and names, and
+`engine_state_history` and `engine_ram_search` time out; all four pass when they
+run from a directory on ext4); the witness is 124 ok and 1 failed,
+`E:core-working`, the share's compile cache, which fails the same way without
+this batch; the interface tests are 1341, 0 failed and 25 skipped; both engine
+builds compile. The commit after the batch adds one standard header to the MCP
+test, which the newer compiler CI uses needs; it builds and passes here.
+
+Not proved: Windows, which both builds compile for and where none of this was
+run; the Mono crash worked around for a core function, and left standing for the
+other calls that throw inside a core's callback; and no published core was
+fetched or built here.

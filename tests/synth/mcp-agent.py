@@ -58,6 +58,9 @@ wrong = []
 def check(what, ok):
     if not ok:
         wrong.append(what)
+        # said at once as well: a check that throws below leaves the run with
+        # its log holding nothing but the traceback otherwise
+        print("WRONG: " + what, flush=True)
 
 
 agent = subprocess.Popen([mcp] + sys.argv[7:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
@@ -862,6 +865,4 @@ if local:
 
 agent.stdin.close()
 agent.wait()
-for line in wrong:
-    print("WRONG: " + line)
 sys.exit(1 if wrong else 0)

@@ -539,10 +539,16 @@ if holder and changes:
         stopped = facts("status")
         check("a call given up on is stopped on its way, and the next is run: frame %s" % stopped.get("frame"),
               0 < stopped.get("frame", -1) <= len(movie) // 2 and stopped.get("paused") is True)
-        # and the same for a seek, the other thing the window stops. 0.05 s in:
-        # late enough that the window has taken the call up, and early enough
-        # to catch a seek of this movie still on its way - one took less than
-        # a third of a second on the machine that ran this on 2026-12-04.
+        # and the same for a seek, the other thing the window stops. A seek of
+        # this movie alone is over before a cancellation reaches the window on
+        # a fast machine (70 frames in less than a twentieth of a second on
+        # 2026-12-04), so frames are inserted at its end first, and taken back
+        # after: the cancellation then comes 0.05 s in, late enough that the
+        # window has taken the call up and early enough to catch the seek on
+        # its way.
+        longer = 5000
+        check("frames are inserted to make the seek a long one",
+              facts("insert_frames", frame=last, count=longer).get("movie_length") == last + longer)
         facts("seek", frame=0)
         next_id += 1
         abandoned.add(next_id)
@@ -553,8 +559,10 @@ if holder and changes:
         agent.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": next_id}}) + chr(10))
         agent.stdin.flush()
         stopped = facts("status")
-        check("a seek given up on is stopped on its way: frame %s" % stopped.get("frame"),
-              0 < stopped.get("frame", -1) <= len(movie) * 3 // 4 and stopped.get("paused") is True)
+        check("a seek given up on is stopped on its way: frame %s of %d" % (stopped.get("frame"), last + longer),
+              0 < stopped.get("frame", -1) < last + longer and stopped.get("paused") is True)
+        facts("undo")
+        check("the frames inserted for it are taken back", facts("status").get("movie_length") == last)
     # a marker, and branches
     facts("add_marker", frame=9, text="placed by the witness")
     placed = [m for m in facts("list_markers").get("markers", []) if m.get("placed_by_user")]

@@ -65,6 +65,11 @@ def check(what, ok):
 
 agent = subprocess.Popen([mcp] + sys.argv[7:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 next_id = 0
+# the calls this program gave up on (issue 693): a call that had already
+# finished when the cancellation reached Chimera is answered all the same, and
+# that answer arrives after the next call was made. Dropped, not mistaken for
+# the next call's.
+abandoned = set()
 
 
 def rpc(method, params=None):
@@ -72,9 +77,15 @@ def rpc(method, params=None):
     next_id += 1
     agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": next_id, "method": method, "params": params or {}}) + "\n")
     agent.stdin.flush()
-    reply = json.loads(agent.stdout.readline())
-    check("the reply to %s carries its id" % method, reply.get("id") == next_id)
-    return reply
+    while True:
+        reply = json.loads(agent.stdout.readline())
+        if reply.get("id") == next_id:
+            return reply
+        if reply.get("id") in abandoned:
+            abandoned.discard(reply.get("id"))
+            continue
+        check("the reply to %s carries its id" % method, False)
+        return reply
 
 
 def call(tool, **arguments):
@@ -510,12 +521,14 @@ if holder and changes:
     facts("advance_until", op="equal", value=999999, **steps)
     check("frames that have run again are known again", facts("get_input", count=30).get("polled") == known)
     if window:
-        # a call given up on (issue 693): it is stopped on its way, it gets no
-        # answer, and the next call is run. The code waits for each frame and
-        # spends 0.3 s on it, so the stop lands a few frames in, well before the
-        # movie's end: a run to the end - the bug - cannot pass for a stop.
+        # a call given up on (issue 693): it is stopped on its way, what it
+        # answers late is dropped, and the next call is run. The code waits for
+        # each frame and spends 0.3 s on it, so the stop lands a few frames in,
+        # well before the movie's end: a run to the end - the bug - cannot pass
+        # for a stop.
         facts("seek", frame=0)
         next_id += 1
+        abandoned.add(next_id)
         agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": next_id, "method": "tools/call", "params": {
             "name": "run_lua", "arguments": {"frames": 60,
                 "code": "for i = 1, 60 do local t = os.clock() while os.clock() - t < 0.3 do end emu.frameadvance() end"}}}) + chr(10))
@@ -526,19 +539,22 @@ if holder and changes:
         stopped = facts("status")
         check("a call given up on is stopped on its way, and the next is run: frame %s" % stopped.get("frame"),
               0 < stopped.get("frame", -1) <= len(movie) // 2 and stopped.get("paused") is True)
-        # and the same for a seek, the other thing the window stops: the cancel
-        # comes 0.3 s in, so the stop is well before the movie's end
+        # and the same for a seek, the other thing the window stops. 0.05 s in:
+        # late enough that the window has taken the call up, and early enough
+        # to catch a seek of this movie still on its way - one took less than
+        # a third of a second on the machine that ran this on 2026-12-04.
         facts("seek", frame=0)
         next_id += 1
+        abandoned.add(next_id)
         agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": next_id, "method": "tools/call", "params": {
             "name": "advance_until", "arguments": {"domain": "RAM", "address": 0, "op": "greater", "value": 100000}}}) + chr(10))
         agent.stdin.flush()
-        time.sleep(0.3)
+        time.sleep(0.05)
         agent.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": next_id}}) + chr(10))
         agent.stdin.flush()
         stopped = facts("status")
         check("a seek given up on is stopped on its way: frame %s" % stopped.get("frame"),
-              0 < stopped.get("frame", -1) < len(movie) and stopped.get("paused") is True)
+              0 < stopped.get("frame", -1) <= len(movie) * 3 // 4 and stopped.get("paused") is True)
     # a marker, and branches
     facts("add_marker", frame=9, text="placed by the witness")
     placed = [m for m in facts("list_markers").get("markers", []) if m.get("placed_by_user")]

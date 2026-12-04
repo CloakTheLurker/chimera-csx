@@ -4,7 +4,7 @@ A project stores names and SHA1s and never paths (docs/project.md), and miniBox 
 
 So the folder becomes one file. The point is not that it becomes A file but that it becomes the SAME file for everyone who packs it: the bytes depend on the contents and the names, and on nothing else. The precedent is TASEmulators/iso_maker, which drives xorriso to the same end.
 
-**Tools > Reproducible Media Maker**, next to the cache manager. Choose the folder, the shape, and where to write it; the bar and the current file name show the work; Cancel stops it and leaves nothing behind.
+**Tools > Reproducible Media Maker**, next to the cache manager. Choose the folder, the shape, and where to write it; the bar and the current file name show the work; Cancel stops it and leaves nothing behind. Browse... and Save as... open in the ROM folder set in Config > Paths - or the nearest folder above it that is there - and otherwise wherever that dialog was last used; Save as... with a file already named opens where that file goes (upstream e4af7c2e, issue 702).
 
 ## What is deliberately left out
 

@@ -225,6 +225,26 @@ namespace Chimera.Client.Common
 				collection.RomAbsolutePath(),
 				collection.LastRomPath is "." ? string.Empty : collection.LastRomPath);
 
+		/// <summary>
+		/// Where a dialog that picks a game's files opens, the Reproducible Media Maker's being
+		/// the one that asks (upstream e4af7c2e, issue 702): the ROM folder when one was set in
+		/// Config &gt; Paths - or the nearest folder above it that is there - else "" so that the
+		/// dialog opens where it was last used, or in its own default. The default "." is not a
+		/// choice and is passed over.
+		/// </summary>
+		public static string BrowseFolder(this PathEntryCollection collection)
+		{
+			if (collection.UseRecentForRoms) return string.Empty;
+			var path = collection[PathEntryCollection.GLOBAL, "ROM"]?.Path;
+			if (string.IsNullOrWhiteSpace(path) || path is ".") return string.Empty;
+			var at = collection.AbsolutePathFor(path);
+			while (!string.IsNullOrWhiteSpace(at) && !Directory.Exists(at))
+			{
+				at = Path.GetDirectoryName(at);
+			}
+			return at ?? string.Empty;
+		}
+
 		public static string RomAbsolutePath(this PathEntryCollection collection)
 		{
 			if (collection.UseRecentForRoms)

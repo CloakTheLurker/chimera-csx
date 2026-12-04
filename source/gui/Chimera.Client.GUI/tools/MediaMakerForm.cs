@@ -79,13 +79,21 @@ namespace Chimera.Client.GUI
 
 		private readonly IReadOnlyList<CoreRecipe> _recipes;
 
+		/// <summary>
+		/// Where Browse... and Save as... open (upstream e4af7c2e, issue 702): the ROM folder set in
+		/// Config &gt; Paths, else "" - so the dialog opens where it was last used, or in its own default.
+		/// </summary>
+		private readonly string _browseFolder;
+
 		/// <summary>The recipe the chosen folder and format call for, if any.</summary>
 		public CoreRecipe? Recognised { get; private set; }
 
 		/// <param name="recipes">What the installed cores say their media needs; none, and an image is the files alone.</param>
-		public MediaMakerForm(IReadOnlyList<CoreRecipe>? recipes = null)
+		/// <param name="browseFolder">Where its dialogs open; "" leaves that to them (see <see cref="_browseFolder"/>).</param>
+		public MediaMakerForm(IReadOnlyList<CoreRecipe>? recipes = null, string browseFolder = null)
 		{
 			_recipes = recipes ?? [ ];
+			_browseFolder = browseFolder ?? string.Empty;
 			SuspendLayout();
 			FormBorderStyle = FormBorderStyle.FixedDialog;
 			MaximizeBox = false;
@@ -117,14 +125,14 @@ namespace Chimera.Client.GUI
 				ReadOnly = true,
 			};
 			Controls.Add(_folder);
-			var browseFolder = new Button
+			var browseButton = new Button
 			{
 				Location = new(margin + labelWidth + fieldWidth + UIHelper.ScaleX(8), y - UIHelper.ScaleY(1)),
 				Size = new(browseWidth, UIHelper.ScaleY(24)),
 				Text = "Browse...",
 			};
-			browseFolder.Click += (_, _) => PickFolder();
-			Controls.Add(browseFolder);
+			browseButton.Click += (_, _) => PickFolder();
+			Controls.Add(browseButton);
 			y += row;
 
 			Controls.Add(Caption("Format", margin, y, labelWidth));
@@ -323,6 +331,7 @@ namespace Chimera.Client.GUI
 			using FolderBrowserEx dialog = new()
 			{
 				Description = "The folder to pack",
+				SelectedPath = _browseFolder,
 			};
 			if (dialog.ShowDialog(this) is not DialogResult.OK) return;
 			SetFolder(dialog.SelectedPath.WithoutWslgMirror());
@@ -334,6 +343,8 @@ namespace Chimera.Client.GUI
 			{
 				Title = "Write the image to",
 				FileName = _output.Text,
+				// a file named opens where it goes; with none named yet, where Browse... does
+				InitialDirectory = _output.Text.Length is 0 ? _browseFolder : string.Empty,
 				DefaultExt = Chosen.Extension.TrimStart('.'),
 				Filter = $"{Chosen.Label}|*{Chosen.Extension}|All Files|*.*",
 				OverwritePrompt = true,

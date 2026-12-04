@@ -28,8 +28,7 @@ namespace Chimera.Client.GUI
 			}
 
 			var core = Emulator.IsNull() ? "" : Emulator.Attributes().CoreName;
-			var dir = Path.Combine(ProjectCache.DataHome, "Logs");
-			Directory.CreateDirectory(dir);
+			var dir = CoreLogDialogDir(Config.PathEntries, core);
 			var path = this.ShowFileSaveDialog(
 				initDir: dir,
 				fileExt: "txt",
@@ -61,6 +60,19 @@ namespace Chimera.Client.GUI
 				// a restart with changes not saved asks about them first (upstream 9ccec5a8)
 				if (Tools.AskSave("Reboot Core")) RebootCore();
 			}
+		}
+
+		/// <summary>
+		/// Where Tools &gt; Export Core Log... offers its file (upstream 8997b002, issue 722): the
+		/// core's own folder of Output, made as the dialog opens, and Output itself with no core
+		/// open - a log started then notes every core opened after it, so no one core's folder
+		/// fits it. Another folder can still be picked in the dialog.
+		/// </summary>
+		internal static string CoreLogDialogDir(PathEntryCollection paths, string coreName)
+		{
+			var dir = paths.OutputForCore(coreName);
+			Directory.CreateDirectory(dir);
+			return dir;
 		}
 
 		private void StopCoreLogAsked(string current)

@@ -1029,7 +1029,7 @@ namespace Chimera.Client.GUI
 				.GroupBy(static r => (r.Core, r.Json))
 				.Select(static g => g.First())
 				.ToList();
-			using var form = new MediaMakerForm(recipes);
+			using var form = new MediaMakerForm(recipes, Config.PathEntries.BrowseFolder());
 			this.ShowDialogWithTempMute(form);
 		}
 

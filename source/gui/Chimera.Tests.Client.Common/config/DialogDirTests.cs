@@ -83,6 +83,40 @@ namespace Chimera.Tests.Client.Common
 		}
 
 		/// <summary>
+		/// The Reproducible Media Maker's Browse... and Save as... open in the ROM folder set in
+		/// Paths (upstream e4af7c2e, issue 702) - or the nearest folder above it that is there -
+		/// and otherwise leave the dialog to remember where it was, so answering "" rather than
+		/// a default nobody chose.
+		/// </summary>
+		[TestMethod]
+		public void TheMediaMakersDialogsOpenInTheRomFolder()
+		{
+			var romDir = NewDir();
+			var missing = Path.Combine(romDir, "gone");
+			try
+			{
+				PathEntryCollection unset = new();
+				Assert.AreEqual("", unset.BrowseFolder(), "the default \".\" is not a folder anybody chose");
+
+				PathEntryCollection set = new();
+				set[PathEntryCollection.GLOBAL, "ROM"].Path = romDir;
+				Assert.AreEqual(Path.GetFullPath(romDir), set.BrowseFolder());
+
+				set[PathEntryCollection.GLOBAL, "ROM"].Path = missing;
+				Assert.AreEqual(Path.GetFullPath(romDir), set.BrowseFolder(), "a folder that is not there gives the nearest one above it");
+
+				PathEntryCollection recent = new();
+				recent[PathEntryCollection.GLOBAL, "ROM"].Path = romDir;
+				recent.UseRecentForRoms = true;
+				Assert.AreEqual("", recent.BrowseFolder(), "\"use recent\" reads the last ROM's folder instead, which a dialog remembers");
+			}
+			finally
+			{
+				Directory.Delete(romDir, recursive: true);
+			}
+		}
+
+		/// <summary>
 		/// A scan that found firmware names the Firmware folder of Config &gt; Paths, but only while the
 		/// folder named there is not there (issue #293): Scan Folder then opens where the files are, and
 		/// a folder the person made and named is never taken from them.

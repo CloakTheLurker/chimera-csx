@@ -4270,3 +4270,19 @@ the movie again rather than rebuilding the machine, and asks nothing.
 The five ports above were measured together: the C# builds with `dotnet build
 source/gui/Chimera.sln -c Release -p:OS=Unix --no-incremental`, and the
 interface tests are 445, 0 failed, 1 skipped, fourteen of them new.
+
+## The Media Maker's dialogs open in the ROM folder (2026-12-03, upstream e4af7c2e)
+
+The Reproducible Media Maker's Browse... and Save as... opened wherever the last dialog was, because they were given no folder at all. Config > Paths names the ROM folder for a reason - it is where a game's files are - and packing a folder starts there.
+
+`PathEntryCollection.BrowseFolder` answers it: the ROM folder when one was set in Paths, or the nearest folder above it that is there, and "" otherwise, which leaves the dialog to open where it was last used or in its own default. The default "." is not a choice and is passed over; "use recent for ROMs" reads the last ROM's folder instead, which the dialog remembers by itself. `MediaMakerForm` takes the answer as a constructor argument - the dialog code cannot be driven from a test, the rule can - and gives it to the folder picker, and to Save as... when no output file is named yet: a named output opens where that file goes.
+
+Measured: `DialogDirTests` gains `TheMediaMakersDialogsOpenInTheRomFolder`, which holds the unset default, a set folder, a set folder that is not there (the nearest one above), and "use recent"; with `BrowseFolder` answering "" always, the test fails.
+
+## Export Core Log starts in the core's folder of Output (2026-12-03, upstream 8997b002)
+
+Tools > Export Core Log... offered its file in `<data>/Logs`. A core's own files now go to the core's folder of Output (issues 655 and 717), and the log is one of them; the owner decided upstream (2026-12-03) that it goes there too.
+
+`MainForm.CoreLogDialogDir` answers `OutputForCore` and makes it as the dialog opens, since a log cannot be started in a folder that is not there. With no core open it is Output itself, because a log started then notes every core opened after it, and no one core's folder fits that. The file name offered, the questions around it and the restart offered are unchanged; another folder can still be picked in the dialog.
+
+Measured: `CoreLogDialogTests` is new: the core's folder is its name in lower case with dashes for spaces, made before the dialog opens, and Output itself with no core. With the folder not made, the test fails.

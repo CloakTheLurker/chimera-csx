@@ -80,6 +80,43 @@ case "$version" in
 		exit 1 ;;
 esac
 
+# A package that declares Lua functions of its own (issue 711) is only of use
+# with a core that answers them: miniBox's waterbox_functions.h exports both.
+# One without them would offer scripts functions nothing answers, so it is
+# refused here rather than when a script calls one.
+answered="$(python3 - "$package" <<'PY'
+import json, struct, sys, zipfile
+def exported(data):
+    """the names an ELF64 file defines globally (its symbol table)"""
+    if data[:4] != b"\x7fELF" or data[4] != 2:
+        return set()
+    end = "<" if data[5] == 1 else ">"
+    shoff, = struct.unpack_from(end + "Q", data, 0x28)
+    shentsize, shnum = struct.unpack_from(end + "HH", data, 0x3A)
+    sections = [struct.unpack_from(end + "IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
+    names = set()
+    for s in sections:
+        if s[1] != 2:
+            continue
+        strtab = sections[s[6]]
+        for at in range(s[4], s[4] + s[5], 24):
+            name, info, _other, shndx = struct.unpack_from(end + "IBBH", data, at)
+            if shndx != 0 and info >> 4 in (1, 2):
+                names.add(data[strtab[4] + name:data.index(b"\0", strtab[4] + name)].decode())
+    return names
+with zipfile.ZipFile(sys.argv[1]) as z:
+    config = json.loads(z.read("waterbox.config").decode("utf-8"))
+    if not config.get("luaFunctions"):
+        print("-")
+    else:
+        names = exported(z.read("core.wbx")) if "core.wbx" in z.namelist() else set()
+        print("yes" if {"FunctionRequestBuffer", "FunctionRequest"} <= names else "no")
+PY
+)"
+[ "$answered" != no ] || {
+	echo "$package declares Lua functions (luaFunctions), and its core.wbx does not export FunctionRequestBuffer and FunctionRequest (miniBox's waterbox_functions.h)" >&2
+	exit 1; }
+
 asset="$core_id-$version.chimeraCore"
 [ -n "$sha" ] || sha="$(git rev-parse HEAD)"
 date="$(date -u +%Y-%m-%d)"

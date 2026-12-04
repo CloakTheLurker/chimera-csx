@@ -970,6 +970,20 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract int ce_session_history_save(IntPtr session, string path, string machineId, IntPtr movie);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_session_functions(IntPtr session);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_function_count(IntPtr session);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_session_function_name(IntPtr session, int index);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_call_function(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+			[In] LibChimera.CePropertyValue[] args, int count, [Out] LibChimera.CePropertyValue[] results, int cap,
+			ref int countOut, ref int changedOut);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_history_load(IntPtr session, string path, string machineId, IntPtr movie);
 
 		[ChimeraImport(CallingConvention.Cdecl)]

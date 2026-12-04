@@ -426,6 +426,38 @@ namespace Chimera.Tests.Client.Common.Movie
 			Assert.AreEqual(1, one["functions"]!.Count());
 		}
 
+		/// <summary>
+		/// A core's own functions (issue 711) are listed under the library core in the package's words: such an entry has
+		/// no method to reflect over, so its name, description, parameters, returns and example are the declaration's,
+		/// and the editor's completion list takes it without one.
+		/// </summary>
+		[TestMethod]
+		public void TheCoreOwnFunctionsAreListedInThePackagesWords()
+		{
+			FakeChimera chimera = new()
+			{
+				Functions =
+				[
+					new("core", "The open core's own Lua functions, as its package declares them", "mixed",
+						"One value of every type, made from a number and a label.", "(int n, [text label])",
+						"int, number, bool, text, bytes", "core.mixed(3, \"n=\")"),
+				],
+			};
+			var (isError, text) = Run(null, chimera, "lua_functions", """{ "library": "core" }""");
+			Assert.IsFalse(isError, text);
+			var listed = JObject.Parse(text);
+			Assert.AreEqual("core", listed["libraries"]!.Single()!.ToString());
+			var one = listed["functions"]!.Single();
+			Assert.AreEqual("core.mixed", (string) one["name"]!);
+			Assert.AreEqual("One value of every type, made from a number and a label.", (string) one["description"]!);
+			Assert.AreEqual("(int n, [text label])", (string) one["parameters"]!);
+			Assert.AreEqual("int, number, bool, text, bytes", (string) one["returns"]!);
+			Assert.AreEqual("core.mixed(3, \"n=\")", (string) one["example"]!);
+
+			var docs = new LuaDocumentation { chimera.Functions![0] };
+			StringAssert.Contains(docs.ToSublime2CompletionList(), "core.mixed");
+		}
+
 		[TestMethod]
 		public void LuaRunsAndWhatItReturnedAndPrintedComesBack()
 		{

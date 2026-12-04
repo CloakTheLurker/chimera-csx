@@ -102,6 +102,8 @@ namespace Chimera.Client.Common
 
 			_lua.RegisterFunction("print", this, typeof(LuaLibraries).GetMethod(nameof(Print)));
 
+			RegisterCoreFunctions();
+
 			var packageTable = (LuaTable) _lua["package"];
 			var luaPath = PathEntries.LuaAbsolutePath();
 			if (OSTailoredCode.IsUnixHost)
@@ -128,6 +130,118 @@ namespace Chimera.Client.Common
 		}
 
 		private ApiContainer _apiContainer;
+
+		/// <summary>
+		/// The open core's own Lua functions (upstream issue 711): the core table, built in Lua from the names this asks
+		/// the engine for, and its calls. A name the open core does not declare is nil, so a script can ask whether it has
+		/// one; Chimera puts nothing of its own in core.
+		/// </summary>
+		private const string CoreGlue = @"
+do
+	local namesText, names = nil, {}
+	local function declared()
+		local text = __chimera_core_names()
+		if text ~= namesText then
+			namesText, names = text, {}
+			for n in string.gmatch(text, ""[%w_]+"") do names[n] = true end
+		end
+		return names
+	end
+	local function unpacked(hex)
+		local packed = hex:gsub(""%x%x"", function(h) return string.char(tonumber(h, 16)) end)
+		local n, at = string.unpack(""<B"", packed)
+		local out = {}
+		for i = 1, n do
+			local t
+			t, at = string.unpack(""<B"", packed, at)
+			if t == 1 then out[i], at = string.unpack(""<i8"", packed, at)
+			elseif t == 2 then out[i], at = string.unpack(""<d"", packed, at)
+			elseif t == 3 then
+				local b
+				b, at = string.unpack(""<B"", packed, at)
+				out[i] = b ~= 0
+			elseif t == 4 or t == 5 then out[i], at = string.unpack(""<s4"", packed, at)
+			else out[i] = nil end
+		end
+		return table.unpack(out, 1, n)
+	end
+	local callers = {}
+	local function caller(name)
+		local f = callers[name]
+		if f == nil then
+			f = function(...)
+				-- a refusal comes back as a text that starts with an exclamation mark, raised here in
+				-- Lua rather than thrown from the bridge: a managed exception on its way back through a
+				-- callback of the core's crashes the bundled Mono once the window's libraries are loaded
+				-- (a SIGSEGV in the JIT; any throwing call did it, not only a core function)
+				local ok, packed = pcall(__chimera_core_call, name, ...)
+				if not ok then error(packed, 2) end
+				if packed:sub(1, 1) == ""!"" then error(packed:sub(2), 2) end
+				return unpacked(packed)
+			end
+			callers[name] = f
+		end
+		return f
+	end
+	core = setmetatable({}, {
+		__index = function(_, k)
+			if type(k) == ""string"" and declared()[k] then return caller(k) end
+			return nil
+		end,
+		__newindex = function(_, k) error(""core."" .. tostring(k) .. "": the core's functions are its own, and a script cannot set them"", 2) end,
+		__pairs = function()
+			local list = {}
+			for n in pairs(declared()) do list[#list + 1] = n end
+			table.sort(list)
+			local i = 0
+			return function()
+				i = i + 1
+				if list[i] ~= nil then return list[i], caller(list[i]) end
+			end, nil, nil
+		end,
+	})
+end
+";
+
+		private void RegisterCoreFunctions()
+		{
+			if (!Libraries.TryGetValue(typeof(CoreLuaLibrary), out var found) || found is not CoreLuaLibrary core) return;
+			_lua.RegisterFunction("__chimera_core_names", core, typeof(CoreLuaLibrary).GetMethod(nameof(CoreLuaLibrary.Names)));
+			_lua.RegisterFunction("__chimera_core_call", core, typeof(CoreLuaLibrary).GetMethod(nameof(CoreLuaLibrary.Call)));
+			_lua.DoString(CoreGlue);
+			RefreshCoreDocs(core);
+		}
+
+		/// <summary>
+		/// The Lua Functions window and the MCP server's lua_functions list the open core's functions under the library
+		/// core, in the package's words, as it declares them.
+		/// </summary>
+		private void RefreshCoreDocs(CoreLuaLibrary core)
+		{
+			Docs.RemoveAll(static f => f.Library == "core");
+			string json;
+			try { json = core.FunctionsJson(); }
+			catch (Exception) { return; }
+			if (json is null or "[]") return;
+			foreach (var entry in Newtonsoft.Json.Linq.JArray.Parse(json))
+			{
+				var name = (string?) entry["name"] ?? "";
+				if (name.Length is 0) continue;
+				var help = (string?) entry["help"] ?? "";
+				var args = entry["args"] is Newtonsoft.Json.Linq.JArray list
+					? string.Join(", ", list.Select(static a => $"{(a.Value<bool?>("optional") == true ? "[" : "")}{(string?) a["type"]} {(string?) a["name"]}{(a.Value<bool?>("optional") == true ? "]" : "")}"))
+					: "";
+				var returns = entry["returns"] is Newtonsoft.Json.Linq.JArray given && given.Count > 0
+					? string.Join(", ", given.Select(static r => (string?) r["type"] ?? "nil"))
+					: "nil";
+				var example = "";
+				if (entry["example"] is Newtonsoft.Json.Linq.JArray values)
+				{
+					example = $"core.{name}({string.Join(", ", values.Select(static v => v.Type == Newtonsoft.Json.Linq.JTokenType.String ? $"\"{v}\"" : v.ToString(Newtonsoft.Json.Formatting.None)))})";
+				}
+				Docs.Add(new LibraryFunction("core", "The open core's own Lua functions, as its package declares them", name, help, $"({args})", returns, example));
+			}
+		}
 
 		private GuiApi GuiAPI => (GuiApi)_apiContainer.Gui;
 
@@ -187,6 +301,11 @@ namespace Chimera.Client.Common
 				}
 
 				lib.Restarted();
+			}
+			if (Libraries.TryGetValue(typeof(CoreLuaLibrary), out var coreLib) && coreLib is CoreLuaLibrary coreNow)
+			{
+				_lua.DoString(CoreGlue);
+				RefreshCoreDocs(coreNow);
 			}
 		}
 

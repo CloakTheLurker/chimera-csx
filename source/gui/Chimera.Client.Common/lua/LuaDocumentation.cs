@@ -44,6 +44,14 @@ namespace Chimera.Client.Common
 
 				var sb = new StringBuilder();
 
+				if (f.Method is null)
+				{
+					sb.Append($"{f.Library}.{f.Name}{f.ParameterList}");
+					completion.Contents = sb.ToString();
+					sc.Completions.Add(completion);
+					continue;
+				}
+
 				if (f.ParameterList.Length is not 0)
 				{
 					sb
@@ -111,6 +119,28 @@ namespace Chimera.Client.Common
 			LibraryDescription = libraryDescription;
 		}
 
+		/// <summary>
+		/// A function a core declares for itself (upstream issue 711): there is no method to reflect over, so its words and
+		/// its parameter list come from the package's declaration.
+		/// </summary>
+		public LibraryFunction(string library, string libraryDescription, string name, string description, string parameterList,
+			string returnType, string example)
+		{
+			Library = library;
+			LibraryDescription = libraryDescription;
+			_name = name;
+			_description = description;
+			_parameterList = parameterList;
+			_returnType = returnType;
+			_example = example;
+			SuggestInREPL = true;
+		}
+
+		private readonly string _name;
+		private readonly string _description;
+		private readonly string _returnType;
+		private readonly string _example;
+
 		public string Library { get; }
 		public string LibraryDescription { get; }
 
@@ -121,11 +151,11 @@ namespace Chimera.Client.Common
 
 		public MethodInfo Method { get; }
 
-		public string Name => _luaAttributes.Name;
+		public string Name => _name ?? _luaAttributes.Name;
 
-		public string Description => _luaAttributes.Description;
+		public string Description => _description ?? _luaAttributes.Description;
 
-		public string Example => _luaExampleAttribute?.Example;
+		public string Example => _example ?? _luaExampleAttribute?.Example;
 
 		private string _parameterList;
 
@@ -209,6 +239,7 @@ namespace Chimera.Client.Common
 		{
 			get
 			{
+				if (_returnType is not null) return _returnType;
 				if (field is not null) return field;
 				var returnType = TypeCleanup(Method.ReturnType).Trim();
 				if (Method.ReturnTypeCustomAttributes.GetCustomAttributes(typeof(LuaZeroIndexedAttribute), inherit: false).Length is not 0)

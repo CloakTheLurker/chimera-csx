@@ -149,8 +149,10 @@ static void cache_work(void) {
 }
 
 static int moving(void); /* the movingProperties setting, read once here */
+static void add_functions(void); /* its own Lua functions, below */
 ECL_EXPORT int Init(void) {
 	uint32_t len = 0;
+	add_functions();
 	uint8_t *rom = read_rom(&len);
 	if (!rom) return 0;
 	/* A rom of the four bytes DIE! makes the core die in Init: the engine must
@@ -433,6 +435,106 @@ ECL_EXPORT const int64_t *GetBusRanges(int32_t b)
 	static const int64_t live[] = { 0x20001, 0x0ff0, 0x1000, 0x0801, BUS_SIZE - 6, 64, 0, 0 };
 	return b == 0 ? live : 0;
 }
+
+/* --- the core's own Lua functions (upstream issue 711), through miniBox's
+ * kit (waterbox_functions.h). The package declares them (waterbox.config,
+ * "luaFunctions") and scripts call them as core.<name>; Chimera knows none of
+ * them. Each is here for a test:
+ *   read_stirred(address, length)  RAM read as the machine reads it; nil past
+ *                                  the end: a function that only reads
+ *   set_ram(offset, bytes)         bytes written into RAM, what was there
+ *                                  given back: a function that changes the
+ *                                  machine
+ *   mixed(n, [label])              one value of each type, made from n
+ *   refuse(n)                      refused, in the package's words, with n
+ *   dirty_read()                   declared as one that only reads, it counts
+ *                                  its calls in RAM: the checker must find it
+ *   hang()                         never comes back: the time limit stops it
+ * The kit's implementation is included here, in the core, as a core author
+ * would. */
+#define WBX_FUNCTIONS_IMPLEMENTATION
+#include <waterbox_functions.h>
+
+#define SYNTH_DIRTY_AT 0xF00
+
+static int fn_read_stirred(wbx_fn_call *c)
+{
+	const int64_t at = wbx_fn_int(c, 0), n = wbx_fn_int(c, 1);
+	if (n < 0 || n > 65536) return wbx_fn_refuse(c, "Refused: longer than 65536 bytes");
+	if (!g_synth || at < 0 || at + n > 4096)
+	{
+		wbx_fn_put_nil(c);
+		return 0;
+	}
+	const uint8_t *ram = synth_get_ram(g_synth);
+	wbx_fn_put_bytes(c, ram + at, (uint32_t)n);
+	return 0;
+}
+
+static int fn_set_ram(wbx_fn_call *c)
+{
+	const int64_t at = wbx_fn_int(c, 0);
+	uint32_t n = 0;
+	const uint8_t *bytes = wbx_fn_data(c, 1, &n);
+	if (!g_synth || at < 0 || at + (int64_t)n > 4096) return wbx_fn_refuse(c, "Refused: outside RAM");
+	uint8_t *ram = synth_get_ram(g_synth);
+	wbx_fn_put_bytes(c, ram + at, n);
+	memcpy(ram + at, bytes, n);
+	return 0;
+}
+
+static int fn_mixed(wbx_fn_call *c)
+{
+	const int64_t n = wbx_fn_int(c, 0);
+	uint32_t len = 0;
+	const uint8_t *label = wbx_fn_data(c, 1, &len);
+	char text[160];
+	snprintf(text, sizeof text, "%.*s%lld", (int)(len < 100 ? len : 100), (const char *)label, (long long)n);
+	uint8_t bytes[4] = { (uint8_t)n, (uint8_t)(n >> 8), 0, 0xFF };
+	wbx_fn_put_int(c, n * 2);
+	wbx_fn_put_number(c, (double)n / 2);
+	wbx_fn_put_bool(c, (int)(n & 1));
+	wbx_fn_put_text(c, text);
+	wbx_fn_put_bytes(c, bytes, sizeof bytes);
+	return 0;
+}
+
+static int fn_refuse(wbx_fn_call *c)
+{
+	char why[80];
+	snprintf(why, sizeof why, "Refused, as asked, with %lld", (long long)wbx_fn_int(c, 0));
+	return wbx_fn_refuse(c, why);
+}
+
+static int fn_dirty_read(wbx_fn_call *c)
+{
+	(void)c;
+	if (g_synth)
+	{
+		uint8_t *ram = synth_get_ram(g_synth);
+		ram[SYNTH_DIRTY_AT]++;
+	}
+	return 0;
+}
+
+static int fn_hang(wbx_fn_call *c)
+{
+	(void)c;
+	for (volatile int spin = 1; spin;)
+		;
+	return 0;
+}
+
+static void add_functions(void)
+{
+	wbx_functions_add("read_stirred", fn_read_stirred);
+	wbx_functions_add("set_ram", fn_set_ram);
+	wbx_functions_add("mixed", fn_mixed);
+	wbx_functions_add("refuse", fn_refuse);
+	wbx_functions_add("dirty_read", fn_dirty_read);
+	wbx_functions_add("hang", fn_hang);
+}
+
 
 /* --- a game core's property table (docs/game-cores.md) ---
  * Names for places in RAM, which the frontend's tools watch, poke and freeze by

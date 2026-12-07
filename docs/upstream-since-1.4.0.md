@@ -480,3 +480,166 @@ Upstream main is 0d5c0897 (2026-12-03), thirty commits after 7fc83089, the tip t
 ### Not proved
 
 2568b620, 3cf4f650, 4682397a, e694c17c and 9ccec5a8 were taken on 2026-12-03, and de5e199d, baf4b474 and e040f65d on 2026-12-04; the design log records what was measured for each; the rest of this section is a reading of the thirty commits against this fork's files. The Windows numbers in de5e199d, and the tick and FAT cases in 2568b620, are upstream's measurements. The C# verdicts for the commits not ported name the code path each one turns on; none of their behaviours was reproduced here. The four Qt-only commits and the four tests were read, not run. de5e199d, baf4b474 and e040f65d were run on 2026-12-04: the engine suite is 27 of 31 (two filesystem failures and two timeouts that the `/mnt/c` share gives it; both timeouts pass from ext4), the witness is 124 ok and 1 failed (`E:core-working`, the share's compile cache, before and after this work), the interface tests are 1341, 0 failed and 25 skipped, and both engine builds compile. The Windows timing that de5e199d is for was not measured on Windows here. No package was fetched, no core was built, and the roster and the cores sets are untouched. 26276f22 and 8f57bff6 were not ported, the owner having asked for the rest.
+
+## The ninth batch: upstream after the eighth (2026-12-07)
+
+Upstream main is 0effb5f3 (2026-12-07), 22 commits after 0d5c0897, where the
+eighth batch's table stops. The oldest of them, 8f57bff6, is the commit the
+owner asked to leave out on 2026-12-04; the other 21 were not seen before. Main
+was not rebased.
+
+Upstream's roster grows by two cores - UZDoom, for Doom mods that need GZDoom or
+UZDoom, and QEMU, an IBM PC compatible - and the MAME Home Systems row gains the
+Funtech Super A'Can. This fork's roster is at 77 where upstream's is 80: the
+roster is the owner's, and mGBA was never added here either. The miniBox
+submodule moves twice upstream, from c4b8f14 to 8408b3a, four commits: the
+aarch64 return-address fix that is the half of 8f57bff6 living in miniBox, the
+machine spec that check-wbx now refuses, and two tests. This fork's submodule is
+at c4b8f14 and holds none of the four.
+
+### The short answer
+
+- **Engine candidates: eight.** Four are the MCP pipe's: a client counting any
+  bytes as proof the window is alive, a greeting answered by another client, a
+  call held up for ever behind its own send, and a send that never gave up on a
+  Mac. One is the long seek's cost as a movie grows (#727). One is `polled`
+  becoming an option (#709), which this fork took as always given with the #691
+  port. One is the project copy no longer rewriting an unchanged movie (#744).
+  One is the tools an agent may use (#732).
+- **Window candidates: three commits.** The crash copy becoming a setting that
+  writes only what changed (#746), the core-stopped text (#745), and four of the
+  ten window issues in 039e9f0d: a branch's number never reused (#733), the
+  no-core note in New Project (#736), Turbo seek on by default (#738), and the
+  long-seek question naming Turbo seek (#739).
+- **Test with the long seek: one.** 0fb70702 leaves room on a busy machine for
+  the check 9dec41d1 brings.
+- **Not here or skipped: four.** The Qt menu's own window, the per-frame
+  hand-over of what Lua drew (this window draws in process), the counters over
+  the picture (this window's frame counter reads a stored frame and the lag count
+  is the core's), and the MCP agent's `resume` tolerance (the answer still lands
+  on frame 10 here).
+- **Already here: two.** The firmware entry that takes any file of its size
+  (e5b5612e, ported as 22280bbc) and the MAME Home Systems row (f269f7f6, ported
+  as 60d0a904).
+- **The owner's: two.** The UZDoom and QEMU roster rows.
+- **Submodule: one.** d4278682 moves miniBox to 8408b3a, and a bump there
+  carries 8f57bff6's aarch64 fix with it, the fix the owner asked to leave out
+  on its own.
+- **Still out: 8f57bff6**, as the owner asked; its miniBox half is in the row
+  above.
+
+### The twenty-two commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 0effb5f3 | feat(project): the copy kept against a crash is a setting and writes only what changed (#746) | candidate (C#: the setting and the two files a copy holds) |
+| e37cb847 | fix(qt): a menu's own window is opaque, drawn as the main window is (#687) | skip (Qt) |
+| d4278682 | build(minibox): check-wbx refuses a machine spec the host cannot see | candidate (submodule bump to 8408b3a) |
+| 6f03d612 | test(mcp): resume's answer may already be a frame or two on | not needed here (the answer is still frame 10) |
+| 143b6de5 | fix(ui): The core stopped shows the core's last lines cleanly (#745) | candidate (C#: the reason's lines and codes) |
+| 25ab564f | docs(cores): the UZDoom core, for Doom mods that need GZDoom or UZDoom (#694) | owner's (roster) |
+| 3a82b894 | fix(project): the copy kept against a crash no longer copies an unchanged movie and its branches (#744) | candidate (engine and C#) |
+| b86d4642 | fix(ui): the game no longer waits for the window when no script drew anything new (#726) | not here (this window draws in process) |
+| 496a47da | fix(ui): the counters over the picture cost the same on a long movie (#734) | not here (a stored frame and the core's own lag count) |
+| 039e9f0d | fix(window): ten window issues: layout, numbers, menus, Turbo seek, branch names, no-core note (#729 #733 #736-#743) | partly: #733, #736, #738 and #739 are C#; six are Qt |
+| 4adf66f7 | docs(cores): the QEMU core, an IBM PC compatible (#728) | owner's (roster) |
+| fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | candidate (engine; the dialog is new C#) |
+| f269f7f6 | docs(cores): the MAME home-systems core runs the Funtech Super A'Can (#640) | already here (60d0a904) |
+| 0fb70702 | test(history): the check on where merged states are freed leaves room for the other helpers (#727) | port with 9dec41d1 (test) |
+| 6c75cc45 | feat(mcp): get_input and set_input give 'polled' only when asked (#709) | candidate (engine and the agent) |
+| e5b5612e | feat(firmware): a firmware entry may take any file of its size and name its known dumps (#725) | already here (22280bbc) |
+| 864d5d20 | fix(mcp): a send gives up after 5 seconds by the clock, also on macOS | candidate (engine) |
+| 64b3a490 | fix(mcp): no call waits for ever, and each greeting starts on a new line | candidate (engine; two new meson tests) |
+| 8e2971ad | fix(mcp): a client takes only the answer to its own greeting | candidate (engine) |
+| 9dec41d1 | fix(history): a long seek slows down less as it goes (#727) | candidate (engine) |
+| b3863372 | fix(mcp): a client knows the window has written only from a whole line of it | candidate (engine) |
+| 8f57bff6 | fix(cores): an aarch64 core no longer saves different states from run to run (#721) | not ported (the owner's exclusion; its miniBox half comes with any bump to 8408b3a) |
+
+### What each candidate changes
+
+- **b3863372, 8e2971ad, 64b3a490 and 864d5d20, the MCP pipe.** This fork's
+  `local_pipe.cpp` is the code they fix: `heard` is set by any bytes read
+  (`bool heard = false; /* the server has written at least once */`), and a send
+  waits `poll(..., 5000)` per write. b3863372 lets only a whole line count as
+  the server having written, and a line that is said to be another client's does
+  not, so a leftover part of a line no longer
+  looks like the window gone or alive; 864d5d20 times the five seconds by the
+  clock, since a FIFO that says it has room and does not spins on `poll` and the
+  five seconds never end (macOS); 8e2971ad puts a random 128-bit ID in every
+  greeting and takes only the answer with its own, and checks both pipe ends lead
+  to the same Chimera; 64b3a490 keeps `chimera-mcp` reading while it sends (a
+  large answer and a large request held each other up, and the call waited for
+  ever), drops a connection whose answer cannot be sent whole, starts each
+  greeting on a new line, logs a call answered only when its answer went whole,
+  and refuses a call that comes before its connection's greeting. The last two
+  add meson tests of their own, `engine_mcp_greetings` and
+  `engine_mcp_partly_sent`.
+- **9dec41d1, a long seek.** Three costs that grew with the history: the band of
+  a frame worked out from band 0 with a division at every band (one division
+  now), bodies of a few dozen KB still from the C heap on Windows (16 KB or more
+  now, where de5e199d set 64 KB), and the two bodies a merge replaces freed on
+  the machine's thread (the merger frees them now). Which frames are kept does
+  not change. Upstream measured 2,512 s against 2,531 s over 387,320 frames on
+  Linux and merges of 3.8 to 5.1 ms against 4.2 to 7.4 on Windows. 0fb70702 is
+  its test: the check asks for at least three quarters of the merged bodies to
+  be freed elsewhere, where it asked for all but 4.
+- **6c75cc45, polled only when asked.** As the owner decided upstream on
+  2026-12-02: `get_input` and `set_input` take `with_polled`, off when left out,
+  and the answers without it are what they were before #691. This fork's
+  `mcp.cpp` gives `polled` every time and has no `with_polled`; its witness agent
+  reads `polled` throughout, so the port changes both. The description also says
+  a lag frame is whatever the core calls one, with Dolphin as the example in
+  `docs/mcp-server.md`.
+- **3a82b894, the crash copy's movie.** The engine stamps every change of a movie
+  (`ce_movie_log_changes`, `ce_session_movie_changes`), the movie and branches go
+  into the copy only when they changed, and a copy shares their text rather than
+  copying it. Upstream measured 250 MB and 70 to 190 ms a copy for a
+  1,099,041-frame movie with 16 branches, and 24 ms after. Neither export is
+  here, and this fork's `ProjectRecovery` puts the whole movie in every five
+  seconds (`SnapshotEvery`), so the C# half is needed for the gain.
+- **fc5bf53d, choosing the tools.** A list of the server's 54 tools with a tick
+  box each; an unticked tool is not listed to an agent and a call of it is
+  refused with where to turn it on; the list is kept as `mcp.toolsOff` and sent
+  again when it changes (`notifications/tools/list_changed`). The engine half is
+  portable; the window half is a dialog this fork does not have, and a new
+  setting is the owner's to allow.
+- **0effb5f3, the crash copy as a setting.** TAStudio Settings gains "Crash copy
+  every ... seconds", 60 by default where it was 5, and 0 keeping none. Each copy
+  after the first writes only the rest of the project
+  (`details.chimeraProject`); the whole one (`snapshot.chimeraProject`) is
+  written at the first copy, when the journal starts over, after the core
+  stopped and while there is no journal. Upstream measured 5.79 MB and 4.6 to
+  5.9 s a copy on a growing movie, 536 bytes and 2 to 7 ms after. The owner
+  decided it upstream on 2026-12-07.
+- **143b6de5, the core stopped.** The reason starts with a capital, each of the
+  core's last lines is on its own line with an empty line between them, and
+  colour and other escape codes are left out there and in the status bar; the
+  exported core log keeps what the core printed. This fork's `CoreStoppedForm`
+  shows the reason in a wrapped box, and the text is built before it
+  (`CoreStoppedException.Reason`, from the engine's `death`), so a port would
+  begin where that text is made and end in that box.
+- **039e9f0d, four of its ten.** #733: a new branch takes a number no branch of
+  the project has had, kept in the project as `LastBranchNumber`; this window
+  numbers branches by their place (`index + 1`), so a deleted branch's number is
+  used again. #736: New Project with no core says where cores come from, links to
+  the README's list and can open the cores folder; this wizard says only "pick a
+  core (none in the cores folder?)" in its status line
+  (`NewProjectWizard.cs`). #738: Turbo seek is on unless the settings say
+  otherwise; `Config.TurboSeek` is
+  false in a new configuration here. #739: the long-seek question says, when
+  Turbo seek is off, that turning it on is faster, and the branch question's
+  wording is clearer; this window's question gives the frames and the time from
+  the last seek's speed and says nothing about Turbo seek.
+
+### Not proved
+
+This is a reading of the 22 commits against this fork's files on 2026-12-07;
+nothing was ported, built or run for it, and no package was fetched. The
+numbers are upstream's measurements on their machines. Each C# verdict names the
+code path it rests on (`ProjectRecovery.SnapshotEvery`, `OSDManager`, the branch
+column, `Config.TurboSeek`, the wizard, `TAStudio.Navigation`), and none of those
+behaviours was reproduced here. The Qt-only work in e37cb847, 039e9f0d,
+143b6de5, b86d4642 and 496a47da was read, not run. The roster counts were read
+from `official-cores.json` on both sides, and the submodule's four missing
+commits from `git log c4b8f14..origin/main`. The two "already here" rows are this
+fork's own commits 22280bbc and 60d0a904.

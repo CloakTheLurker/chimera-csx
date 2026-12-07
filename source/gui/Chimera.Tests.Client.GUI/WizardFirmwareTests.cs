@@ -83,7 +83,7 @@ namespace Chimera.Tests.Client.GUI
 			Assert.IsTrue(form.FirmwareIsCustom("bios"), "and is said to be the project's own");
 			var ownSha1 = Chimera.Emulation.Common.Engine.ChimeraEngine.Sha1Hex(File.ReadAllBytes(own));
 			var remembered = form.ProvidedFirmwareDumps.Single(d => d.Decl.Id == "bios");
-			Assert.AreEqual(ownSha1, remembered.Decl.Sha1, "remembered under its own hash, never the original's");
+			Assert.AreEqual(ownSha1, remembered.Sha1, "remembered under its own hash, never the original's");
 
 			var good = Path.Combine(dir, "the original.bios");
 			File.WriteAllText(good, "FDS BIOS BYTES");

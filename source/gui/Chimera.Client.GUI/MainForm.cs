@@ -1866,7 +1866,11 @@ namespace Chimera.Client.GUI
 				{
 					using CoreFirmwareForm form = new(
 						() => CoreFirmwareStore.Enumerate(Config, CoreRegistry.Instance),
-						(entry, path) => CoreFirmwareStore.SetPath(Config, entry.CoreName, entry.Decl.Id, path));
+						(entry, path) =>
+						{
+							if (path is null) CoreFirmwareStore.RememberChoice(Config, entry.CoreName, entry.Decl, null, entry.Sha1);
+							else CoreFirmwareStore.RememberChosen(Config, entry.CoreName, entry.Decl, path);
+						});
 					form.ShowDialog(this);
 				};
 				GenericCoreSubMenu.DropDownItems.Add(firmwareMenuItem);

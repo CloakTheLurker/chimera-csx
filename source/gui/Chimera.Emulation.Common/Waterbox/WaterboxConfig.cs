@@ -1079,6 +1079,14 @@ namespace Chimera.Emulation.Common.Waterbox
 					decl.Display = T(decl.Display);
 					decl.Description = T(decl.Description);
 					decl.Label = T(decl.Label);
+					// the name of a known dump is a key too, as the entry's own label is
+					if (decl.Sha1s is not null)
+					{
+						foreach (var dump in decl.Sha1s)
+						{
+							if (dump is not null) dump.Label = T(dump.Label);
+						}
+					}
 				}
 			}
 			if (Settings is not null)

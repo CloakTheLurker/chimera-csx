@@ -329,7 +329,11 @@ namespace Chimera.Client.GUI
 						}
 						ListViewItem item = new("", MarkFor(row.State)) { Group = lvg };
 						item.SubItems.Add(row.Decl.DisplayName);
-						item.SubItems.Add(row.Decl.Label ?? (row.Condition.Length is 0 ? "" : $"when {row.Condition}"));
+						// an entry that takes any file names one known dump in its
+						// label, not the release it stands for, so it shows when the
+						// file is needed instead
+						item.SubItems.Add(!row.Decl.AcceptAny && row.Decl.Label is { Length: > 0 } release ? release
+							: row.Condition.Length is 0 ? "" : $"when {row.Condition}");
 						item.SubItems.Add(row.Decl.KnownSha1s.Count is 0 ? "(any)" : CoreFirmwareEntry.Short(row.Decl.KnownSha1s[0]));
 						item.SubItems.Add(row.Path is null ? "" : Path.GetFileName(row.Path));
 						item.SubItems.Add(row.Where is FirmwareWhere.Chosen ? "chosen" : row.WhereText);
@@ -550,7 +554,10 @@ namespace Chimera.Client.GUI
 			var what = row.Decl.Description ?? $"{row.Decl.DisplayName}, {row.Decl.Size} bytes";
 			var expected = row.Decl.KnownSha1s.Count is 0
 				? (string.IsNullOrEmpty(row.Decl.Name) ? "any file" : $"a file called {row.Decl.Name}, any bytes")
-				: $"expects {string.Join("  or  ", row.Decl.KnownSha1s)}";
+				: row.Decl.AcceptAny
+					? $"expects {string.Join("  or  ", row.Decl.KnownSha1s)} or another dump it knows;"
+						+ $" any other file of {row.Decl.Size} bytes is used as your own"
+					: $"expects {string.Join("  or  ", row.Decl.KnownSha1s)}";
 			var when = row.Condition.Length is 0 ? "" : $" · needed when {row.Condition}";
 			var actual = row.Path is null ? "nothing yet"
 				: row.Sha1 is null ? $"{row.Path} could not be read"
@@ -562,7 +569,7 @@ namespace Chimera.Client.GUI
 		{
 			var row = SelectedRow;
 			if (row is null) return;
-			var path = _pickFile($"{row.CoreName}: {row.Decl.DisplayName}{(row.Decl.Label is null ? "" : $" - {row.Decl.Label}")}");
+			var path = _pickFile($"{row.CoreName}: {row.Decl.DisplayName}{(row.Decl.Label is null || row.Decl.AcceptAny ? "" : $" - {row.Decl.Label}")}");
 			if (path is null) return;
 			_remember(row, path);
 			Populate();

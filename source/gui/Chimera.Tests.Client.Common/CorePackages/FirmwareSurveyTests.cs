@@ -324,5 +324,33 @@ namespace Chimera.Tests.Client.Common
 			Assert.AreEqual("bios = real", groups[0].Rows[0].Condition);
 			Assert.AreEqual("", groups[0].Rows[1].Condition);
 		}
+
+		/// <summary>
+		/// A declaration that takes any file names its known dumps, and the one
+		/// found is named where it is listed (user-decided 2026-12-04, issue 725).
+		/// </summary>
+		[TestMethod]
+		public void ANamedDumpIsShownByItsName()
+		{
+			var file = FileOf(_firmware, "renamed-revised.bin", 16, seed: 7);
+			var sha1 = CoreFirmwareStore.Sha1Of(File.ReadAllBytes(file));
+			var decl = new CoreFirmwareDecl
+			{
+				Id = "logo",
+				Display = "The logo",
+				Size = 16,
+				AcceptAny = true,
+				Sha1 = new string('1', 40),
+				Label = "The logo",
+				Sha1s = [ new FirmwareDump { Sha1 = sha1, Label = "Revised logo" } ],
+			};
+			var packages = new[] { Package("synth") };
+			var groups = Survey(new Config(), packages,
+				new Dictionary<string, (IReadOnlyList<CoreFirmwareDecl>, JArray)> { ["synth"] = ([ decl ], new JArray()) }, _firmware);
+			var row = groups.Single().Rows.Single();
+			Assert.AreEqual(CoreFirmwareState.Good, row.State);
+			Assert.AreEqual("Revised logo", row.KnownDump, "the dump on hand is named");
+			Assert.AreEqual("found, hash matches: Revised logo", row.StatusText);
+		}
 	}
 }

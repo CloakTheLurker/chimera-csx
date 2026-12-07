@@ -33,7 +33,14 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		}
 
 		private static CoreFirmwareDecl Decl(params string[] extras)
-			=> new() { Id = "gbcBoot", Display = "Game Boy Color boot ROM", Size = 2048, Sha1 = Verified, Sha1s = extras.ToList() };
+			=> new()
+			{
+				Id = "gbcBoot",
+				Display = "Game Boy Color boot ROM",
+				Size = 2048,
+				Sha1 = Verified,
+				Sha1s = extras.Select(static hash => new FirmwareDump { Sha1 = hash }).ToList(),
+			};
 
 		[TestMethod]
 		public void ThePackageFormatReadsOneDumpOrSeveral()

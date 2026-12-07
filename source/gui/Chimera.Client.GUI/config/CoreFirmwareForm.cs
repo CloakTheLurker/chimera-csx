@@ -221,9 +221,13 @@ namespace Chimera.Client.GUI
 			var what = entry.Decl.Description ?? $"{entry.Decl.DisplayName}, {entry.Decl.Size} bytes";
 			var expected = entry.ExpectedSha1.Count is 0
 				? "expects any file of the right size"
-				: $"expects {string.Join("  or  ", entry.ExpectedSha1.Select(static h => h.ToUpperInvariant()))}";
+				: entry.Decl.AcceptAny
+					? $"expects {string.Join("  or  ", entry.ExpectedSha1.Select(static h => h.ToUpperInvariant()))} or another dump it knows;"
+						+ $" any other file of {entry.Decl.Size} bytes is used as your own"
+					: $"expects {string.Join("  or  ", entry.ExpectedSha1.Select(static h => h.ToUpperInvariant()))}";
 			var actual = entry.Sha1 is null
 				? (entry.Path is null ? "nothing provided yet" : $"{entry.Path} could not be read")
+				: entry.KnownDumpName.Length > 0 ? $"yours is {entry.Sha1} ({entry.KnownDumpName})"
 				: $"yours is {entry.Sha1}";
 			_detail.Text = $"{what}\n{expected}\n{actual}";
 		}

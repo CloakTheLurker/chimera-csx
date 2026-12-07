@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.ComponentModel;
@@ -240,16 +240,22 @@ namespace Chimera.Client.GUI
 		{
 			public string Id = "";
 			public CoreFirmwareDecl? Decl;
-			public string? ChosenPath; // for a pinned entry, set only when the hash matched exactly - or, for a game core, a file of the project's own
+			public string? ChosenPath; // for a pinned entry, set only when the hash matched exactly - or when the declaration takes any file of its size
 			public string? ChosenSha1; // the actual hash - equals the pin, or names an unpinned (or custom) choice
 
+			/// <summary>What the chosen file is to the declaration (<see cref="FirmwareRule.Take"/>); Unpinned before anything is chosen.</summary>
+			public FirmwareTake Take = FirmwareTake.Unpinned;
+
+			/// <summary>The name the package gives the chosen dump, when it names it (issue 725).</summary>
+			public string Known = "";
+
 			/// <summary>
-			/// The chosen file is not the one the declaration pins: a game
-			/// core's firmware may be a file of the project's own (a modified
-			/// one), and the project pins ITS hash (docs/game-cores.md).
+			/// The chosen file is the person's own, not one of the dumps the
+			/// declaration names: a game core's firmware may be a modified file,
+			/// and a declaration that takes any file of its size takes one too,
+			/// and the project pins ITS hash (docs/game-cores.md, issue 725).
 			/// </summary>
-			public bool Custom => ChosenSha1 is not null && Decl?.Sha1 is { Length: > 0 } pinned
-				&& !ChosenSha1.Equals(pinned, StringComparison.OrdinalIgnoreCase);
+			public bool Custom => Take is FirmwareTake.Own;
 
 			/// <summary>
 			/// This file was picked BY HAND rather than found. It survives the
@@ -267,6 +273,23 @@ namespace Chimera.Client.GUI
 			/// the wizard must not stand in the way.
 			/// </summary>
 			public bool Satisfied => ChosenPath is not null || Decl?.Required == false;
+
+			/// <summary>Points this requirement at a file, and records what that file is to the declaration.</summary>
+			public void Choose(string path, string? sha1, long size, bool gameCore)
+			{
+				ChosenPath = path;
+				ChosenSha1 = sha1;
+				Take = Decl is null ? FirmwareTake.Unpinned : FirmwareRule.Take(Decl, sha1, size, gameCore);
+				Known = Decl is null ? "" : FirmwareRule.KnownDumpName(Decl, sha1);
+			}
+
+			public void Clear()
+			{
+				ChosenPath = null;
+				ChosenSha1 = null;
+				Take = FirmwareTake.Unpinned;
+				Known = "";
+			}
 		}
 
 		private readonly Button _backButton;
@@ -3334,6 +3357,7 @@ namespace Chimera.Client.GUI
 		{
 			var decls = FirmwareDecls();
 			var handPicked = HandPickedFirmware();
+			var gameCore = _cfg?.IsGameCore is true;
 			_firmwareNeeds = needed.Select(entry =>
 			{
 				FirmwareNeed need = new()
@@ -3361,11 +3385,18 @@ namespace Chimera.Client.GUI
 						found = _firmwareIndex.FirstOrDefault(f =>
 							f.Path.Equals(System.IO.Path.GetFullPath(last), StringComparison.OrdinalIgnoreCase));
 					}
-					if (found is not null)
+					// a file remembered for the core that the package does not
+					// name is still the person's own, when the entry takes any
+					// file of its size (issue 725)
+					if (found is null && need.Decl.AcceptAny
+						&& _rememberedFirmwarePath(ChosenCoreName ?? "", need.Id) is { } remembered
+						&& _firmwareIndex.FirstOrDefault(f =>
+							f.Path.Equals(System.IO.Path.GetFullPath(remembered), StringComparison.OrdinalIgnoreCase)) is { } own
+						&& FirmwareRule.Take(need.Decl, own.Sha1, own.Length, gameCore) == FirmwareTake.Own)
 					{
-						need.ChosenPath = found.Path;
-						need.ChosenSha1 = found.Sha1;
+						found = own;
 					}
+					if (found is not null) need.Choose(found.Path, found.Sha1, found.Length, gameCore);
 				}
 
 				// A file the user picked by hand wins over anything found, and
@@ -3377,12 +3408,26 @@ namespace Chimera.Client.GUI
 					&& prior.DeclName == need.Decl?.Name
 					&& System.IO.File.Exists(prior.Path))
 				{
-					need.ChosenPath = prior.Path;
-					need.ChosenSha1 = prior.Sha1;
+					need.Choose(prior.Path, prior.Sha1, SizeOf(prior.Path), gameCore);
 					need.PickedByHand = true;
 				}
 				return need;
 			}).ToList();
+		}
+
+		/// <summary>The file's size, from the hashed index when it is there and from the disk otherwise; -1 if it cannot be measured.</summary>
+		private long SizeOf(string path)
+		{
+			try
+			{
+				var full = System.IO.Path.GetFullPath(path);
+				var known = _firmwareIndex.FirstOrDefault(f => f.Path.Equals(full, StringComparison.OrdinalIgnoreCase));
+				return known?.Length ?? new System.IO.FileInfo(full).Length;
+			}
+			catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+			{
+				return -1;
+			}
 		}
 
 		private void RenderFirmwareRows()
@@ -3393,7 +3438,10 @@ namespace Chimera.Client.GUI
 			foreach (var need in _firmwareNeeds)
 			{
 				var title = need.Decl?.DisplayName ?? need.Id;
-				if (!string.IsNullOrEmpty(need.Decl?.Label)) title += $"  ({need.Decl!.Label})";
+				// an entry that takes any file names one known dump in its label,
+				// not the release it stands for: the dump found is named in its
+				// status instead (issue 725)
+				if (!string.IsNullOrEmpty(need.Decl?.Label) && need.Decl!.AcceptAny is false) title += $"  ({need.Decl.Label})";
 				// no tick glyph: it renders badly at this size on every platform, and
 				// prefixing only the satisfied rows left the column ragged. Green
 				// against red says the same thing and says it in line.
@@ -3405,7 +3453,9 @@ namespace Chimera.Client.GUI
 				item.SubItems.Add(need.Decl?.Name ?? "");
 				item.SubItems.Add(string.IsNullOrEmpty(need.Decl?.Sha1) ? "(your own dump)" : need.Decl!.Sha1);
 				item.SubItems.Add(need.ChosenPath is not null
-					? need.Custom ? $"your own: {Path.GetFileName(need.ChosenPath)}" : $"found: {Path.GetFileName(need.ChosenPath)}"
+					? need.Custom ? $"your own: {Path.GetFileName(need.ChosenPath)}"
+					: need.Known.Length > 0 ? $"found: {Path.GetFileName(need.ChosenPath)} ({need.Known})"
+					: $"found: {Path.GetFileName(need.ChosenPath)}"
 					: need.Satisfied ? "optional - core default used" : "not found");
 				_firmwareList.Items.Add(item);
 			}
@@ -3447,10 +3497,12 @@ namespace Chimera.Client.GUI
 		/// <summary>
 		/// Points one requirement at a file the user chose - allowed even when
 		/// the folder already found one. The hash decides: the requirement names
-		/// ONE exact file, and only that file satisfies it - except for a game
+		/// the exact files it takes, and only those satisfy it - except for a game
 		/// core, whose firmware may be a file of the project's own (a modified
-		/// one): that is taken, said so, and its own hash is what the project
-		/// pins (user-decided, 2026-09-29; docs/game-cores.md).
+		/// one), and for an entry that says "acceptAny", which takes any file of
+		/// its size the same way (user-decided, 2026-09-29 and 2026-12-04;
+		/// docs/game-cores.md, issue 725). Such a file is taken, said so, and its
+		/// own hash is what the project pins.
 		/// </summary>
 		public void ProvideFirmware(string id, string path)
 		{
@@ -3464,22 +3516,29 @@ namespace Chimera.Client.GUI
 				if (!_hashDeclined.Contains(path)) _status.Text = $"cannot read {System.IO.Path.GetFileName(path)}";
 				return;
 			}
-			// a pinned entry names ONE exact file; an unpinned one (no declared
-			// hash - a file only the user can own, like a console's own font
-			// region nothing ships) takes what is chosen and records its hash
-			var custom = !string.IsNullOrEmpty(need.Decl?.Sha1)
-				&& !sha1.Equals(need.Decl!.Sha1, StringComparison.OrdinalIgnoreCase);
-			if (custom && _cfg?.IsGameCore is not true)
+			var gameCore = _cfg?.IsGameCore is true;
+			var size = SizeOf(path);
+			var take = need.Decl is null ? FirmwareTake.Unpinned : FirmwareRule.Take(need.Decl, sha1, size, gameCore);
+			if (take is FirmwareTake.Refused)
 			{
+				var declared = need.Decl!.KnownSha1s.Count > 0 ? need.Decl.KnownSha1s[0] : need.Decl.Sha1 ?? "";
 				_status.Text = $"{System.IO.Path.GetFileName(path)} is not this file: its hash is {sha1},"
-					+ $" the requirement is {need.Decl!.Sha1}";
+					+ $" the requirement is {declared}";
 				return;
 			}
-			need.ChosenPath = System.IO.Path.GetFullPath(path);
-			need.ChosenSha1 = sha1;
-			_status.Text = custom
-				? $"{System.IO.Path.GetFileName(path)} is a file of your own, not the original {need.Id}:"
-					+ $" the project pins its hash ({sha1})"
+			if (take is FirmwareTake.WrongSize)
+			{
+				_status.Text = $"{System.IO.Path.GetFileName(path)} is {size} bytes,"
+					+ $" and this firmware is {need.Decl!.Size} bytes";
+				return;
+			}
+			need.Choose(System.IO.Path.GetFullPath(path), sha1, size, gameCore);
+			_status.Text = need.Custom
+				? gameCore
+					? $"{System.IO.Path.GetFileName(path)} is a file of your own, not the original {need.Id}:"
+						+ $" the project pins its hash ({sha1})"
+					: $"{System.IO.Path.GetFileName(path)} is not a dump this core knows. It is used as your own:"
+						+ $" the project pins its hash ({sha1}), and a movie made with it plays back only with this file"
 				: "";
 			RenderFirmwareRows();
 		}
@@ -3534,8 +3593,7 @@ namespace Chimera.Client.GUI
 					{
 						if (FirmwareLocator.FindFor(need.Decl, index) is { } match)
 						{
-							need.ChosenPath = match.Path;
-							need.ChosenSha1 = match.Sha1;
+							need.Choose(match.Path, match.Sha1, match.Length, _cfg?.IsGameCore is true);
 							filled++;
 						}
 						continue;
@@ -3566,7 +3624,7 @@ namespace Chimera.Client.GUI
 		private void ClearFirmwareFile()
 		{
 			if (SelectedFirmwareNeed() is not { } need) return;
-			need.ChosenPath = null;
+			need.Clear();
 			RenderFirmwareRows();
 		}
 
@@ -3585,19 +3643,31 @@ namespace Chimera.Client.GUI
 				.ToDictionary(static n => n.Id, static n => n.ChosenPath!);
 
 		/// <summary>
-		/// The same, by declaration: what to remember under each dump's own key,
-		/// so the survey and later projects find it. A file of the project's own
-		/// is remembered under ITS hash - never under the original's, where it
-		/// would stand in for the original in every other project.
+		/// The same, by declaration and the file's own hash: what to remember under
+		/// each dump's own key, so the survey and later projects find it. A file of
+		/// the person's own is remembered under ITS hash - never under the
+		/// original's, where it would stand in for the original in every other
+		/// project (<see cref="CoreFirmwareStore.RememberChoice"/>).
 		/// </summary>
-		public IReadOnlyList<(Chimera.Emulation.Common.CoreFirmwareDecl Decl, string Path)> ProvidedFirmwareDumps
+		public IReadOnlyList<(Chimera.Emulation.Common.CoreFirmwareDecl Decl, string Path, string? Sha1)> ProvidedFirmwareDumps
 			=> _firmwareNeeds.Where(static n => n.ChosenPath is not null && n.Decl is not null)
-				.Select(static n => (n.Custom ? new Chimera.Emulation.Common.CoreFirmwareDecl { Id = n.Id, Sha1 = n.ChosenSha1 } : n.Decl!, n.ChosenPath!))
+				.Select(static n => (n.Decl!, n.ChosenPath!, n.ChosenSha1))
 				.ToList();
 
 		/// <summary>whether the file chosen for a requirement is the project's own, for tests</summary>
 		public bool FirmwareIsCustom(string id)
 			=> _firmwareNeeds.FirstOrDefault(n => n.Id == id)?.Custom is true;
+
+		/// <summary>the name the package gives the dump chosen for a requirement, for tests</summary>
+		public string FirmwareKnownDump(string id)
+			=> _firmwareNeeds.FirstOrDefault(n => n.Id == id)?.Known ?? "";
+
+		/// <summary>the status cell of a requirement's row, for tests</summary>
+		public string FirmwareRowStatus(string id)
+		{
+			var row = _firmwareNeeds.FindIndex(n => n.Id == id);
+			return row >= 0 && row < _firmwareList.Items.Count ? _firmwareList.Items[row].SubItems[3].Text : "";
+		}
 
 		/// <summary>the requirement states, for tests</summary>
 		public bool FirmwareSatisfied(string id)

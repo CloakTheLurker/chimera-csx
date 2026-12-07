@@ -533,7 +533,14 @@ namespace Chimera.Client.GUI
 			}
 			using FirmwareSurveyForm form = new(
 				Survey,
-				(row, path) => CoreFirmwareStore.Remember(Config, row.CoreName, row.Decl, path),
+				// a file of the person's own for an entry that takes any is
+				// remembered under its own hash as well as for the id, and the dump
+				// the row showed before is dropped (issue 725)
+				(row, path) =>
+				{
+					if (path is null) CoreFirmwareStore.RememberChoice(Config, row.CoreName, row.Decl, null, row.Sha1);
+					else CoreFirmwareStore.RememberChosen(Config, row.CoreName, row.Decl, path);
+				},
 				// Both pickers open in the firmware folder Config > Paths names,
 				// which is the folder this whole form is about (chimera#114);
 				// a folder that is not there is no starting point, so then the

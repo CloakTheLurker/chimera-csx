@@ -470,10 +470,12 @@ namespace Chimera.Client.GUI
 				Config.CoreFirmware[CoreFirmwareStore.KeyFor(coreName, id)] = path;
 			}
 			// and under each dump's own key, so Config > Firmware and the next
-			// project that wants this release find it without asking
-			foreach (var (decl, path) in wizard.ProvidedFirmwareDumps)
+			// project that wants this release find it without asking. A file of
+			// the person's own for an entry that takes any is known by its own
+			// hash there, and the dump the entry showed before is dropped (#725).
+			foreach (var (decl, path, sha1) in wizard.ProvidedFirmwareDumps)
 			{
-				CoreFirmwareStore.Remember(Config, coreName, decl, path);
+				CoreFirmwareStore.RememberChoice(Config, coreName, decl, path, sha1);
 			}
 			SaveConfig();
 		}

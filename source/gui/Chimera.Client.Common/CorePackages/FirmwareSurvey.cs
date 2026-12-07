@@ -43,9 +43,13 @@ namespace Chimera.Client.Common
 
 		public bool OnHand => State is CoreFirmwareState.Good or CoreFirmwareState.Unrecognised or CoreFirmwareState.Custom;
 
+		/// <summary>The name the package gives the dump on hand, when it names it (issue 725).</summary>
+		public string KnownDump => State is CoreFirmwareState.Good ? Decl.KnownDumpName(Sha1) : "";
+
 		public string StatusText => State switch
 		{
-			CoreFirmwareState.Good => Decl.KnownSha1s.Count > 0 ? "found, hash matches"
+			CoreFirmwareState.Good => KnownDump.Length > 0 ? $"found, hash matches: {KnownDump}"
+				: Decl.KnownSha1s.Count > 0 ? "found, hash matches"
 				: Path is not null && !string.IsNullOrEmpty(Decl.Name)
 					&& !string.Equals(System.IO.Path.GetFileName(Path), Decl.Name, StringComparison.OrdinalIgnoreCase)
 					? "found by size and name"

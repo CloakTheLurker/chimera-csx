@@ -86,6 +86,31 @@ namespace Chimera.Tests.Client.Common
 		}
 
 		[TestMethod]
+		public void ANamedDumpGetsThePackagesWords()
+		{
+			var cfg = WaterboxConfig.FromJson("""
+				{
+				  "firmware": [
+				    { "id": "bios", "size": 16, "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D",
+				      "label": "firmware.bios.usa", "acceptAny": true,
+				      "sha1s": [ { "sha1": "CE31CFD83A86A850B5B110A3AC05B634F186C1F1", "label": "firmware.bios.dump.japan" } ] }
+				  ]
+				}
+				""", CoreLanguageTable.Parse("""
+					{ "texts": {
+						"firmware.bios.usa": "USA v2.00",
+						"firmware.bios.dump.japan": "Japan v1.00"
+					} }
+					"""));
+			Assert.IsNotNull(cfg);
+			var decl = cfg.Firmware![0];
+			Assert.AreEqual("USA v2.00", decl.Label, "the entry's label names its own dump when it takes any file");
+			Assert.AreEqual("Japan v1.00", decl.Sha1s![0].Label, "a named dump's label is a key of the package's tables too");
+			Assert.AreEqual("USA v2.00", decl.KnownDumpName(decl.Sha1));
+			Assert.AreEqual("Japan v1.00", decl.KnownDumpName(decl.Sha1s[0].Sha1));
+		}
+
+		[TestMethod]
 		public void AnOldPackageKeepsTheWordsItHolds()
 		{
 			var cfg = WaterboxConfig.FromJson("""

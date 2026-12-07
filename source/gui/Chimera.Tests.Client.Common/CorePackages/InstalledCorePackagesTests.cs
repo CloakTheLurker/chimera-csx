@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 using Chimera.Client.Common;
 using Chimera.Emulation.Common.Waterbox;
 
+using Newtonsoft.Json.Linq;
+
 namespace Chimera.Tests.Client.Common.CorePackages
 {
 	/// <summary>
@@ -450,6 +452,68 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		}
 
 		/// <summary>
+		/// A firmware entry may take any file of its size and name its known dumps
+		/// (user-decided 2026-12-04, issue 725). What such an entry declares has to
+		/// be legible: an item of "sha1s" is a hash or {"sha1", "label"}; every hash
+		/// it names is 40 hex digits and named once; an entry that says "acceptAny"
+		/// says true or false, and declares its size and at least one known dump,
+		/// since a file of another size is refused and the known ones are how its
+		/// files are found.
+		/// </summary>
+		[TestMethod]
+		public void EveryPackagesFirmwareDumpsAreLegible()
+		{
+			List<string> wrong = new();
+			foreach (var path in Packages())
+			{
+				var dir = Extracted(path);
+				if (dir is null) continue; // EveryPackageIsReadable already said why
+				try
+				{
+					var config = Path.Combine(dir, WaterboxCoreFactory.ConfigFileName);
+					if (!File.Exists(config)) continue;
+					foreach (var problem in FirmwareProblems(File.ReadAllText(config)))
+						wrong.Add($"{InstalledPackages.NameOf(path)}: {problem}");
+				}
+				finally
+				{
+					TryDelete(dir);
+				}
+			}
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
+		}
+
+		[TestMethod]
+		public void AFirmwareDeclarationThatBreaksTheRulesIsFound()
+		{
+			Assert.AreEqual(0, FirmwareProblems("""
+				{"firmware": [{"id": "bios", "size": 16, "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D",
+				  "label": "Rev 1", "acceptAny": true, "sha1s": ["DF5A0D2D49DE38FBD31CC2AAB8E62C8550E655C0",
+				  {"sha1": "CE31CFD83A86A850B5B110A3AC05B634F186C1F1", "label": "Rev 2"}]},
+				  {"id": "plain", "sha1": "not a hash at all, as older packages may have"}, {"id": "hinted", "size": 8, "nameHints": ["7i"]}]}
+				""").Count,
+				"an entry that takes any file with its size and named dumps passes, and entries without the keys are read as before");
+
+			CollectionAssert.AreEqual(new[]
+			{
+				"'a': acceptAny is neither true nor false",
+				"'b' takes any file but declares no size",
+				"'b' takes any file but names no known dump",
+				"'c': sha1s[0] is neither a hash nor {\"sha1\", \"label\"}",
+				"'c': sha1s[1] is neither a hash nor {\"sha1\", \"label\"}",
+				"'c' names 1293d68bf9643bc4f36954c1e80e38f39864528d twice",
+				"'c': '12AB' is not a SHA-1 (40 hex digits)",
+				"'d': sha1s is not a list",
+			}, FirmwareProblems("""
+				{"firmware": [{"id": "a", "acceptAny": "yes", "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D"},
+				  {"id": "b", "acceptAny": true}, {"id": "c", "size": 4, "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D",
+				  "sha1s": [{"sha1": "DF5A0D2D49DE38FBD31CC2AAB8E62C8550E655C0"}, 7, "1293d68bf9643bc4f36954c1e80e38f39864528d", "12AB"]},
+				  {"id": "d", "sha1s": {"sha1": "DF5A0D2D49DE38FBD31CC2AAB8E62C8550E655C0"}}]}
+				""").ToArray(),
+				"acceptAny that is no boolean, with no size or no known dump, a sha1s item with no label, a hash twice or short, and sha1s that is no list are found");
+		}
+
+		/// <summary>
 		/// A package of several machines may declare one setting twice, once for
 		/// each kind of machine (a console's boot ROM and an arcade board's). A
 		/// machine's defaults come from the declarations that machine has, and of
@@ -733,6 +797,78 @@ namespace Chimera.Tests.Client.Common.CorePackages
 			{
 				foreach (var a in machine.Input?.Axes ?? new List<WaterboxConfig.AxisConfig>()) yield return a.Name ?? "";
 			}
+		}
+
+		/// <summary>
+		/// Each problem a package's firmware declarations have (issue 725), from
+		/// the config as written: the typed reader skips what it cannot take, and
+		/// the point of the rule is to catch what a person wrote wrong.
+		/// </summary>
+		private static List<string> FirmwareProblems(string configJson)
+		{
+			List<string> wrong = new();
+			JObject root;
+			try
+			{
+				root = JObject.Parse(configJson);
+			}
+			catch (Newtonsoft.Json.JsonException)
+			{
+				return wrong; // EveryPackageIsReadable says a file that will not parse
+			}
+			if (root["firmware"] is not JArray list) return wrong;
+			var sha1 = new Regex(@"^[0-9A-Fa-f]{40}$");
+			foreach (var entry in list.OfType<JObject>())
+			{
+				var id = $"'{(string?) entry["id"] ?? ""}'";
+				List<string> hashes = new();
+				var checkHashes = false;
+				var any = entry["acceptAny"];
+				if (any is not null)
+				{
+					if (any.Type is not JTokenType.Boolean) wrong.Add($"{id}: acceptAny is neither true nor false");
+					else if (any.Value<bool>())
+					{
+						checkHashes = true;
+						if (entry["size"] is not { Type: JTokenType.Integer } size || size.Value<long>() <= 0)
+							wrong.Add($"{id} takes any file but declares no size");
+					}
+				}
+				if (entry["sha1"] is { Type: JTokenType.String } first && !string.IsNullOrEmpty(first.Value<string>()))
+					hashes.Add(first.Value<string>()!);
+				if (entry["sha1s"] is { } others)
+				{
+					checkHashes |= others is JArray { Count: > 0 };
+					if (others is not JArray items)
+					{
+						wrong.Add($"{id}: sha1s is not a list");
+					}
+					else
+					{
+						for (var i = 0; i < items.Count; i++)
+						{
+							var item = items[i];
+							var hash = item is JObject dump ? dump["sha1"]?.Value<string>() : null;
+							var label = item is JObject named ? named["label"]?.Value<string>() : null;
+							if (item.Type is JTokenType.String) hashes.Add(item.Value<string>()!);
+							else if (!string.IsNullOrEmpty(hash) && !string.IsNullOrEmpty(label)) hashes.Add(hash!);
+							else wrong.Add($"{id}: sha1s[{i}] is neither a hash nor {{\"sha1\", \"label\"}}");
+						}
+					}
+				}
+				if (any is { Type: JTokenType.Boolean } takes && takes.Value<bool>() && hashes.Count is 0)
+					wrong.Add($"{id} takes any file but names no known dump");
+				// the hashes of an entry that takes any file or lists other dumps;
+				// an entry with neither is read as it always was
+				if (!checkHashes) continue;
+				HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+				foreach (var hash in hashes)
+				{
+					if (!sha1.IsMatch(hash)) wrong.Add($"{id}: '{hash}' is not a SHA-1 (40 hex digits)");
+					if (!seen.Add(hash)) wrong.Add($"{id} names {hash} twice");
+				}
+			}
+			return wrong;
 		}
 
 		/// <summary>Unpacks a package to a temp directory, or null if it cannot be read.</summary>

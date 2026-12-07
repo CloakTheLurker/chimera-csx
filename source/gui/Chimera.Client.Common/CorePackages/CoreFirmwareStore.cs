@@ -82,6 +82,13 @@ namespace Chimera.Client.Common
 		/// <summary>The SHA1s the core says are right, in declaration order (the verified dump first). Empty when it pins none.</summary>
 		public IReadOnlyList<string> ExpectedSha1 => Decl.KnownSha1s;
 
+		/// <summary>
+		/// The name the package gives the dump on hand, when it names it: a
+		/// declaration that takes any file names its known dumps, and one of them
+		/// being what runs is worth saying (issue 725).
+		/// </summary>
+		public string KnownDumpName => State is CoreFirmwareState.Good ? Decl.KnownDumpName(Sha1) : "";
+
 		/// <summary>Short form for a column; the full value goes in the detail line.</summary>
 		public static string Short(string? sha1) => sha1 is null ? "" : sha1.ToUpperInvariant()[..8];
 
@@ -203,6 +210,56 @@ namespace Chimera.Client.Common
 			var key = KeyFor(coreName, decl);
 			if (string.IsNullOrWhiteSpace(path)) config.CoreFirmware.Remove(key);
 			else config.CoreFirmware[key] = path!;
+		}
+
+		/// <summary>
+		/// Remembers the file chosen for one requirement, under the key its own
+		/// hash deserves. A file of the person's own for a declaration that takes
+		/// any (<see cref="CoreFirmwareDecl.AcceptAny"/>) is known by its own hash
+		/// as well as for the id, and the dump the requirement showed before is
+		/// dropped: the line shows the file chosen last, not a known dump chosen
+		/// before (issue 725). Null forgets what this requirement had.
+		/// </summary>
+		public static void RememberChoice(Config config, string coreName, CoreFirmwareDecl decl, string? path, string? sha1)
+		{
+			// its own: a hash the declaration does not name
+			var ownKey = !string.IsNullOrEmpty(sha1) && !decl.KnownSha1s.Any(h => h.Equals(sha1, StringComparison.OrdinalIgnoreCase))
+				? KeyFor(coreName, $"{decl.Id}#{sha1!.ToUpperInvariant()}")
+				: null;
+			if (string.IsNullOrWhiteSpace(path))
+			{
+				config.CoreFirmware.Remove(KeyFor(coreName, decl));
+				config.CoreFirmware.Remove(KeyFor(coreName, decl.Id));
+				if (ownKey is not null) config.CoreFirmware.Remove(ownKey);
+				return;
+			}
+			if (ownKey is not null)
+			{
+				config.CoreFirmware[KeyFor(coreName, decl.Id)] = path!;
+				config.CoreFirmware[ownKey] = path!;
+				config.CoreFirmware.Remove(KeyFor(coreName, decl));
+				return;
+			}
+			config.CoreFirmware[KeyFor(coreName, decl)] = path!;
+			config.CoreFirmware[KeyFor(coreName, decl.Id)] = path!;
+		}
+
+		/// <summary>The same, hashing the file first: what a window's Set File does.</summary>
+		public static void RememberChosen(Config config, string coreName, CoreFirmwareDecl decl, string? path)
+			=> RememberChoice(config, coreName, decl, path, Sha1OfFileOrNull(path));
+
+		/// <summary>The file's hash, or null when there is no file or it will not read.</summary>
+		public static string? Sha1OfFileOrNull(string? path)
+		{
+			if (string.IsNullOrWhiteSpace(path)) return null;
+			try
+			{
+				return ChimeraEngine.Sha1OfFile(path!)?.Sha1;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				return null;
+			}
 		}
 
 		/// <summary>Every path remembered for a core, whichever key it sits under. Hints, all of them: hashed before they are believed.</summary>

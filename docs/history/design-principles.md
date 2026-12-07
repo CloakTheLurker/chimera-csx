@@ -4396,3 +4396,70 @@ Not proved: the other calls that throw from inside a callback of the core's -
 `emu.frameadvance` from an input poll is the one measured - are unchanged and
 can still take Mono down; nothing here makes them safe. A text that mentions
 the two names without calling them is refused too, as the input line refuses it.
+
+## A firmware entry may take any file of its size, and names its known dumps (2026-12-07, user-decided 2026-12-04, issue 725)
+
+A core's firmware entry names the files it takes by their SHA-1. New Project
+took no other file for a core that is not a game: "X is not this file". That is
+right for a ROM with one dump, and wrong for a BIOS that exists in many versions
+and many dumps. Issue 725's reporter had a good Sega CD BIOS that other emulators
+run, and New Project refused it, because the ares core listed one USA dump.
+
+The owner decided: accept a custom BIOS, and still give the hash and a name for
+the known ones, then add "acceptAny" and names (user-decided, 2026-12-04). So:
+
+- `"acceptAny": true` on an entry makes its `sha1` and `sha1s` the known good
+  dumps: found by hash, used as the core's own, and named. Any other file of the
+  entry's `size` is used as the person's own, as a game core's file is
+  (2026-09-29): New Project says so in one line, the project pins that file's
+  hash, and the file is remembered under `<id>#<its hash>` as well as for the
+  id, never under the original's hash, with the dump the entry showed before
+  dropped. A file of another size is refused: "X is N bytes, and this firmware
+  is M bytes". An entry without the key takes only the files it lists.
+- An item of `sha1s` may be `{"sha1": "...", "label": "..."}`, its label a key of
+  the package's own words as the entry's `label` is. In an entry that says
+  acceptAny the `sha1` takes its name from the entry's `label`. New Project
+  shows the name of the known dump it found, and so does the firmware window
+  ("found, hash matches: ..."). In such an entry the label names one dump and
+  not the release the entry stands for, so it is not shown as the entry's title.
+- One rule, `FirmwareRule.Take`, says what a file is to an entry: a known dump,
+  the one file of an entry that pins none, the person's own, the wrong size, or
+  refused. New Project's choice, a file remembered for the core, and the
+  firmware window's Set File all ask it.
+- The contract tests check that an item of `sha1s` is a hash or a named one,
+  that every hash such an entry names is 40 hex digits and named once, and that
+  an entry with `acceptAny` says true or false and declares its `size` and at
+  least one known dump.
+
+Older packages behave as before: an entry without the key takes only its listed
+dumps, a game core's own file is taken with the same words and no size check,
+and a label on an entry without the key is still its release. A package that
+uses the new keys cannot be read by Chimera CSX 1.7.0 or earlier, which is what
+brought this here: the ares core published them on 2026-12-05 (chimera#725) and
+1.7.0 listed the package as unreadable, with Newtonsoft reporting
+`firmware[20].sha1s`.
+
+Measured on this machine: the C# builds (with the native-dependency post-build
+step skipped, `-p:OS=Unix`, because its Windows script wants clang-cl, which is
+not installed here). The published ares package `nightly-2026-12-06`
+(`c32898e2`) is read by discovery - 30 systems, no error, guest ABI 1 - and
+becomes a working factory; the same package was refused by the code before this
+change with "Unexpected character encountered while parsing value: {. Path
+'firmware[20].sha1s'". The new tests: `FirmwareAnyDumpTests` (the format, the
+rule, remembering a file of the person's own, naming a known dump),
+`WizardAnyFirmwareTests` (a known dump found and named, another size refused,
+another file of its size taken and pinned, an entry without the key still
+refusing it, a dump listed after the first still known), the survey's named
+dump, the package rules, and the package's words for a named dump. Each was
+broken on purpose once and seen to fail: the size rule returning own, the dump's
+name not looked up, a named item not read, the package rules finding nothing,
+the wizard taking a file of another size, and the file of the person's own
+remembered under the original's key. The common suite is 705 tests, 702 passed,
+2 skipped and the one Windows-only recovery-journal failure already recorded
+(2026-11-30); the window tests that touch firmware and the wizard pass, 165 of
+them, and the picture tests fail on this machine because there is no desktop to
+copy the screen from, as before.
+
+Not proved: the windows themselves were driven through their forms but not
+looked at by a person; nothing was run on Linux; and no real Sega CD BIOS was
+tried, since none may be committed or downloaded here.

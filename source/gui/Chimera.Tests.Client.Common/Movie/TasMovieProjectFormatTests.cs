@@ -1328,6 +1328,38 @@ namespace Chimera.Tests.Client.Common.Movie
 		}
 
 		/// <summary>
+		/// A copy of just the rest of the project - what each copy after the first writes - holds
+		/// the settings, headers and markers, and no movie and no branches, which the recovery
+		/// journal keeps as they change (upstream 0effb5f3, issue 746). Writing it leaves this
+		/// project's own movie and branches where they were.
+		/// </summary>
+		[TestMethod]
+		public void ACopyOfJustTheRestHoldsNoMovieAndNoBranches()
+		{
+			var movie = MakeWorkedMovie(Path.Combine(_dir, "rest.chimeraProject"));
+			var whole = Path.Combine(_dir, "snapshot.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoverySnapshot(whole).IsError);
+			var fills = movie.ProjectFillsForTests;
+
+			var rest = Path.Combine(_dir, "details.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoveryDetails(rest).IsError);
+			Assert.AreEqual(fills, movie.ProjectFillsForTests, "the movie and the branches are not put in for the rest");
+			using (var details = EngineProject.Open(rest))
+			{
+				Assert.AreEqual("", details.LogText, "no movie");
+				Assert.AreEqual(0, details.BranchCount, "no branches");
+				Assert.AreEqual("sprilo", details.Title, "the rest of the project is there");
+			}
+
+			var again = Path.Combine(_dir, "snapshot-again.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoverySnapshot(again).IsError);
+			using var wholeAgain = EngineProject.Open(again);
+			Assert.IsTrue(wholeAgain.LogText.Contains(movie.GetInputLogEntry(3)), "this project kept its movie");
+			Assert.AreEqual(1, wholeAgain.BranchCount, "and its branches");
+			Assert.AreEqual(fills, movie.ProjectFillsForTests, "nothing changed, so nothing was put in again");
+		}
+
+		/// <summary>
 		/// Where a run's input stops is found by comparing entries against an
 		/// empty one, and only the machine can say what empty looks like. Answered
 		/// before the boot it matches nothing, so the answer falls through to the

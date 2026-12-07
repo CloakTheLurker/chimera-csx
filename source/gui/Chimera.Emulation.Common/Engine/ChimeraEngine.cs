@@ -316,6 +316,10 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract void ce_project_free(IntPtr project);
 
+		/// <summary>A copy for writing while the project goes on changing; null when there was no memory for it.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_project_copy(IntPtr project);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_project_id(IntPtr project);
 
@@ -2058,6 +2062,21 @@ namespace Chimera.Emulation.Common.Engine
 				throw new InvalidOperationException(
 					ChimeraEngine.PtrToStringUtf8(error) ?? "the project could not be saved");
 			}
+		}
+
+		/// <summary>
+		/// A copy for writing one way while this project goes on changing, which is what
+		/// the copy kept against a crash is (upstream 0effb5f3, issue 746). The movie's
+		/// text and its branches' are shared with this project, not copied, so a copy
+		/// costs the same for a movie of a thousand frames and one of a million: setting
+		/// the copy's log or clearing its branches gives the copy its own.
+		/// </summary>
+		/// <exception cref="OutOfMemoryException">the engine had no memory for it</exception>
+		public EngineProject Copy()
+		{
+			var copy = ChimeraEngine.Instance.ce_project_copy(_project);
+			if (copy == IntPtr.Zero) throw new OutOfMemoryException("there was no memory for a copy of the project");
+			return new(copy);
 		}
 
 		/// <summary>

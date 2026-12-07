@@ -90,6 +90,10 @@
 			this.UndoCountNum = new System.Windows.Forms.NumericUpDown();
 			this.label1 = new System.Windows.Forms.Label();
 			this.AutopauseCheckbox = new System.Windows.Forms.CheckBox();
+			this.CrashCopyIntervalNum = new System.Windows.Forms.NumericUpDown();
+			this.labelCrashCopy = new System.Windows.Forms.Label();
+			this.labelCrashCopySeconds = new System.Windows.Forms.Label();
+			this.labelCrashCopyNote = new System.Windows.Forms.Label();
 			this.SettingsCancelButton = new System.Windows.Forms.Button();
 			this.ApplyButton = new System.Windows.Forms.Button();
 			this.tabPage6 = new System.Windows.Forms.TabPage();
@@ -122,6 +126,7 @@
 			((System.ComponentModel.ISupportInitialize)(this.FastRewindNum)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.RewindNum)).BeginInit();
 			((System.ComponentModel.ISupportInitialize)(this.UndoCountNum)).BeginInit();
+			((System.ComponentModel.ISupportInitialize)(this.CrashCopyIntervalNum)).BeginInit();
 			this.tabPage6.SuspendLayout();
 			this.groupBox4.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)(this.ScrollSpeedNum)).BeginInit();
@@ -366,6 +371,48 @@
 			this.AutosaveIntervalNum.Size = new System.Drawing.Size(85, 20);
 			this.AutosaveIntervalNum.TabIndex = 201;
 			this.toolTip1.SetToolTip(this.AutosaveIntervalNum, resources.GetString("AutosaveIntervalNum.ToolTip"));
+			// 
+			// labelCrashCopy
+			// 
+			this.labelCrashCopy.AutoSize = true;
+			this.labelCrashCopy.Location = new System.Drawing.Point(9, 226);
+			this.labelCrashCopy.Name = "labelCrashCopy";
+			this.labelCrashCopy.Size = new System.Drawing.Size(105, 13);
+			this.labelCrashCopy.TabIndex = 519;
+			this.labelCrashCopy.Text = "Crash copy every";
+			// 
+			// CrashCopyIntervalNum
+			// 
+			this.CrashCopyIntervalNum.Location = new System.Drawing.Point(116, 223);
+			this.CrashCopyIntervalNum.Maximum = new decimal(new int[] {
+            86400,
+            0,
+            0,
+            0});
+			this.CrashCopyIntervalNum.Name = "CrashCopyIntervalNum";
+			this.CrashCopyIntervalNum.Size = new System.Drawing.Size(85, 20);
+			this.CrashCopyIntervalNum.TabIndex = 520;
+			this.toolTip1.SetToolTip(this.CrashCopyIntervalNum, "While a project has unsaved changes, a copy of it is kept to recover after a crash."
+				+ " Inputs, markers and branches are kept as they change, the rest of the project this o"
+				+ "ften. 0 keeps no copy, so a crash loses the unsaved changes.");
+			// 
+			// labelCrashCopySeconds
+			// 
+			this.labelCrashCopySeconds.AutoSize = true;
+			this.labelCrashCopySeconds.Location = new System.Drawing.Point(207, 226);
+			this.labelCrashCopySeconds.Name = "labelCrashCopySeconds";
+			this.labelCrashCopySeconds.Size = new System.Drawing.Size(47, 13);
+			this.labelCrashCopySeconds.TabIndex = 521;
+			this.labelCrashCopySeconds.Text = "seconds";
+			// 
+			// labelCrashCopyNote
+			// 
+			this.labelCrashCopyNote.AutoSize = true;
+			this.labelCrashCopyNote.Location = new System.Drawing.Point(9, 246);
+			this.labelCrashCopyNote.Name = "labelCrashCopyNote";
+			this.labelCrashCopyNote.Size = new System.Drawing.Size(187, 13);
+			this.labelCrashCopyNote.TabIndex = 522;
+			this.labelCrashCopyNote.Text = "0 keeps no copy: a crash loses the unsaved changes.";
 			// 
 			// tabPage4
 			// 
@@ -734,6 +781,10 @@
 			this.tabPage3.Controls.Add(this.UndoCountNum);
 			this.tabPage3.Controls.Add(this.label1);
 			this.tabPage3.Controls.Add(this.AutopauseCheckbox);
+			this.tabPage3.Controls.Add(this.CrashCopyIntervalNum);
+			this.tabPage3.Controls.Add(this.labelCrashCopy);
+			this.tabPage3.Controls.Add(this.labelCrashCopySeconds);
+			this.tabPage3.Controls.Add(this.labelCrashCopyNote);
 			this.tabPage3.Location = new System.Drawing.Point(4, 22);
 			this.tabPage3.Name = "tabPage3";
 			this.tabPage3.Size = new System.Drawing.Size(366, 407);
@@ -1087,6 +1138,7 @@
 			((System.ComponentModel.ISupportInitialize)(this.FastRewindNum)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.RewindNum)).EndInit();
 			((System.ComponentModel.ISupportInitialize)(this.UndoCountNum)).EndInit();
+			((System.ComponentModel.ISupportInitialize)(this.CrashCopyIntervalNum)).EndInit();
 			this.tabPage6.ResumeLayout(false);
 			this.tabPage6.PerformLayout();
 			this.groupBox4.ResumeLayout(false);
@@ -1128,6 +1180,10 @@
 		private System.Windows.Forms.Label label5;
 		private System.Windows.Forms.Label label4;
 		private System.Windows.Forms.NumericUpDown AutosaveIntervalNum;
+		private System.Windows.Forms.NumericUpDown CrashCopyIntervalNum;
+		private System.Windows.Forms.Label labelCrashCopy;
+		private System.Windows.Forms.Label labelCrashCopySeconds;
+		private System.Windows.Forms.Label labelCrashCopyNote;
 		private System.Windows.Forms.Label label6;
 		private System.Windows.Forms.ComboBox StrategyBox;
 		private System.Windows.Forms.Button DefaultStateSettingsButton;

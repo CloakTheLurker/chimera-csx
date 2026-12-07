@@ -261,7 +261,14 @@ namespace Chimera.Client.Common
 			if (!string.IsNullOrWhiteSpace(hostBuildInfo)) header[HeaderKeys.WaterboxHost] = hostBuildInfo;
 		}
 
-		internal FileWriteResult WriteRecoverySnapshot(string path) => Write(path, isBackup: true);
+		internal FileWriteResult WriteRecoverySnapshot(string path) => WriteProject(path, isBackup: true, work: true);
+
+		/// <summary>
+		/// The rest of the project - settings, headers, markers - written to <paramref name="path"/>
+		/// with no movie and no branches, which the recovery journal already holds as they change
+		/// (upstream 0effb5f3, issue 746). Costs the same whatever the movie's length.
+		/// </summary>
+		internal FileWriteResult WriteRecoveryDetails(string path) => WriteProject(path, isBackup: true, work: false);
 
 		// What the project last held, so a write that changes nothing does not put
 		// the movie and the branches in it again: the copy kept against a crash is
@@ -388,6 +395,14 @@ namespace Chimera.Client.Common
 		}
 
 		protected override FileWriteResult Write(string fn, bool isBackup = false)
+			=> WriteProject(fn, isBackup, work: true);
+
+		/// <summary>
+		/// The project as a file. <paramref name="work"/> false leaves the movie and the
+		/// branches out of what is written - the recovery journal holds those - and writes
+		/// the rest: settings, headers, markers (upstream 0effb5f3, issue 746).
+		/// </summary>
+		private FileWriteResult WriteProject(string fn, bool isBackup, bool work)
 		{
 			if (StartsFromSavestate)
 			{
@@ -526,7 +541,7 @@ namespace Chimera.Client.Common
 			// put in again only when it changed since it was last put there; the
 			// project keeps the text it was given, so a save with nothing new still
 			// writes the whole movie (upstream 3a82b894, issue 744)
-			if (!sameProject || engineLog.Changes != _filledMovie)
+			if (work && (!sameProject || engineLog.Changes != _filledMovie))
 			{
 				p.LogText = engineLog.Serialize(crlf: false);
 				_filledMovie = engineLog.Changes;
@@ -544,8 +559,8 @@ namespace Chimera.Client.Common
 				p.MarkerAdd(marker.Frame, marker.Message ?? "", marker.WantsState);
 			}
 
-			var branches = BranchesSignature();
-			if (!sameProject || branches != _filledBranches)
+			var branches = work ? BranchesSignature() : "";
+			if (work && (!sameProject || branches != _filledBranches))
 			{
 				p.BranchesClear();
 				foreach (var branch in Branches)
@@ -566,7 +581,8 @@ namespace Chimera.Client.Common
 				_filledBranches = branches;
 				ProjectFillsForTests++;
 			}
-			_filledProject = p;
+			// left out, they are put there at the next write that takes them
+			if (work) _filledProject = p;
 
 			// The piano roll as it is laid out - which columns, in what order and width, which way round,
 			// how lag is shown - is part of the work somebody set up, so it is in the project and not in
@@ -585,8 +601,18 @@ namespace Chimera.Client.Common
 			}
 
 			EngineProgress.Report("writing the project");
+			// The copy after the first holds no movie and no branches, which the recovery
+			// journal keeps as they change: written from a copy, so this project keeps
+			// what this write just put in it (upstream 0effb5f3, issue 746).
+			var target = p;
 			try
 			{
+				if (!work)
+				{
+					target = p.Copy();
+					target.LogText = "";
+					target.BranchesClear();
+				}
 				// The folder first: a backup goes to the "Movie backups" path, which
 				// a fresh install does not have, and the engine writes files, not
 				// folders - so Save Backup failed until somebody made Movies/backup
@@ -594,11 +620,15 @@ namespace Chimera.Client.Common
 				// but the same line costs nothing there.
 				var folder = Path.GetDirectoryName(Path.GetFullPath(fn));
 				if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-				p.Save(fn);
+				target.Save(fn);
 			}
-			catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+			catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or OutOfMemoryException)
 			{
 				return new FileWriteResult(FileWriteEnum.FailedDuringWrite, new(fn, ""), ex);
+			}
+			finally
+			{
+				if (!ReferenceEquals(target, p)) target.Dispose();
 			}
 
 			if (!isBackup)

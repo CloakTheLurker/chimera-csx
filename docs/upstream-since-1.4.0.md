@@ -535,13 +535,13 @@ was measured for it.
 
 | Commit | Subject | Verdict |
 | --- | --- | --- |
-| 0effb5f3 | feat(project): the copy kept against a crash is a setting and writes only what changed (#746) | candidate (C#: the setting and the two files a copy holds) |
+| 0effb5f3 | feat(project): the copy kept against a crash is a setting and writes only what changed (#746) | in (C#: the setting, the two files a copy holds, and the recovery that reads them) |
 | e37cb847 | fix(qt): a menu's own window is opaque, drawn as the main window is (#687) | skip (Qt) |
-| d4278682 | build(minibox): check-wbx refuses a machine spec the host cannot see | candidate (submodule bump to 8408b3a) |
+| d4278682 | build(minibox): check-wbx refuses a machine spec the host cannot see | in (c5591597: the submodule is at 8408b3a) |
 | 6f03d612 | test(mcp): resume's answer may already be a frame or two on | not needed here (the answer is still frame 10) |
 | 143b6de5 | fix(ui): The core stopped shows the core's last lines cleanly (#745) | candidate (C#: the reason's lines and codes) |
 | 25ab564f | docs(cores): the UZDoom core, for Doom mods that need GZDoom or UZDoom (#694) | owner's (roster) |
-| 3a82b894 | fix(project): the copy kept against a crash no longer copies an unchanged movie and its branches (#744) | candidate (engine and C#) |
+| 3a82b894 | fix(project): the copy kept against a crash no longer copies an unchanged movie and its branches (#744) | in (d448ccaf: the engine stamps, the shared text and the C# skip) |
 | b86d4642 | fix(ui): the game no longer waits for the window when no script drew anything new (#726) | not here (this window draws in process) |
 | 496a47da | fix(ui): the counters over the picture cost the same on a long movie (#734) | not here (a stored frame and the core's own lag count) |
 | 039e9f0d | fix(window): ten window issues: layout, numbers, menus, Turbo seek, branch names, no-core note (#729 #733 #736-#743) | partly: #733, #736, #738 and #739 are C#; six are Qt |
@@ -554,7 +554,7 @@ was measured for it.
 | 864d5d20 | fix(mcp): a send gives up after 5 seconds by the clock, also on macOS | candidate (engine) |
 | 64b3a490 | fix(mcp): no call waits for ever, and each greeting starts on a new line | candidate (engine; two new meson tests) |
 | 8e2971ad | fix(mcp): a client takes only the answer to its own greeting | candidate (engine) |
-| 9dec41d1 | fix(history): a long seek slows down less as it goes (#727) | candidate (engine) |
+| 9dec41d1 | fix(history): a long seek slows down less as it goes (#727) | in (041a26d6: the band, the block size and the test; the merge-thread part is not here) |
 | b3863372 | fix(mcp): a client knows the window has written only from a whole line of it | candidate (engine) |
 | 8f57bff6 | fix(cores): an aarch64 core no longer saves different states from run to run (#721) | in through miniBox 8408b3a (the owner asked for the bump on 2026-12-07, overtaking the exclusion) |
 
@@ -597,9 +597,9 @@ was measured for it.
   (`ce_movie_log_changes`, `ce_session_movie_changes`), the movie and branches go
   into the copy only when they changed, and a copy shares their text rather than
   copying it. Upstream measured 250 MB and 70 to 190 ms a copy for a
-  1,099,041-frame movie with 16 branches, and 24 ms after. Neither export is
-  here, and this fork's `ProjectRecovery` puts the whole movie in every five
-  seconds (`SnapshotEvery`), so the C# half is needed for the gain.
+  1,099,041-frame movie with 16 branches, and 24 ms after. Both exports and the
+  C# half are in (d448ccaf): a copy now puts the movie and the branches in only
+  when they changed, and the copy shares their text.
 - **fc5bf53d, choosing the tools.** A list of the server's 54 tools with a tick
   box each; an unticked tool is not listed to an agent and a call of it is
   refused with where to turn it on; the list is kept as `mcp.toolsOff` and sent

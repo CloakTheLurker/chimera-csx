@@ -104,6 +104,9 @@ namespace Chimera.Client.GUI
 			AutosaveIntervalNum.Value = _settings.GeneralClientSettings.AutosaveInterval / 1000;
 			BackupOnSaveCheckbox.Checked = _settings.GeneralClientSettings.BackupPerFileSave;
 
+			// the copy kept against a crash (upstream 0effb5f3, issue 746)
+			CrashCopyIntervalNum.Value = _settings.GeneralClientSettings.CrashCopyInterval / 1000;
+
 			// input roll
 			AlwaysScrollCheckbox.Checked =  _settings.GeneralClientSettings.FollowCursorAlwaysScroll;
 			EditInvisibleColumnsCheckbox.Checked = _settings.GeneralClientSettings.EditInvisibleColumns;
@@ -503,6 +506,7 @@ namespace Chimera.Client.GUI
 			_settings.GeneralClientSettings.AutosaveAsBackupFile = AutosaveBackupCheckbox.Checked;
 			_settings.GeneralClientSettings.AutosaveInterval = (uint)AutosaveIntervalNum.Value * 1000;
 			_settings.GeneralClientSettings.BackupPerFileSave = BackupOnSaveCheckbox.Checked;
+			_settings.GeneralClientSettings.CrashCopyInterval = (uint)CrashCopyIntervalNum.Value * 1000;
 
 			_settings.GeneralClientSettings.FollowCursorAlwaysScroll = AlwaysScrollCheckbox.Checked;
 			_settings.GeneralClientSettings.ScrollSpeed = (int)ScrollSpeedNum.Value;

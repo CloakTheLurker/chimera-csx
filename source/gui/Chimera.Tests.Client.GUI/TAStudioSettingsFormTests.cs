@@ -35,5 +35,26 @@ namespace Chimera.Tests.Client.GUI
 			Assert.AreEqual((decimal) ScreenshotForm.SmallestBranchPreviewSide, box.Minimum);
 			Assert.AreEqual((decimal) ScreenshotForm.LargestBranchPreviewSide, box.Maximum);
 		}
+
+		/// <summary>
+		/// "Crash copy every ... seconds" is on the Misc page, in seconds, and 0 is offered: it
+		/// keeps no copy at all (upstream 0effb5f3, issue 746, user-decided: 60 by default).
+		/// </summary>
+		[TestMethod]
+		public void TheCrashCopyIntervalIsOnTheMiscPage()
+		{
+			TAStudio.AllSettings settings = new()
+			{
+				GeneralClientSettings = new TAStudio.TAStudioSettings(),
+				MovieSettings = new TAStudio.MovieClientSettings { BoolPatterns = [ ], AxisPatterns = [ ] },
+			};
+			Assert.AreEqual(60000u, settings.GeneralClientSettings.CrashCopyInterval, "the default for new settings");
+			var pad = new ControllerDefinition("pad") { BoolButtons = { "A" } }.MakeImmutable();
+			using TAStudioSettingsForm form = new(settings, pad, static _ => { });
+			var box = (NumericUpDown) form.Controls.Find("CrashCopyIntervalNum", searchAllChildren: true).Single();
+			Assert.AreEqual("Misc", box.Parent.Text);
+			Assert.AreEqual(0m, box.Minimum, "0 keeps no copy");
+			Assert.AreEqual(86400m, box.Maximum);
+		}
 	}
 }

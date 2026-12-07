@@ -602,6 +602,16 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		public void KeepWorkSafe() => _recovery?.SaveNow();
 
+		/// <summary>
+		/// TAStudio's "Crash copy every ... seconds": how often the open project's work is copied
+		/// while it has unsaved changes, and zero for no copy at all, the journal with it (upstream
+		/// 0effb5f3, issue 746).
+		/// </summary>
+		public void SetRecoveryInterval(uint everyMs)
+		{
+			if (_recovery is not null) _recovery.Every = TimeSpan.FromMilliseconds(everyMs);
+		}
+
 		private bool _coreStoppedAsking;
 
 		/// <summary>

@@ -201,6 +201,86 @@ namespace Chimera.Tests.Client.Common.Movie
 			StringAssert.Contains(recovered.LogText, "|..|", "and the inputs came back with them");
 		}
 
+		/// <summary>
+		/// The copy's rest - details.chimeraProject, no movie and no branches - is what the last
+		/// copy wrote, and the journal completes it (upstream 0effb5f3, issue 746).
+		/// </summary>
+		[TestMethod]
+		public void TheRestOfTheProjectIsTheBaseTheJournalCompletes()
+		{
+			var projectPath = SaveProject("as last saved");
+			File.SetLastWriteTimeUtc(projectPath, DateTime.UtcNow.AddMinutes(-30));
+			var dir = RecoveryDirOf(projectPath);
+			using (var project = EngineProject.Open(projectPath))
+			{
+				project.Title = "the whole copy";
+				project.Save(Path.Combine(dir, "snapshot.chimeraProject"));
+			}
+			File.SetLastWriteTimeUtc(Path.Combine(dir, "snapshot.chimeraProject"), DateTime.UtcNow.AddMinutes(-10));
+			using (var rest = EngineProject.New())
+			{
+				rest.Title = "the rest, written later";
+				rest.Save(Path.Combine(dir, "details.chimeraProject"));
+			}
+			CrashedSession(dir, projectPath);
+			JournalWorkThenDie(dir, static log => log.Add("|.B|"));
+
+			var copy = ProjectRecovery.BuildRecoveredCopy(ProjectRecovery.FindUnfinishedIn(dir)!, projectPath, Path.Combine(_dir, "Backups"));
+			using var recovered = EngineProject.Open(copy);
+			Assert.AreEqual("the rest, written later", recovered.Title, "the settings and headers are the rest's");
+			Assert.AreEqual("[Input]\nLogKey:#P1 A|P1 B|\n|..|\n|A.|\n|.B|\n[/Input]\n", recovered.LogText,
+				"and the movie is the journal's, which holds what the rest cannot");
+		}
+
+		/// <summary>A journal that does not read leaves the whole snapshot: the movie, markers and branches and all (issue 746).</summary>
+		[TestMethod]
+		public void AJournalThatDoesNotReadLeavesTheWholeCopy()
+		{
+			var projectPath = SaveProject("as last saved");
+			File.SetLastWriteTimeUtc(projectPath, DateTime.UtcNow.AddMinutes(-30));
+			var dir = RecoveryDirOf(projectPath);
+			using (var project = EngineProject.Open(projectPath))
+			{
+				project.Title = "the whole copy";
+				project.LogText = "[Input]\nLogKey:#P1 A|P1 B|\n|AB|\n[/Input]\n";
+				project.Save(Path.Combine(dir, "snapshot.chimeraProject"));
+			}
+			File.SetLastWriteTimeUtc(Path.Combine(dir, "snapshot.chimeraProject"), DateTime.UtcNow.AddMinutes(-10));
+			using (var rest = EngineProject.New())
+			{
+				rest.Title = "the rest, whose movie would be the journal's";
+				rest.Save(Path.Combine(dir, "details.chimeraProject"));
+			}
+			File.WriteAllText(Path.Combine(dir, "work.journal"), "this is not a journal\n");
+			CrashedSession(dir, projectPath);
+
+			var copy = ProjectRecovery.BuildRecoveredCopy(ProjectRecovery.FindUnfinishedIn(dir)!, projectPath, Path.Combine(_dir, "Backups"));
+			using var recovered = EngineProject.Open(copy);
+			Assert.AreEqual("the whole copy", recovered.Title, "without a journal, the rest alone would hold no movie to rebuild on");
+			Assert.AreEqual("[Input]\nLogKey:#P1 A|P1 B|\n|AB|\n[/Input]\n", recovered.LogText);
+		}
+
+		/// <summary>
+		/// The rest of the project on its own is not work: it holds no movie, and only the journal
+		/// that complete it does. A folder with nothing else is the remains of a clean end whose
+		/// removal did not land, and is tidied away (upstream 0effb5f3, issue 746).
+		/// </summary>
+		[TestMethod]
+		public void TheRestOfTheProjectOnItsOwnIsNotWork()
+		{
+			var projectPath = SaveProject("as last saved");
+			var dir = RecoveryDirOf(projectPath);
+			using (var rest = EngineProject.New())
+			{
+				rest.Title = "rest alone";
+				rest.Save(Path.Combine(dir, "details.chimeraProject"));
+			}
+			CrashedSession(dir, projectPath);
+
+			Assert.IsNull(ProjectRecovery.FindUnfinishedIn(dir), "no movie and no journal: nothing to recover");
+			Assert.IsFalse(Directory.Exists(dir), "and the folder is tidied away");
+		}
+
 		[TestMethod]
 		public void AFolderWithNothingInItOffersNothing()
 		{

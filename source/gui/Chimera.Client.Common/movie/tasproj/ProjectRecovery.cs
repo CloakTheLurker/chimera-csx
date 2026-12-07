@@ -44,6 +44,9 @@ namespace Chimera.Client.Common
 
 		private const string SnapshotFile = "snapshot.chimeraProject";
 
+		/// <summary>The rest of the project - no movie, no branches - which the journal holds as they change.</summary>
+		private const string DetailsFile = "details.chimeraProject";
+
 		private const string SessionFile = "session.json";
 
 		// The frontend's records in the journal. The engine journals the inputs itself.
@@ -56,8 +59,8 @@ namespace Chimera.Client.Common
 
 		private const char OrderRecord = 'O';
 
-		/// <summary>The shortest time between two snapshots while there is unsaved work.</summary>
-		public static readonly TimeSpan SnapshotEvery = TimeSpan.FromSeconds(5);
+		/// <summary>How often a copy is kept while there is unsaved work, when nothing says otherwise.</summary>
+		public static readonly TimeSpan DefaultEvery = TimeSpan.FromSeconds(60);
 
 		/// <summary>Records are pure ASCII whatever a marker says, so nothing between here and the file can mangle them.</summary>
 		private static readonly JsonSerializerSettings RecordJson = new()
@@ -143,6 +146,13 @@ namespace Chimera.Client.Common
 
 		private bool _ended;
 
+		private TimeSpan _every = DefaultEvery;
+
+		/// <summary>The whole project is written at the next copy: the journal started over, or the last whole one was not written.</summary>
+		private bool _wholeDue = true;
+
+		private string _projectPath = "";
+
 		private ProjectRecovery(TasMovie movie, string dir)
 		{
 			_movie = movie;
@@ -152,6 +162,41 @@ namespace Chimera.Client.Common
 		private string JournalPath => Path.Combine(_dir, JournalFile);
 
 		private string SnapshotPath => Path.Combine(_dir, SnapshotFile);
+
+		private string DetailsPath => Path.Combine(_dir, DetailsFile);
+
+		/// <summary>
+		/// How often a copy is kept while there is unsaved work: TAStudio's "Crash copy every ...
+		/// seconds" (upstream 0effb5f3, issue 746). Zero keeps none - and the journal with it, so
+		/// that a crash offers nothing older than what the person chose - and the copy this window
+		/// already kept goes. Set back above zero, keeping starts again at once.
+		/// </summary>
+		public TimeSpan Every
+		{
+			get => _every;
+			set
+			{
+				_every = value < TimeSpan.Zero ? TimeSpan.Zero : value;
+				if (_ended) return;
+				if (_every > TimeSpan.Zero)
+				{
+					// due now, and whole: what the folder holds may be from before
+					_lastSnapshotUtc = DateTime.MinValue;
+					_wholeDue = true;
+					return;
+				}
+				try
+				{
+					_journaled?.JournalClose(remove: true);
+					_journaled = null;
+					Discard(_dir);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+				{
+					Console.Error.WriteLine($"[recovery] {ex.Message}");
+				}
+			}
+		}
 
 		/// <summary>
 		/// Starts keeping <paramref name="tasMovie"/>'s work recoverable. Null when there is nowhere to keep
@@ -167,21 +212,11 @@ namespace Chimera.Client.Common
 				// this session is the one the next open will ask about
 				lock (DiscardedUnclean) DiscardedUnclean.Remove(dir);
 				Directory.CreateDirectory(dir);
-				using (var current = Process.GetCurrentProcess())
-				{
-					var title = movie.Project.Title;
-					WriteSession(dir, new SessionRecord
-					{
-						ProcessId = current.Id,
-						ProcessStartedUtcTicks = StartedTicks(current),
-						ProjectPath = projectPath,
-						Title = title.Length is not 0 ? title : Path.GetFileNameWithoutExtension(projectPath),
-					});
-				}
-				ProjectRecovery recovery = new(movie, dir);
+				WriteSession(dir, SessionRecordOf(movie, projectPath));
+				ProjectRecovery recovery = new(movie, dir) { _projectPath = projectPath };
 				movie.InputLogReplaced += recovery.FollowLog;
 				// a base to rebuild on from the first moment, even for a project never saved
-				recovery.Snapshot();
+				recovery.Keep(whole: true);
 				recovery.AttachJournal();
 				return recovery;
 			}
@@ -200,7 +235,8 @@ namespace Chimera.Client.Common
 		/// </summary>
 		public void Tick()
 		{
-			if (_ended) return;
+			// no copy kept at all: no journal either, so nothing here to follow
+			if (_ended || _every <= TimeSpan.Zero) return;
 			var now = DateTime.UtcNow;
 			try
 			{
@@ -217,7 +253,7 @@ namespace Chimera.Client.Common
 				if (now - _lastCheckUtc < TimeSpan.FromSeconds(1)) return;
 				_lastCheckUtc = now;
 				CompactIfLong();
-				if (_movie.Changes && now - _lastSnapshotUtc >= SnapshotEvery && Fingerprint() != _fingerprint) Snapshot();
+				if (_movie.Changes && now - _lastSnapshotUtc >= _every && Fingerprint() != _fingerprint) Keep(whole: false);
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ObjectDisposedException)
 			{
@@ -231,11 +267,13 @@ namespace Chimera.Client.Common
 		/// </summary>
 		public void SaveNow()
 		{
-			if (_ended) return;
+			if (_ended || _every <= TimeSpan.Zero) return;
 			try
 			{
 				if (ReferenceEquals(CurrentLog(), _journaled) && _journaled?.Journaling is true) JournalMarkersAndBranches();
-				Snapshot();
+				// whole: the last copy before the program closes, and the one the
+				// core-stopped dialog promises
+				Keep(whole: true);
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ObjectDisposedException)
 			{
@@ -284,14 +322,23 @@ namespace Chimera.Client.Common
 		private void AttachJournal()
 		{
 			_lastAttachUtc = DateTime.UtcNow;
+			if (_every <= TimeSpan.Zero) return;
 			var log = CurrentLog();
 			if (log is null) return;
+			// the folder may have gone with the copy (Every was zero for a while)
+			Directory.CreateDirectory(_dir);
+			if (!File.Exists(Path.Combine(_dir, SessionFile))) WriteSession(_dir, SessionRecordOf(_movie, _projectPath));
 			// the log a branch load let go of has already closed its journal by being freed; a live one is told
 			if (_journaled is not null && !ReferenceEquals(_journaled, log)) _journaled.JournalClose(remove: false);
 			if (!log.JournalTo(JournalPath, FrontendImage()))
 			{
 				Console.Error.WriteLine($"[recovery] the journal could not be written to {JournalPath}; trying again");
+				_journaled = log;
+				return;
 			}
+			// the journal starts from the movie as it stands: the copy's next one is a
+			// whole one, so its movie is no older than the journal's start (issue 746)
+			_wholeDue = true;
 			_journaled = log;
 			_imageBytes = File.Exists(JournalPath) ? new FileInfo(JournalPath).Length : 0;
 		}
@@ -414,17 +461,35 @@ namespace Chimera.Client.Common
 			return JsonConvert.SerializeObject(record, RecordJson);
 		}
 
-		private void Snapshot()
+		/// <summary>
+		/// Writes a copy of the work: the whole project - movie, markers, branches - or just the
+		/// rest of it, details.chimeraProject, which the journal's movie and branches complete and
+		/// which costs the same whatever the movie's length (upstream 0effb5f3, issue 746). The
+		/// whole one goes at the first copy, each time the journal starts over, when the work is
+		/// kept after the core stopped, and while there is no journal at all.
+		/// </summary>
+		private void Keep(bool whole)
 		{
-			var fresh = SnapshotPath + ".new";
-			var result = _movie.WriteRecoverySnapshot(fresh);
+			if (_every <= TimeSpan.Zero) return;
+			var full = whole || _wholeDue || _journaled?.Journaling is not true;
+			var target = full ? SnapshotPath : DetailsPath;
+			var fresh = target + ".new";
+			var result = full ? _movie.WriteRecoverySnapshot(fresh) : _movie.WriteRecoveryDetails(fresh);
 			if (result.IsError)
 			{
-				Console.Error.WriteLine($"[recovery] the snapshot was not written: {result.Exception?.Message}");
+				Console.Error.WriteLine($"[recovery] the copy was not written: {result.Exception?.Message}");
+				// a whole one that could not be written is tried again at the next
+				if (full) _wholeDue = true;
 				return;
 			}
-			if (File.Exists(SnapshotPath)) File.Replace(fresh, SnapshotPath, destinationBackupFileName: null);
-			else File.Move(fresh, SnapshotPath);
+			if (File.Exists(target)) File.Replace(fresh, target, destinationBackupFileName: null);
+			else File.Move(fresh, target);
+			if (full)
+			{
+				_wholeDue = false;
+				// the whole one holds all the rest has, and is the newer of the two
+				if (File.Exists(DetailsPath)) File.Delete(DetailsPath);
+			}
 			_fingerprint = Fingerprint();
 			_lastSnapshotUtc = DateTime.UtcNow;
 		}
@@ -463,6 +528,9 @@ namespace Chimera.Client.Common
 
 			internal string? Snapshot { get; init; }
 
+			/// <summary>The rest of the project, newer than the snapshot when the last copy wrote only that (issue 746).</summary>
+			internal string? Details { get; init; }
+
 			internal string? Journal { get; init; }
 		}
 
@@ -483,6 +551,7 @@ namespace Chimera.Client.Common
 			var session = ReadSession(dir);
 			if (session is not null && IsRunning(session)) return null;
 			var snapshot = Existing(Path.Combine(dir, SnapshotFile));
+			var details = Existing(Path.Combine(dir, DetailsFile));
 			string? journal = null;
 			string? journalOnDisk = null;
 			foreach (var name in new[] { JournalFile, LegacyJournalFile })
@@ -493,12 +562,15 @@ namespace Chimera.Client.Common
 				journal = candidate;
 				break;
 			}
+			// the rest of the project is only complete with the journal that holds the movie:
+			// on its own it is no work to offer. A folder written by an older version has the
+			// whole snapshot, and is read as before (upstream 0effb5f3, issue 746)
 			if (snapshot is null && journal is null)
 			{
 				Discard(dir);
 				return null;
 			}
-			var last = new[] { snapshot, journalOnDisk }.Where(static p => p is not null).Max(static p => File.GetLastWriteTimeUtc(p!));
+			var last = new[] { snapshot, details, journalOnDisk }.Where(static p => p is not null).Max(static p => File.GetLastWriteTimeUtc(p!));
 			return new Leftover
 			{
 				Directory = dir,
@@ -507,55 +579,87 @@ namespace Chimera.Client.Common
 				ProcessId = session?.ProcessId ?? 0,
 				ProcessStartedUtc = session is { ProcessStartedUtcTicks: > 0 } ? new DateTime(session.ProcessStartedUtcTicks, DateTimeKind.Utc) : null,
 				Snapshot = snapshot,
+				Details = details,
 				Journal = journal,
 			};
 		}
 
 		/// <summary>
 		/// Rebuilds the crashed session's work into a new project file in <paramref name="backupDirectory"/>
-		/// and returns its path. The base is whichever is newer - the last snapshot, or
-		/// <paramref name="projectPath"/> as last saved - and its inputs, markers and branches are the
-		/// journal's, which is never older than either.
+		/// and returns its path.
+		///
+		/// The rest of the project is the newer of the copy's rest (details.chimeraProject, when the
+		/// last copy wrote only that) and the whole snapshot; the file as last saved wins when it is
+		/// newer than either. The journal's inputs, markers and branches go on top, and it is never
+		/// older than any of them. A journal that does not read leaves the last whole state: the
+		/// snapshot with its movie and branches, or the file as last saved when that is newer. A
+		/// folder written by an older version has only the snapshot, which is then the rest too.
 		/// </summary>
 		/// <exception cref="InvalidOperationException">there is nothing to rebuild on, or the project cannot be written</exception>
 		public static string BuildRecoveredCopy(Leftover leftover, string projectPath, string backupDirectory)
 		{
-			var basePath = leftover.Snapshot;
-			if (File.Exists(projectPath)
-				&& (basePath is null || File.GetLastWriteTimeUtc(projectPath) > File.GetLastWriteTimeUtc(basePath)))
+			EngineMovieLog? journal = null;
+			try
 			{
-				basePath = projectPath;
-			}
-			if (basePath is null) throw new InvalidOperationException("there is no copy of the project to rebuild the work on");
-
-			using var project = EngineProject.Open(basePath);
-			if (leftover.Journal is not null)
-			{
-				using var journal = EngineMovieLog.FromJournal(leftover.Journal, out var error);
-				if (journal is null)
+				if (leftover.Journal is not null)
 				{
-					Console.Error.WriteLine($"[recovery] the journal could not be replayed ({error}); the snapshot's work is used");
+					journal = EngineMovieLog.FromJournal(leftover.Journal, out var journalError);
+					if (journal is null)
+					{
+						Console.Error.WriteLine($"[recovery] the journal could not be replayed ({journalError}); the snapshot's work is used");
+					}
+					else if (journalError.Length is not 0)
+					{
+						Console.Error.WriteLine($"[recovery] the journal ended early: {journalError}");
+					}
 				}
-				else
+
+				// the rest of the project is only a base when the journal that completes it reads
+				var copyBase = journal is not null && leftover.Details is not null ? leftover.Details : leftover.Snapshot;
+				var basePath = copyBase;
+				if (File.Exists(projectPath)
+					&& (basePath is null || File.GetLastWriteTimeUtc(projectPath) > File.GetLastWriteTimeUtc(basePath)))
 				{
-					if (error.Length is not 0) Console.Error.WriteLine($"[recovery] the journal ended early: {error}");
+					basePath = projectPath;
+				}
+				if (basePath is null) throw new InvalidOperationException("there is no copy of the project to rebuild the work on");
+
+				using var project = EngineProject.Open(basePath);
+				if (journal is not null)
+				{
 					if (journal.Key is null)
 					{
-						// a journal that never saw a key keeps the one the project already has
-						using EngineMovieLog saved = new();
-						if (saved.Parse(project.LogText, out _)) journal.Key = saved.Key;
+						// a journal that never saw a key keeps the one the project it is rebuilt on
+						// has; the rest of the project holds no movie, so when that is the base the
+						// columns come from the whole snapshot, or the file as last saved
+						var keyFrom = basePath != leftover.Details ? basePath
+							: leftover.Snapshot ?? (File.Exists(projectPath) ? projectPath : null);
+						EngineProject? other = keyFrom is not null && keyFrom != basePath ? EngineProject.Open(keyFrom) : null;
+						try
+						{
+							using EngineMovieLog saved = new();
+							if (saved.Parse((other ?? project).LogText, out _)) journal.Key = saved.Key;
+						}
+						finally
+						{
+							other?.Dispose();
+						}
 					}
 					project.LogText = journal.Serialize(crlf: false);
 					ApplyMarkersAndBranches(project, journal.JournalNotes);
 				}
-			}
 
-			Directory.CreateDirectory(backupDirectory);
-			var name = string.IsNullOrEmpty(projectPath) ? "project" : Path.GetFileNameWithoutExtension(projectPath);
-			var copy = Path.Combine(backupDirectory,
-				$"{name}.recovered {leftover.LastWorkUtc.ToLocalTime():yyyy-MM-dd HH.mm.ss}.chimeraProject");
-			project.Save(copy);
-			return copy;
+				Directory.CreateDirectory(backupDirectory);
+				var name = string.IsNullOrEmpty(projectPath) ? "project" : Path.GetFileNameWithoutExtension(projectPath);
+				var copy = Path.Combine(backupDirectory,
+					$"{name}.recovered {leftover.LastWorkUtc.ToLocalTime():yyyy-MM-dd HH.mm.ss}.chimeraProject");
+				project.Save(copy);
+				return copy;
+			}
+			finally
+			{
+				journal?.Dispose();
+			}
 		}
 
 		/// <summary>
@@ -698,6 +802,20 @@ namespace Chimera.Client.Common
 		}
 
 		private static string? Existing(string path) => File.Exists(path) ? path : null;
+
+		/// <summary>What a session writes about itself: the process that owns the folder, and where the project was.</summary>
+		private static SessionRecord SessionRecordOf(TasMovie movie, string projectPath)
+		{
+			using var current = Process.GetCurrentProcess();
+			var title = movie.Project.Title;
+			return new SessionRecord
+			{
+				ProcessId = current.Id,
+				ProcessStartedUtcTicks = StartedTicks(current),
+				ProjectPath = projectPath,
+				Title = title.Length is not 0 ? title : Path.GetFileNameWithoutExtension(projectPath),
+			};
+		}
 
 		/// <summary>
 		/// Through <see cref="FileWriter"/> (a temporary file moved into place): a record cut short

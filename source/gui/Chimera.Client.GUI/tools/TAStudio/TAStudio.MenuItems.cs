@@ -1091,6 +1091,7 @@ namespace Chimera.Client.GUI
 
 					UpdateChangeLogMaxSteps(Settings.MaxUndoSteps);
 					CurrentTasMovie.BindMarkersToInput = Settings.BindMarkersToInput;
+					MainForm.SetRecoveryInterval(Settings.CrashCopyInterval);
 
 					UpdateActiveMovieInputs();
 				}

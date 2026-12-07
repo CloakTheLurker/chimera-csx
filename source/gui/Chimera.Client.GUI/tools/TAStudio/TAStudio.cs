@@ -126,6 +126,10 @@ namespace Chimera.Client.GUI
 				// DOS machine - so it should not come around before there is a
 				// stretch of work worth keeping (issue #34).
 				AutosaveInterval = 1800000;
+				// A minute: the copy kept against a crash. It was five seconds, and
+				// each copy wrote the whole movie out; now each copy after the first
+				// writes only the rest of the project (upstream 0effb5f3, issue 746).
+				CrashCopyInterval = 60000;
 				AutosaveAsBackupFile = false;
 				BackupPerFileSave = false;
 				EditInvisibleColumns = true;
@@ -152,6 +156,13 @@ namespace Chimera.Client.GUI
 			public bool FollowCursorAlwaysScroll { get; set; }
 			public string FollowCursorScrollMethod { get; set; }
 			public uint AutosaveInterval { get; set; }
+
+			/// <summary>
+			/// How often the copy kept against a crash is written while there is unsaved work, in
+			/// milliseconds; 0 keeps none (upstream 0effb5f3, issue 746, user-decided: 60 seconds
+			/// by default, where it was 5).
+			/// </summary>
+			public uint CrashCopyInterval { get; set; }
 
 			/// <summary>
 			/// The longest side, in pixels, of the screenshot shown when the mouse is over a branch's
@@ -323,6 +334,7 @@ namespace Chimera.Client.GUI
 			_autosaveTimer = new Timer(components);
 			_autosaveTimer.Tick += AutosaveTimerEventProcessor;
 			ScheduleAutoSave(Settings.AutosaveInterval);
+			MainForm.SetRecoveryInterval(Settings.CrashCopyInterval);
 
 			RestoreBranchMarkerSplit();
 

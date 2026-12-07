@@ -67,6 +67,14 @@ namespace Chimera.Client.Common
 		void TAStudioHidden(bool hidden);
 
 		/// <summary>
+		/// How often the open project's work is kept against a crash, in milliseconds, and zero
+		/// for no copy at all - TAStudio's "Crash copy every ... seconds" (upstream 0effb5f3,
+		/// issue 746).
+		/// </summary>
+		/// <remarks>only referenced from TAStudio</remarks>
+		void SetRecoveryInterval(uint everyMs);
+
+		/// <summary>
 		/// True while a shutdown NOBODY IS SITTING IN FRONT OF is under way - one
 		/// asked for through the API, which is what a Lua script's client.exit()
 		/// is. A prompt raised then is a prompt nothing can answer: the window

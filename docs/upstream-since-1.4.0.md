@@ -494,8 +494,10 @@ Funtech Super A'Can. This fork's roster is at 77 where upstream's is 80: the
 roster is the owner's, and mGBA was never added here either. The miniBox
 submodule moves twice upstream, from c4b8f14 to 8408b3a, four commits: the
 aarch64 return-address fix that is the half of 8f57bff6 living in miniBox, the
-machine spec that check-wbx now refuses, and two tests. This fork's submodule is
-at c4b8f14 and holds none of the four.
+machine spec that check-wbx now refuses, and two tests. This fork's submodule
+was at c4b8f14 when this was written and held none of the four; the bump to
+8408b3a landed on 2026-12-07, and docs/history/design-principles.md says what
+was measured for it.
 
 ### The short answer
 
@@ -525,8 +527,9 @@ at c4b8f14 and holds none of the four.
 - **Submodule: one.** d4278682 moves miniBox to 8408b3a, and a bump there
   carries 8f57bff6's aarch64 fix with it, the fix the owner asked to leave out
   on its own.
-- **Still out: 8f57bff6**, as the owner asked; its miniBox half is in the row
-  above.
+- **Now in: 8f57bff6**, which the owner had asked to leave out: its miniBox
+  half came with the bump to 8408b3a that the owner then asked for, and this
+  fork's `docs/porting-a-core.md` carries the paragraph for a core author.
 
 ### The twenty-two commits
 
@@ -553,7 +556,7 @@ at c4b8f14 and holds none of the four.
 | 8e2971ad | fix(mcp): a client takes only the answer to its own greeting | candidate (engine) |
 | 9dec41d1 | fix(history): a long seek slows down less as it goes (#727) | candidate (engine) |
 | b3863372 | fix(mcp): a client knows the window has written only from a whole line of it | candidate (engine) |
-| 8f57bff6 | fix(cores): an aarch64 core no longer saves different states from run to run (#721) | not ported (the owner's exclusion; its miniBox half comes with any bump to 8408b3a) |
+| 8f57bff6 | fix(cores): an aarch64 core no longer saves different states from run to run (#721) | in through miniBox 8408b3a (the owner asked for the bump on 2026-12-07, overtaking the exclusion) |
 
 ### What each candidate changes
 

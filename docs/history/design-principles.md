@@ -4581,3 +4581,19 @@ the window does that today, a branch's input being replaced instead, and the
 recovery journal already depends on the same fact. The report was not driven in
 the window with a long movie: the skip is tested on a six-frame movie, where the
 count of fills is what says it worked, not a stopwatch.
+
+## miniBox 8408b3a: a guest's machine spec is refused when the host cannot see it (2026-12-07, upstream d4278682)
+
+The submodule moves from c4b8f14 to 8408b3a, which brings four commits:
+
+- `108521d`, an aarch64 guest keeps no signed return addresses (upstream 8f57bff6, Chimera issue 721). Ubuntu builds its `libgcc` with return-address signing (pointer authentication), and every aarch64 core links `libgcc`. A signed return address is made with a key the kernel picks for each process, so one left on a stack is a different number in the next process: on GitHub's arm64 runners the FreeJ2ME core's savestates differed by that one word. `wbx-tp-rewrite.py`, which every aarch64 guest link already runs, now turns those instructions into nops, which is how a CPU without pointer authentication runs them, and `check-wbx.sh` refuses an aarch64 image that still signs. x86-64 is not touched; every aarch64 core changes when it is next built (six published packages had 33 to 157 such instructions, and CI's own aarch64 FreeJ2ME image had 155 before and none after).
+- `c64ff7e`, `check-wbx.sh` refuses a linked image whose `__wbx_machine_spec` is only a local symbol. A `const` at namespace scope in C++ is local to its file even inside `extern "C"` braces, so the host found nothing and ran the guest as machine spec version 2 without saying so. Under version 2 an mmap address hint is mapped where it points, over anything there: in the UZDoom core Mesa's llvmpipe put its code pages over blocks musl's malloc had handed out and made them read-only, and Reelism 2 crashed at its first change of level, far from the cause. The check now says how to fix it, and two new conformance tests cover the refused and the accepted case.
+- `8408b3a`, those two tests run on Linux only, as the other `check-wbx` tests do: a Mac runner has no `readelf`.
+- `b235055`, the Intel Mac's fault test has 900 seconds.
+
+The ninth-batch assessment listed upstream 8f57bff6 as not ported, by the owner's exclusion, with its miniBox half to come with any bump to 8408b3a. The owner has now asked for the bump, so that half is in and the exclusion is overtaken by that instruction. Nothing in Chimera's own source changes for it; `docs/porting-a-core.md` gained the aarch64 paragraph a core author needs.
+
+Measured on this machine: miniBox builds - the host library, the guest toolchain's `musl-gcc` and `emulibc.c.o`, and the C++ kit - and its tests are 28 passed, 7 expected failures and 0 failures. Two of them, `test_memblock` and `test_tripguard`, hit the suite's 60 second limit here and pass with a five times limit, the same filesystem slowness that `engine_sha1` and `engine_media` show. With the bump in place the engine builds and installs, its suite is 29 of 31 - `engine_sha1`, which restores a file's modification time to the nanosecond, and `engine_media`, which needs names that behave as ext4's do, both fail on this filesystem and pass elsewhere - and the witness is 124 passed and 1 failed, `E:core-working`: its compile cache under the checkout was stopped at the time limit (rc=124) on the `/mnt/c` share, where that test finishes on ext4.
+
+Not proved: there is no aarch64 machine here, so the signing fix itself was not run; the rewrite script and the check are covered by miniBox's own tests, on x86-64. No published core was rebuilt with the new toolchain, and the synthetic core does not declare a machine spec, so the new refusal was not exercised by a build here - miniBox's conformance tests are what cover it.
+

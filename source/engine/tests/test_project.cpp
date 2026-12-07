@@ -499,6 +499,27 @@ int main(int argc, char **argv)
 		std::remove(ipath.c_str());
 	}
 
+	{ // A copy shares the movie's text and its branches' rather than copying
+	  // them: the copy kept against a crash is written every few seconds, and
+	  // copying a movie of a million frames each time is what issue 744 is
+	  // about. The copy also outlives the project it came from.
+		const std::string log = "[Input]\nLogKey:#U|\n|U|\n|.|\n[/Input]\n";
+		ce_project *p = ce_project_new();
+		ce_project_set_log_text(p, log.data(), log.size());
+		ce_project_branch_add(p, "one", 2, "2026-12-01 00:00:00", log.data(), log.size());
+		ce_project *c = ce_project_copy(p);
+		assert(c != nullptr && ce_project_copy(nullptr) == nullptr);
+		uint64_t a = 0, b = 0;
+		assert(ce_project_log_text(c, &a) == ce_project_log_text(p, &b) && a == b && a == log.size());
+		assert(ce_project_branch_log_text(c, 0, &a) == ce_project_branch_log_text(p, 0, &b) && a == b);
+		/* the project given another text leaves the copy's as it was */
+		ce_project_set_log_text(p, "[Input]\n[/Input]\n", 17);
+		ce_project_free(p);
+		assert(std::string(ce_project_log_text(c, &a), a) == log);
+		assert(ce_project_branch_count(c) == 1);
+		ce_project_free(c);
+	}
+
 	// ---- the clock's start (issue 366): kept, written only when it is not the
 	// sandbox's own, and refused when it is not a time ----
 	{

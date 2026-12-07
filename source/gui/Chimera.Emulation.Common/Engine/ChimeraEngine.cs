@@ -56,6 +56,9 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract long ce_movie_log_count(IntPtr log);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract ulong ce_movie_log_changes(IntPtr log);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_movie_log_entry(IntPtr log, long index);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -1640,6 +1643,13 @@ namespace Chimera.Emulation.Common.Engine
 		private bool Freed => _log == IntPtr.Zero;
 
 		public long Count => Freed ? 0 : ChimeraEngine.Instance.ce_movie_log_count(_log);
+
+		/// <summary>
+		/// A stamp of this log's last change, new for every change and never
+		/// another log's: the same value twice means nothing changed in between
+		/// (ce_movie_log_changes, upstream 3a82b894, issue 744).
+		/// </summary>
+		public ulong Changes => Freed ? 0 : ChimeraEngine.Instance.ce_movie_log_changes(_log);
 
 		public string this[long index]
 			=> (Freed ? null : ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_movie_log_entry(_log, index)))

@@ -4382,6 +4382,11 @@ int64_t ce_session_movie_length(const ce_session *s)
 	return s->movie != nullptr ? ce_movie_log_count(s->movie) : 0;
 }
 
+uint64_t ce_session_movie_changes(const ce_session *s)
+{
+	return s->movie != nullptr ? ce_movie_log_changes(s->movie) : 0;
+}
+
 int64_t ce_session_frame(const ce_session *s) { return s->frame; }
 
 /* for the engine's own bookkeeping (mcp.cpp): not in engine.h */

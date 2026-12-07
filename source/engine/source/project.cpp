@@ -32,6 +32,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -77,6 +78,27 @@ std::vector<uint8_t> readSmall(const std::string &path)
 	return out;
 }
 
+/* A movie's text in a project, shared by the project and its copies until one
+ * of them is given another: a copy of a project (ce_project_copy, made every
+ * few seconds for the copy kept against a crash) does not copy a long movie
+ * and its branches again (upstream 3a82b894, issue 744). Never changed in
+ * place. */
+class MovieText
+{
+public:
+	const std::string &get() const
+	{
+		static const std::string none;
+		return text_ ? *text_ : none;
+	}
+	void set(std::string text) { text_ = text.empty() ? nullptr : std::make_shared<const std::string>(std::move(text)); }
+	size_t size() const { return get().size(); }
+	const char *c_str() const { return get().c_str(); }
+
+private:
+	std::shared_ptr<const std::string> text_;
+};
+
 struct Marker
 {
 	int64_t frame = 0;
@@ -89,7 +111,7 @@ struct Branch
 	std::string name;
 	int64_t frame = 0;
 	std::string time; // carried verbatim (the frontend's timestamp text); "" = none
-	std::string log;
+	MovieText log;
 	std::vector<Marker> markers;
 	/* the scripts' userdata kept with it (issue 534), the frontend's text */
 	bool hasUserdata = false;
@@ -196,7 +218,7 @@ struct ce_project
 	// orientation, lag display - kept verbatim for the frontend that wrote it,
 	// or null when it wrote none (issue #83). Not a sync setting.
 	cJSON *tastudio = nullptr;
-	std::string log;           // the ce_movie_log lump (LogKey + entries)
+	MovieText log;             // the ce_movie_log lump (LogKey + entries)
 	std::vector<FileEntry> files;
 	std::vector<Marker> markers;
 	std::vector<Branch> branches;
@@ -283,6 +305,50 @@ ce_project *ce_project_new(void)
 }
 
 void ce_project_free(ce_project *p) { delete p; }
+
+ce_project *ce_project_copy(const ce_project *p)
+{
+	if (p == nullptr) return nullptr;
+	ce_project *c = nullptr;
+	try
+	{
+		c = new ce_project();
+		c->id = p->id;
+		c->title = p->title;
+		c->description = p->description;
+		c->coreName = p->coreName;
+		c->coreVersion = p->coreVersion;
+		c->coreSha1 = p->coreSha1;
+		c->rerecords = p->rerecords;
+		c->clockStart = p->clockStart;
+		/* the movie and its branches' text is SHARED, not copied: a copy every
+		 * few seconds of a movie of a million frames is what issue 744 is
+		 * about, and neither project is ever changed in place here */
+		c->log = p->log;
+		c->files = p->files;
+		c->markers = p->markers;
+		c->branches = p->branches;
+		c->subtitles = p->subtitles;
+		c->headers = p->headers;
+		/* each in place of the empty one a new project has */
+		bool whole = true;
+		const auto same = [&whole](cJSON *&to, const cJSON *from) {
+			cJSON_Delete(to);
+			to = from != nullptr ? cJSON_Duplicate(from, 1) : nullptr;
+			whole = whole && (to != nullptr || from == nullptr);
+		};
+		same(c->settings, p->settings);
+		same(c->firmware, p->firmware);
+		same(c->coreCache, p->coreCache);
+		same(c->tastudio, p->tastudio);
+		if (whole) return c;
+	}
+	catch (const std::bad_alloc &)
+	{
+	}
+	delete c;
+	return nullptr;
+}
 
 static std::string joinKey(const std::vector<std::vector<std::string>> &groups)
 {
@@ -670,20 +736,22 @@ static ce_project *openProject(const char *path, const char **error_out)
 		}
 		if (!parts.input.empty()) return rejectP("the project has both \"input\" and an input.input file");
 		if (!cJSON_IsString(j)) return rejectP("\"input\" is not a string");
-		p->log = j->valuestring;
+		p->log.set(j->valuestring);
 	}
 	/* "inputs", the form upstream writes since 2026-10-28 (see lumpOf); in a
 	 * project zip its entries are the input.input file */
 	if ((j = cJSON_GetObjectItemCaseSensitive(root, "inputs")) != nullptr)
 	{
-		std::string why;
-		if (!lumpOf(j, parts.input, p->log, why)) return rejectP("\"inputs\" " + why);
+		std::string why, lump;
+		if (!lumpOf(j, parts.input, lump, why)) return rejectP("\"inputs\" " + why);
+		p->log.set(std::move(lump));
 	}
 	else if (!parts.input.empty())
 	{
 		/* a movie that names no key: its lines alone */
-		std::string why;
-		if (!lumpOf(nullptr, parts.input, p->log, why)) return rejectP("input.input " + why);
+		std::string why, lump;
+		if (!lumpOf(nullptr, parts.input, lump, why)) return rejectP("input.input " + why);
+		p->log.set(std::move(lump));
 	}
 	if ((j = cJSON_GetObjectItemCaseSensitive(root, "markers")) != nullptr)
 	{
@@ -751,11 +819,13 @@ static ce_project *openProject(const char *path, const char **error_out)
 			if (input != nullptr)
 			{
 				if (!branchLines.empty()) return rejectP("a branch has both \"input\" and a branches/*.input of its own");
-				b.log = input->valuestring;
+				b.log.set(input->valuestring);
 			}
-			else if (std::string why; !lumpOf(inputs, branchLines, b.log, why))
+			else
 			{
-				return rejectP("a branch's \"inputs\" " + why);
+				std::string why, lump;
+				if (!lumpOf(inputs, branchLines, lump, why)) return rejectP("a branch's \"inputs\" " + why);
+				b.log.set(std::move(lump));
 			}
 			if (time != nullptr)
 			{
@@ -1094,8 +1164,7 @@ const char *ce_project_log_text(const ce_project *p, uint64_t *len_out)
 
 void ce_project_set_log_text(ce_project *p, const char *text, uint64_t len)
 {
-	if (text == nullptr) p->log.clear();
-	else p->log.assign(text, static_cast<size_t>(len));
+	p->log.set(text != nullptr ? std::string(text, static_cast<size_t>(len)) : std::string());
 }
 
 /* ---- markers ---- */
@@ -1180,7 +1249,7 @@ void ce_project_branch_add(ce_project *p, const char *name, int64_t frame, const
 	b.name = name != nullptr ? name : "";
 	b.frame = frame;
 	b.time = time != nullptr ? time : "";
-	if (log_text != nullptr) b.log.assign(log_text, static_cast<size_t>(len));
+	if (log_text != nullptr) b.log.set(std::string(log_text, static_cast<size_t>(len)));
 	p->branches.push_back(std::move(b));
 }
 

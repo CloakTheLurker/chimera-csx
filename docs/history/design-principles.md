@@ -4513,3 +4513,71 @@ free-counting check in upstream's `test_state_history` is not ported: it was
 written for a history whose merges happen on a helper, and here every block of
 16 KB or more is freed on the capturing thread, so it would fail by design.
 0fb70702 loosened that check afterwards; neither is here.
+
+
+## The copy kept against a crash no longer copies an unchanged movie (2026-12-07, upstream 3a82b894)
+
+While a project has changes not saved, the window writes a copy of it every
+five seconds. Each write first put the whole movie and every branch into the
+project, so a long movie cost the machine that work every five seconds whether
+anything had changed or not. Upstream measured it on a reporter's project of
+1,099,041 frames with 16 branches: 250 MB and 70 to 190 ms a copy, worst frames
+of 186 and 286 ms, and 24 ms after the fix. Those numbers are upstream's, on
+their machine and window.
+
+The engine now stamps every change of a movie log: `ce_movie_log_changes`, and
+`ce_session_movie_changes` for the session's own copy. The stamps come from one
+counter shared by every log, so a stamp read twice means the log was not changed
+in between, and no log is ever given the stamp another one had. `test_movie_log`
+walks every way a log changes - add, set, insert, insert many, remove a range,
+truncate, key, assign, clear and parse - and checks that the stamp moved each
+time and that reading the log did not move it.
+
+The window's `Write`, which a save, a backup and the recovery snapshot all use,
+now puts the movie into the project only when the log's stamp is not the one it
+last put there, and the branches only when their signature changed: each one's
+text, frame, time, user data, markers, and its input by identity and length,
+since a branch's input is replaced rather than edited - which is what the
+recovery journal's own signature also relies on. It also stopped setting the
+movie's key when the project already held that key, which would have stamped a
+change on every write. Nothing is lost by skipping: the project keeps the text
+it was given, and every write of a file writes the project whole.
+
+A copy of a project shares the movie's text and its branches' rather than
+copying them (`MovieText`, `ce_project_copy`), so making the copy costs the same
+whatever the movie's length. This fork kept no copy of a project at all; it
+keeps one now. `test_project` checks that a copy's movie text and a branch's are
+the same bytes of the same string, that giving the project another text leaves
+the copy's as it was, and that the copy outlives the project it came from.
+Nothing in the window makes a copy yet: the change after this one writes the
+copy kept against a crash from one, with its movie and branches taken out (issue
+746). `ce_session_movie_changes` is exported for the same reason it is upstream,
+and no window code reads it: this window writes from its own log, and that is
+the log whose stamp it reads.
+
+Measured on this machine: the engine builds for Linux and for the Windows
+cross-build; `test_movie_log` and `test_project` pass; the C# builds with no new
+warning. The new `TasMovieProjectFormatTests` test writes the recovery snapshot
+five times: the first puts the movie and the branches in, the next two put
+nothing in, an input edit is put in once, a branch's text change once, and the
+last copy is opened and checked to hold both. Each new check was broken on
+purpose once and failed: the movie skip read no stamp (four fills where two were
+expected), a change of a log's truncate left the stamp where it was, and a copy
+was given its own copy of the movie's text instead of the shared one. The
+window's project tests and the recovery tests are 43 of 44; the one failure is
+the recovery-journal one already recorded on 2026-11-30, which this change does
+not touch.
+
+`meson test` is 29 of 31 run one test at a time, the two failures being the known
+ones of this WSL checkout (`engine_sha1` and `engine_media`, which need a
+filesystem that behaves like ext4). Run with the suite in parallel,
+`engine_state_history` aborted once on this machine; it passes on its own (77 s
+and 75 s), and its file is not one of this change's. The witness is 124 ok and 1
+failed, `E:core-working`, its known timeout on the 9p share of this checkout.
+
+Not proved: no timing here - the milliseconds above are upstream's. The branch
+signature would not see a branch whose input were edited in place; nothing in
+the window does that today, a branch's input being replaced instead, and the
+recovery journal already depends on the same fact. The report was not driven in
+the window with a long movie: the skip is tested on a six-frame movie, where the
+count of fills is what says it worked, not a stopwatch.

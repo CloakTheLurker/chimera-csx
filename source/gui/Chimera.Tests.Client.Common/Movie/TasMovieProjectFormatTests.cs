@@ -1291,6 +1291,43 @@ namespace Chimera.Tests.Client.Common.Movie
 		}
 
 		/// <summary>
+		/// The copy kept against a crash is written every few seconds, and putting
+		/// the movie and the branches in the project again when nothing changed is
+		/// what made it cost the machine a frame (upstream 3a82b894, issue 744):
+		/// after the first write, two more put nothing in; an edit is put in once,
+		/// and the copy the last write made still holds the movie and the branches.
+		/// </summary>
+		[TestMethod]
+		public void AWriteWithNothingChangedPutsTheMovieAndBranchesInOnlyOnce()
+		{
+			var path = Path.Combine(_dir, "snapshot.chimeraProject");
+			var movie = MakeWorkedMovie(path);   // A on frame 3 of 6, and one branch
+			var first = Path.Combine(_dir, "snapshot-1.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoverySnapshot(first).IsError);
+			Assert.AreEqual(2, movie.ProjectFillsForTests, "the movie and the branches, once each");
+
+			var second = Path.Combine(_dir, "snapshot-2.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoverySnapshot(second).IsError);
+			Assert.IsFalse(movie.WriteRecoverySnapshot(Path.Combine(_dir, "snapshot-3.chimeraProject")).IsError);
+			Assert.AreEqual(2, movie.ProjectFillsForTests, "nothing changed: neither was put in again");
+
+			movie.SetBoolState(3, "A", false);
+			var edited = Path.Combine(_dir, "snapshot-4.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoverySnapshot(edited).IsError);
+			Assert.AreEqual(3, movie.ProjectFillsForTests, "the changed movie, once");
+
+			movie.Branches[0].UserText = "another route";
+			var rebranched = Path.Combine(_dir, "snapshot-5.chimeraProject");
+			Assert.IsFalse(movie.WriteRecoverySnapshot(rebranched).IsError);
+			Assert.AreEqual(4, movie.ProjectFillsForTests, "the changed branch, once");
+
+			using var project = EngineProject.Open(rebranched);
+			Assert.IsTrue(project.LogText.Contains(movie.GetInputLogEntry(3)), "the last copy holds the edited input");
+			Assert.AreEqual(1, project.BranchCount, "and its branches");
+			Assert.AreEqual("another route", project.BranchName(0));
+		}
+
+		/// <summary>
 		/// Where a run's input stops is found by comparing entries against an
 		/// empty one, and only the machine can say what empty looks like. Answered
 		/// before the boot it matches nothing, so the answer falls through to the

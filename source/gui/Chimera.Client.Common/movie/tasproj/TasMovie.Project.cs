@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 using Newtonsoft.Json;
@@ -262,6 +263,51 @@ namespace Chimera.Client.Common
 
 		internal FileWriteResult WriteRecoverySnapshot(string path) => Write(path, isBackup: true);
 
+		// What the project last held, so a write that changes nothing does not put
+		// the movie and the branches in it again: the copy kept against a crash is
+		// written every few seconds while there is unsaved work, and putting a
+		// movie of a million frames and sixteen branches as long into it each time
+		// stopped the machine, longer the longer the movie (upstream 3a82b894,
+		// issue 744). _filledProject is which project object was filled; an
+		// identity change fills everything again, a save never does.
+		private EngineProject _filledProject;
+		private ulong _filledMovie;
+		private string _filledBranches;
+
+		// how many times a movie or a list of branches was put in the project, all
+		// told: what a test reads to see that a second write put nothing in
+		internal int ProjectFillsForTests { get; private set; }
+
+		/// <summary>
+		/// What makes the branches different, cheaply: each one's text, frame,
+		/// time, user data and markers, and its input by identity and length - a
+		/// branch's log is replaced rather than edited, as the recovery journal's
+		/// signature also relies on. Joining every branch's log on every write is
+		/// what this avoids (upstream 3a82b894, issue 744).
+		/// </summary>
+		private string BranchesSignature()
+		{
+			StringBuilder sb = new();
+			foreach (var branch in Branches)
+			{
+				sb.Append(branch.UserText).Append('\u0001')
+					.Append(branch.Frame).Append('\u0001')
+					.Append(branch.TimeStamp.Ticks).Append('\u0001')
+					.Append(branch.UserData is null ? "-" : "+").Append(branch.UserData).Append('\u0001')
+					.Append(branch.InputLog is null ? 0 : RuntimeHelpers.GetHashCode(branch.InputLog)).Append('\u0001')
+					.Append(branch.InputLog?.Count ?? 0).Append('\u0001');
+				if (branch.Markers is not null)
+				{
+					foreach (var marker in branch.Markers)
+					{
+						sb.Append(marker.Frame).Append(marker.WantsState ? '+' : '-').Append(marker.Message).Append('\u0001');
+					}
+				}
+				sb.Append('\u0002');
+			}
+			return sb.ToString();
+		}
+
 		/// <summary>Set for the duration of <see cref="SaveWithoutGreenzone"/>.</summary>
 		private bool _savingWithoutGreenzone;
 
@@ -471,10 +517,21 @@ namespace Chimera.Client.Common
 
 			// the input lump, exactly the [Input] block a movie file carries
 			var engineLog = ((EngineStringLog)Log).Engine;
-			engineLog.Key = string.IsNullOrEmpty(LogKey)
+			var logKey = string.IsNullOrEmpty(LogKey)
 				? LogEntryGenerator.GenerateLogKey(Session.MovieController.Definition)
 				: LogKey;
-			p.LogText = engineLog.Serialize(crlf: false);
+			// setting the same key would stamp a change the movie did not have
+			if (engineLog.Key != logKey) engineLog.Key = logKey;
+			var sameProject = ReferenceEquals(_filledProject, p);
+			// put in again only when it changed since it was last put there; the
+			// project keeps the text it was given, so a save with nothing new still
+			// writes the whole movie (upstream 3a82b894, issue 744)
+			if (!sameProject || engineLog.Changes != _filledMovie)
+			{
+				p.LogText = engineLog.Serialize(crlf: false);
+				_filledMovie = engineLog.Changes;
+				ProjectFillsForTests++;
+			}
 
 			p.MarkersClear();
 			foreach (var marker in Markers)
@@ -487,22 +544,29 @@ namespace Chimera.Client.Common
 				p.MarkerAdd(marker.Frame, marker.Message ?? "", marker.WantsState);
 			}
 
-			p.BranchesClear();
-			foreach (var branch in Branches)
+			var branches = BranchesSignature();
+			if (!sameProject || branches != _filledBranches)
 			{
-				p.BranchAdd(
-					branch.UserText ?? "",
-					branch.Frame,
-					branch.TimeStamp.ToString("o", CultureInfo.InvariantCulture),
-					JoinLogLines(branch.InputLog));
-				var index = p.BranchCount - 1;
-				if (branch.UserData is not null) p.SetBranchUserdata(index, branch.UserData);
-				if (branch.Markers is null) continue;
-				foreach (var marker in branch.Markers)
+				p.BranchesClear();
+				foreach (var branch in Branches)
 				{
-					p.BranchMarkerAdd(index, marker.Frame, marker.Message ?? "", marker.WantsState);
+					p.BranchAdd(
+						branch.UserText ?? "",
+						branch.Frame,
+						branch.TimeStamp.ToString("o", CultureInfo.InvariantCulture),
+						JoinLogLines(branch.InputLog));
+					var index = p.BranchCount - 1;
+					if (branch.UserData is not null) p.SetBranchUserdata(index, branch.UserData);
+					if (branch.Markers is null) continue;
+					foreach (var marker in branch.Markers)
+					{
+						p.BranchMarkerAdd(index, marker.Frame, marker.Message ?? "", marker.WantsState);
+					}
 				}
+				_filledBranches = branches;
+				ProjectFillsForTests++;
 			}
+			_filledProject = p;
 
 			// The piano roll as it is laid out - which columns, in what order and width, which way round,
 			// how lag is shown - is part of the work somebody set up, so it is in the project and not in

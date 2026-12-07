@@ -4463,3 +4463,53 @@ copy the screen from, as before.
 Not proved: the windows themselves were driven through their forms but not
 looked at by a person; nothing was run on Linux; and no real Sega CD BIOS was
 tried, since none may be committed or downloaded here.
+
+## A long seek slows down less as it goes (2026-12-07, upstream 9dec41d1)
+
+Once the greenzone's memory budget is full, every stored frame gives frames up,
+and two of the three things upstream found growing with the length of a run
+grew here too. Upstream measured them on a seek of 387,320 frames in Mesen with
+a 4 GB budget: on Linux 2,512 s against 2,531 s for the version before, 1 to 2
+frames a second faster once the budget was full, and choosing the frames to give
+up 37% cheaper; in a Windows 11 virtual machine a merge took 3.8 to 5.1 ms
+against 4.2 to 7.4, and storing a delta 1.5 to 2.1 ms against 1.55 to 3.3. The
+numbers are upstream's, on their machines.
+
+Which band a frame falls in is one division now (`bandOf`). It used to walk out
+from band 0, asking `bandEnd` where each band ends, with a division at every
+band. Choosing builds its index by asking the band of every stored frame, so
+that walk multiplied the whole index by the number of bands a history had
+reached. `test_greenzone_shape` compares the division with the walk at every
+distance to 400,000 frames, for seven spacings and goals a person can set, and
+at each side of every band's edge: 2,802,807 distances, all the same band. The
+check fails when a band above 30 is made to read wrong, which no earlier
+assertion in that test sees.
+
+On Windows a body of 16 KB or more is a region of the system now, where the line
+was at 64 KB (upstream de5e199d). A packed link of a light core is a few dozen
+KB, so those links still came from the C heap, which is the thing that had
+slowed down as the history aged. Off Windows both are the heap, unchanged.
+
+The third part does not apply here. Upstream's history composes merges on a
+helper thread of its own since issue 482, so the two bodies a merge replaced
+were given back there, and 9dec41d1 moved that free from the machine's thread to
+the merger's. This fork has no merge thread: `StateHistory::thinOne` composes in
+line, from `evict()`, on the thread that captures. There is nowhere else to hand
+the bodies to, so the cost upstream removed by moving the free is not removed
+here; what a merge frees is still freed on the capturing thread. Porting issue
+482 would be the way to it, and it is a bigger change than this one.
+
+Measured on this machine: the engine builds for Linux and for the Windows
+cross-build. `test_greenzone_shape` passes and prints the 2,802,807 distances; it
+was also broken on purpose once (`k` capped at 30) and failed at the new
+assertion. `meson test` is 29 of 31, the two failures being the known ones of
+this WSL checkout (`engine_sha1` and `engine_media`, which need a filesystem
+that behaves like ext4); the witness is 124 ok and 1 failed, `E:core-working`,
+its known timeout on the 9p share of this checkout.
+
+Not proved: no timing here at all - every millisecond above is upstream's, and
+nothing was run on real Windows hardware except the cross-build compiling. The
+free-counting check in upstream's `test_state_history` is not ported: it was
+written for a history whose merges happen on a helper, and here every block of
+16 KB or more is freed on the capturing thread, so it would fail by design.
+0fb70702 loosened that check afterwards; neither is here.

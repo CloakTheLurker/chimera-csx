@@ -101,7 +101,7 @@ private:
 };
 
 /* Where the history's bodies come from (upstream de5e199d, issue 718). On
- * Windows a block of 64 KB or more is a region of its own from the system
+ * Windows a block of 16 KB or more is a region of its own from the system
  * (VirtualAlloc), and a smaller one comes from the C heap; elsewhere every
  * block comes from the C heap. Windows' heap took longer to give out a delta's
  * half megabyte the more the history held, and a full greenzone holds a
@@ -419,7 +419,7 @@ private:
 	 * Whoever fills the bytes pays for touching them, which for a planned anchor
 	 * is the drainer rather than the emulation thread.
 	 *
-	 * And a body of 64 KB or more is not taken from the C heap on Windows
+	 * And a body of 16 KB or more is not taken from the C heap on Windows
 	 * (bigBlockNew, upstream de5e199d, issue 718). */
 	template <class T>
 	struct NoInit

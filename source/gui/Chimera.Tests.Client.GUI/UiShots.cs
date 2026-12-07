@@ -252,7 +252,7 @@ namespace Chimera.Tests.Client.GUI
 
 		/// <summary>
 		/// What is still not coming back, window by window, as a budget rather than
-		/// an exemption: these two are known and measured, and a regression that
+		/// an exemption: these are known and measured, and a regression that
 		/// makes them worse still fails.
 		///
 		/// The wizard's settings step is a PropertyGrid, whose rules and left
@@ -260,11 +260,22 @@ namespace Chimera.Tests.Client.GUI
 		/// controls that do not either. Both are a few thousand pixels of detail on
 		/// windows whose colours otherwise round-trip exactly; neither is the bug
 		/// this check was written for, and neither is fixed. See the theming notes.
+		///
+		/// The MCP server's log box is a multiline text box that is full once a
+		/// test before this one has used the server: its scrollbars are drawn with
+		/// the range they had when the text went in, which comes out as a disabled
+		/// stipple, and the theme switch makes the toolkit measure the text again
+		/// and draw them enabled. The strip is 16 pixels tall, the width of the
+		/// box's scrollbar, and measured 8861 pixels; the budget is the whole
+		/// strip, since how much of it differs depends on the longest line in the
+		/// log. Every colour in it is one of the window's own, and the rest of the
+		/// window rounds back exactly.
 		/// </summary>
 		private static readonly IReadOnlyDictionary<string, int> KnownResidue = new Dictionary<string, int>(StringComparer.Ordinal)
 		{
 			["wizard-3-settings"] = 4600,
 			["encode-video"] = 2200,
+			["mcp-server"] = 12200,
 		};
 
 		private static int Allowed(string name) => KnownResidue.TryGetValue(name, out var budget) ? budget : 40;

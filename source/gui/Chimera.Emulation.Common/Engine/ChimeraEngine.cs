@@ -658,6 +658,14 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_mcp_changes_allowed();
 
+		/// <summary>The tools the agent may not use, comma-separated (issue 732).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_mcp_tools_off(string names);
+
+		/// <summary>Every tool a window runs: name, area, whether it changes anything, whether it is on.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_mcp_tools();
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_mcp_pending();
 

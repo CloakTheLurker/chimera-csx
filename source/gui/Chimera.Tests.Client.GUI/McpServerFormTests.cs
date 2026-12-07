@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Chimera.Client.Common;
@@ -32,6 +34,7 @@ namespace Chimera.Tests.Client.GUI
 		public void StoppedAgain()
 		{
 			EngineMcp.Stop();
+			EngineMcp.SetToolsOff([]);
 			EngineMcp.SetName(null);
 		}
 
@@ -113,6 +116,134 @@ namespace Chimera.Tests.Client.GUI
 			form.RefreshNow();
 			Assert.IsTrue(form.AllowChanges);
 			Assert.IsFalse(config.McpAllowChanges);
+		}
+
+		/// <summary>
+		/// Choose Tools... (issue 732): every tool the window runs is shown in its area, ticked unless the
+		/// person turned it off, and the choice is remembered and applied every time the server is started.
+		/// </summary>
+		[TestMethod]
+		public void TheToolsCanBeChosenAndAreRemembered()
+		{
+			Config config = new();
+			using McpServerForm form = new(config);
+			form.Show();
+			var tools = EngineMcp.Tools();
+			Assert.IsTrue(tools.Count > 0);
+			Assert.AreEqual($"The agent may use all {tools.Count} tools.", form.ToolsSummaryText);
+
+			using (McpToolsForm dialog = new(tools, config.McpToolsOff))
+			{
+				Assert.AreEqual(0, dialog.ToolsOff.Count, "nothing is turned off at first");
+				// every tool the engine runs has a row of its own, in an area
+				dialog.SetAllAllowed(false);
+				CollectionAssert.AreEquivalent(tools.Select(tool => tool.Name).ToList(), dialog.ToolsOff.ToList());
+				dialog.SetAllAllowed(true);
+				dialog.SetToolAllowed("status", false);
+				CollectionAssert.AreEqual(new[] { "status" }, dialog.ToolsOff.ToArray());
+			}
+
+			// the choice is remembered, and applied at the next start
+			config.McpToolsOff = ["status", "read_memory"];
+			form.RefreshNow();
+			Assert.AreEqual($"The agent may use {tools.Count - 2} of the {tools.Count} tools.", form.ToolsSummaryText);
+			Assert.IsFalse(form.ToolAllowed("status"), "stopped, the remembered choice is what the next start applies");
+			form.Toggle();
+			Assert.IsFalse(form.ToolAllowed("status"), "the engine was told");
+			Assert.IsTrue(form.ToolAllowed("list_markers"));
+			Assert.IsTrue(EngineMcp.Tools().Single(tool => tool.Name == "status").On is false);
+			Assert.IsTrue(EngineMcp.Tools().Single(tool => tool.Name == "read_memory").On is false);
+			StringAssert.Contains(form.LogText, $"the agent may use {tools.Count - 2} of the {tools.Count} tools");
+		}
+
+		/// <summary>
+		/// The whole way for a turned-off tool (issue 732): the real chimera-mcp is given the shorter list
+		/// from the first tools/list, a call of a tool that is off is refused with where to turn it on, and
+		/// a person turning it back on while the agent is connected has the agent told the list changed.
+		/// </summary>
+		[TestMethod]
+		public void TheAgentIsGivenOnlyTheToolsAPersonLetsItUse()
+		{
+			var program = BuiltProgram();
+			if (program is null) Assert.Inconclusive("chimera-mcp is not built (meson compile -C build/meson-linux && meson install -C build/meson-linux)");
+
+			Config config = new() { McpToolsOff = ["status"] };
+			using McpServerForm form = new(config);
+			form.Show();
+			form.Toggle();
+
+			ProcessStartInfo start = new(program!)
+			{
+				RedirectStandardInput = true,
+				RedirectStandardOutput = true,
+				UseShellExecute = false,
+			};
+			start.Environment["CHIMERA_MCP_NAME"] = PipeName;
+			using var agent = Process.Start(start)!;
+			System.Collections.Concurrent.BlockingCollection<string> lines = [];
+			var reader = System.Threading.Tasks.Task.Run(() =>
+			{
+				string? line;
+				while ((line = agent.StandardOutput.ReadLine()) is not null) lines.Add(line);
+				lines.CompleteAdding();
+			});
+			try
+			{
+				// the next line the agent's program writes, while this thread is the main loop
+				string? NextLine(int timeoutMs)
+				{
+					var watch = Stopwatch.StartNew();
+					while (watch.ElapsedMilliseconds < timeoutMs)
+					{
+						if (lines.TryTake(out var line, 5)) return line;
+						while (EngineMcp.Pending && EngineMcp.Service(System.IntPtr.Zero, System.IntPtr.Zero, -1, "{\"project\":\"the ui test\"}",
+							out var id, out var tool, out var arguments))
+						{
+							var text = McpHostTools.Run(null, null, tool, arguments, out var isError);
+							EngineMcp.Answer(System.IntPtr.Zero, id, text ?? "", isError);
+						}
+					}
+					return null;
+				}
+				JObject Ask(string json)
+				{
+					agent.StandardInput.WriteLine(json);
+					agent.StandardInput.Flush();
+					var reply = NextLine(20000);
+					Assert.IsNotNull(reply, "chimera-mcp did not answer: " + json);
+					return JObject.Parse(reply!);
+				}
+				string TextOf(JObject reply) => (string) reply["result"]!["content"]![0]!["text"]!;
+				List<string> NamesOf(JObject reply) => reply["result"]!["tools"]!.Select(tool => (string) tool["name"]!).ToList();
+
+				Ask("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\","
+					+ "\"capabilities\":{},\"clientInfo\":{\"name\":\"ui test agent\",\"version\":\"7\"}}}");
+				// the first tools/list already holds only what a person lets it use
+				var listed = Ask("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}");
+				CollectionAssert.DoesNotContain(NamesOf(listed), "status");
+				CollectionAssert.Contains(NamesOf(listed), "list_markers");
+
+				var refused = Ask("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":{}}}");
+				Assert.IsTrue((bool) refused["result"]!["isError"]!);
+				StringAssert.Contains(TextOf(refused), "turned off");
+				StringAssert.Contains(TextOf(refused), "Choose Tools");
+
+				// the person turns it back on while the agent is connected: the agent is told, and lists again
+				EngineMcp.SetToolsOff([]);
+				var note = NextLine(5000);
+				Assert.IsNotNull(note, "the agent was not told the list changed");
+				Assert.AreEqual("notifications/tools/list_changed", (string) JObject.Parse(note!)["method"]!);
+				var again = Ask("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/list\"}");
+				CollectionAssert.Contains(NamesOf(again), "status");
+				var ran = Ask("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":{}}}");
+				Assert.IsFalse((bool) ran["result"]!["isError"]!);
+				StringAssert.Contains(TextOf(ran), "\"machine_open\":false");
+			}
+			finally
+			{
+				if (!agent.HasExited) agent.Kill();
+				reader.Wait(2000);
+			}
 		}
 
 		[TestMethod]

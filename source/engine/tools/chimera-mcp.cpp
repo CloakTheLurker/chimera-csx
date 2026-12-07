@@ -158,6 +158,21 @@ int main(int argc, char **argv)
 		});
 	}
 	std::string client;
+	/* With a window: what it lists is what the agent's program is given, and
+	 * a person may turn tools on or off in it while the agent is connected
+	 * (issue 732). It is reached at the first line, so that the first
+	 * tools/list already holds the window's own list. */
+	if (!windowless)
+	{
+		chimera::mcpSetWindowListing([&link] { return link.windowTools(); },
+			[&link, &client] {
+				link.setClient(client);
+				std::string error;
+				link.greetNow(error);
+				/* nothing has been listed yet: there is no change to tell of */
+				link.takeToolsChanged();
+			});
+	}
 	const chimera::McpRunner run = [&](const std::string &tool, const std::string &arguments, const std::atomic<bool> &cancelled)
 	{
 		if (!windowless)
@@ -195,6 +210,14 @@ int main(int argc, char **argv)
 	{
 		/* every call on a thread of its own: a slow one holds up no other line (issue 693) */
 		chimera::McpServer server(run, write, &client);
+		/* the window's list changed under the agent's program, which may not
+		 * itself have a line on its way: it is told now, and lists again
+		 * (issue 732) */
+		if (!windowless)
+			link.onToolsChanged([&link, &server] {
+				link.takeToolsChanged();
+				server.send("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}");
+			});
 		std::string line;
 		while (std::getline(std::cin, line))
 		{
@@ -205,6 +228,7 @@ int main(int argc, char **argv)
 		}
 		/* the input ended: the agent's program has gone; the calls still
 		 * running are waited for (their answers go nowhere) */
+		link.onToolsChanged(nullptr);
 	}
 	if (machineThread.joinable())
 	{

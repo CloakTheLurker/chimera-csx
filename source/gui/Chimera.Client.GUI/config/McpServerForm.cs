@@ -25,6 +25,7 @@ namespace Chimera.Client.GUI
 		private readonly Label _state;
 		private readonly Button _startStop;
 		private readonly CheckBox _allowChanges;
+		private readonly Label _toolsSummary;
 		private readonly TextBox _setup;
 		private readonly TextBox _log;
 		private readonly Label _note;
@@ -97,6 +98,26 @@ namespace Chimera.Client.GUI
 			Label allowNote = Caption("Remembered, and applied every time the server is started. While it is off the agent can only look.", margin + UIHelper.ScaleX(18), y, width - UIHelper.ScaleX(18));
 			y += UIHelper.ScaleY(30);
 
+			// which tools the agent may use (issue 732): remembered like the tick above, and
+			// applied whenever the server is started
+			Button chooseTools = new()
+			{
+				Anchor = AnchorStyles.Top | AnchorStyles.Left,
+				Location = new(margin, y),
+				Size = new(buttonWidth, buttonHeight),
+				Text = "Choose Tools...",
+			};
+			chooseTools.Click += (_, _) => ChooseTools();
+			_toolsSummary = new Label
+			{
+				Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+				AutoEllipsis = true,
+				AutoSize = false,
+				Location = new(margin + buttonWidth + margin, y + UIHelper.ScaleY(5)),
+				Size = new(width - buttonWidth - margin, UIHelper.ScaleY(18)),
+			};
+			y += UIHelper.ScaleY(34);
+
 			Label setupLabel = Caption("To set up an agent, once: give it this command. This one is for Claude Code; other programs run the same file as an MCP server.", margin, y, width);
 			y += UIHelper.ScaleY(22);
 			_setup = new TextBox
@@ -158,7 +179,7 @@ namespace Chimera.Client.GUI
 				Text = "Close",
 			};
 			close.Click += (_, _) => Close();
-			Controls.AddRange([ intro, _state, _startStop, _allowChanges, allowNote, setupLabel, _setup, copy, logLabel, _log, save, _note, close ]);
+			Controls.AddRange([ intro, _state, _startStop, _allowChanges, allowNote, chooseTools, _toolsSummary, setupLabel, _setup, copy, logLabel, _log, save, _note, close ]);
 			CancelButton = close;
 			ResumeLayout();
 
@@ -199,6 +220,31 @@ namespace Chimera.Client.GUI
 		/// <summary>The log as shown, with plain line ends.</summary>
 		public string LogText => _log.Text.Replace("\r\n", "\n");
 
+		/// <summary>How many tools the agent may use, beside the Choose Tools button.</summary>
+		public string ToolsSummaryText => _toolsSummary.Text;
+
+		/// <summary>
+		/// Whether an agent may use a tool, by name: what the server is told, or what the next start
+		/// will tell it (issue 732).
+		/// </summary>
+		public bool ToolAllowed(string name)
+			=> EngineMcp.State is not EngineMcp.ServerState.Stopped
+				? EngineMcp.Tools().FirstOrDefault(tool => tool.Name == name)?.On ?? false
+				: !_config.McpToolsOff.Contains(name);
+
+		/// <summary>
+		/// Tools &gt; MCP Server... &gt; Choose Tools...: the person ticks which tools the agent may use.
+		/// The choice is applied to the engine, and remembered for every later start.
+		/// </summary>
+		public void ChooseTools()
+		{
+			using McpToolsForm dialog = new(EngineMcp.Tools(), _config.McpToolsOff);
+			if (dialog.ShowDialog(this) is not DialogResult.OK) return;
+			_config.McpToolsOff = [.. dialog.ToolsOff];
+			EngineMcp.SetToolsOff(_config.McpToolsOff);
+			RefreshNow();
+		}
+
 		/// <summary>The line under the log.</summary>
 		public string NoteText => _note.Text;
 
@@ -209,7 +255,12 @@ namespace Chimera.Client.GUI
 			if (EngineMcp.State is EngineMcp.ServerState.Stopped)
 			{
 				if (!EngineMcp.Start(out var error)) _startError = error;
-				else EngineMcp.ChangesAllowed = _config.McpAllowChanges;
+				else
+				{
+					EngineMcp.ChangesAllowed = _config.McpAllowChanges;
+					// the tools as the person left them, from the first tools/list the agent asks for
+					EngineMcp.SetToolsOff(_config.McpToolsOff);
+				}
 			}
 			else
 			{
@@ -242,6 +293,17 @@ namespace Chimera.Client.GUI
 				_allowChanges.Checked = allowed;
 				_showing = false;
 			}
+
+			// which tools the agent may use: the engine's while it is started, the remembered choice
+			// while it is stopped, as with the tick box above (issue 732)
+			var tools = EngineMcp.Tools();
+			var off = state is not EngineMcp.ServerState.Stopped
+				? tools.Count(tool => !tool.On)
+				: tools.Count(tool => _config.McpToolsOff.Contains(tool.Name));
+			var summary = off is 0
+				? $"The agent may use all {tools.Count} tools."
+				: $"The agent may use {tools.Count - off} of the {tools.Count} tools.";
+			if (_toolsSummary.Text != summary) _toolsSummary.Text = summary;
 
 			var total = EngineMcp.LogTotal;
 			if (total == _logShown) return;

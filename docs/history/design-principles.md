@@ -4612,3 +4612,70 @@ Measured on this machine: a copy of a 100,000-frame movie with one two-frame bra
 
 Not tried: a real crash with the new files, and the time a copy takes on a movie of a million frames while it is being edited; what was measured here is the size.
 
+## Which tools an agent may use (2026-12-07, upstream fc5bf53d, issue 732)
+
+The server offered an agent every tool the window runs, and the only choice a
+person had was to allow changes for all of them or none. Upstream's change gives
+each tool its own switch: one that is off is not listed to the agent's program,
+and a call of it is refused with the place to turn it on. The owner decided it
+upstream (issue 732).
+
+This fork answers `tools/list` in `chimera-mcp` itself, so the port brings the
+window's list exchange that upstream had added for issue 571 as well:
+
+- The engine says which area of Chimera a tool is for (`mcpToolGroup`, from the
+  `kToolGroups` table) and keeps the names a person turned off
+  (`ce_mcp_tools_off`). `ce_mcp_tools` lists the window's tools with their area,
+  whether they change anything and whether they are on. The off list is what is
+  kept, so a tool added later is offered until someone turns it off. The window
+  refuses a call of a tool that is off with a sentence naming Choose Tools...,
+  which catches a program that listed the tools before they were turned off, or
+  one written before there was a list to keep to.
+- The window's greeting carries its list (`definitions`). `chimera-mcp` reaches
+  the window at the agent's first line, `initialize`, so the first `tools/list`
+  is already the shorter one; `mcpSetWindowListing` makes `tools/list` the
+  window's while one answers, and a tool the window lists but this program does
+  not know goes to the window to run. With no window answering, the list is this
+  program's own, as before.
+- A person may turn tools off while an agent is connected. The window sends its
+  list again, and `McpLink` writes `notifications/tools/list_changed` at once
+  rather than with the next line: with no call in flight there may be no next
+  line for a while. The link's own thread writes it, through `McpServer::send`,
+  which takes the same lock as every other line.
+- The window half is new C#: Tools > MCP Server... has Choose Tools..., every
+  tool the window runs in its area with a tick box each, Allow All and Allow
+  None, and a line saying how many of how many the agent may use. The choice is
+  kept in `Config.McpToolsOff`, a list of names, and applied whenever the server
+  is started, by the Start button and by `--mcp-server` alike. The windowless
+  mode is not governed by it: it has no window to ask.
+
+Measured on this machine: the engine builds for Linux and for the Windows
+cross-build, and the C# builds with no new warning. In `test_mcp`, `theProtocol`
+holds a window's list, a tool this program does not know, and a tool the window
+does not list passing through to it; `toolsTurnedOff` holds the list, the
+refusal, the change note once, and a second program's first `tools/list`
+without the tool. Both new checks were broken on purpose once and failed: the
+greeting removed at `initialize`, and the change note read as not there.
+
+The interface tests are 454, 453 passed and 1 skipped, and the managed ones are
+909 across the three projects, 708 of 710 in the project that touches this (2
+skipped), 0 failed. On Windows, the MCP window's 8 tests pass on .NET Framework
+WinForms, the new dialog and the real `chimera-mcp.exe` among them, and the two
+contract classes are 28 of 28. `meson test` one test at a time is 28 passed, 2
+failed and 1 timed out: `engine_sha1` and `engine_media` are the known failures
+of this `/mnt/c` checkout, and `engine_state_history` hit the suite's 30 second
+limit and passed alone with `--timeout-multiplier 20`. The witness is 124 passed
+and 1 failed, `E:core-working` stopped at its time limit (rc=124), its known
+failure on the 9p share.
+
+One test needed a budget: the MCP window's screenshot check now fails without
+one, because a log box that is full draws its scrollbars differently after a
+theme has been on and off - 8861 pixels in a 16 pixel strip - and this change is
+what fills the box, earlier tests having left lines in the engine's log. The
+strip is every one of the window's own colours, and the rest of the window
+rounds back exactly; `KnownResidue` says so and still fails a bigger change.
+
+Not proved: no assistant program besides the test's own `chimera-mcp` was
+driven, and nobody clicked the dialog on a desktop; it was photographed by the
+screenshot check and driven by the interface tests, on Mono and on Windows'
+WinForms.

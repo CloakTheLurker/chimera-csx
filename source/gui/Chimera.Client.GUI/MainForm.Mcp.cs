@@ -283,6 +283,8 @@ namespace Chimera.Client.GUI
 			{
 				// the tick box as it was left, or --mcp-allow-changes, which ticks it for a run nobody clicks in
 				EngineMcp.ChangesAllowed = Config.McpAllowChanges || _argParser.mcpAllowChanges;
+				// and the tools as they were left in Choose Tools... (issue 732)
+				EngineMcp.SetToolsOff(Config.McpToolsOff);
 				Console.WriteLine($"[mcp] the server is started at {EngineMcp.Endpoint}");
 				UpdateWindowTitle();
 			}

@@ -501,13 +501,12 @@ was measured for it.
 
 ### The short answer
 
-- **Engine candidates: eight.** Four are the MCP pipe's: a client counting any
+- **Engine candidates: seven.** Four are the MCP pipe's: a client counting any
   bytes as proof the window is alive, a greeting answered by another client, a
   call held up for ever behind its own send, and a send that never gave up on a
   Mac. One is the long seek's cost as a movie grows (#727). One is `polled`
   becoming an option (#709), which this fork took as always given with the #691
   port. One is the project copy no longer rewriting an unchanged movie (#744).
-  One is the tools an agent may use (#732).
 - **Window candidates: three commits.** The crash copy becoming a setting that
   writes only what changed (#746), the core-stopped text (#745), and four of the
   ten window issues in 039e9f0d: a branch's number never reused (#733), the
@@ -546,7 +545,7 @@ was measured for it.
 | 496a47da | fix(ui): the counters over the picture cost the same on a long movie (#734) | not here (a stored frame and the core's own lag count) |
 | 039e9f0d | fix(window): ten window issues: layout, numbers, menus, Turbo seek, branch names, no-core note (#729 #733 #736-#743) | partly: #733, #736, #738 and #739 are C#; six are Qt |
 | 4adf66f7 | docs(cores): the QEMU core, an IBM PC compatible (#728) | owner's (roster) |
-| fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | candidate (engine; the dialog is new C#) |
+| fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | in (the engine's list, the refusal and the change note; the C# Choose Tools dialog) |
 | f269f7f6 | docs(cores): the MAME home-systems core runs the Funtech Super A'Can (#640) | already here (60d0a904) |
 | 0fb70702 | test(history): the check on where merged states are freed leaves room for the other helpers (#727) | port with 9dec41d1 (test) |
 | 6c75cc45 | feat(mcp): get_input and set_input give 'polled' only when asked (#709) | candidate (engine and the agent) |
@@ -602,10 +601,13 @@ was measured for it.
   when they changed, and the copy shares their text.
 - **fc5bf53d, choosing the tools.** A list of the server's 54 tools with a tick
   box each; an unticked tool is not listed to an agent and a call of it is
-  refused with where to turn it on; the list is kept as `mcp.toolsOff` and sent
-  again when it changes (`notifications/tools/list_changed`). The engine half is
-  portable; the window half is a dialog this fork does not have, and a new
-  setting is the owner's to allow.
+  refused with where to turn it on; the list is sent again when it changes
+  (`notifications/tools/list_changed`). It is in: the engine keeps the tools a
+  person turned off and says each tool's area (`ce_mcp_tools_off`,
+  `ce_mcp_tools`), the window's greeting carries its own list, and
+  Tools > MCP Server... has Choose Tools..., grouped by area. This fork keeps
+  the choice in `Config.McpToolsOff`; upstream keeps it in its own settings
+  file.
 - **0effb5f3, the crash copy as a setting.** TAStudio Settings gains "Crash copy
   every ... seconds", 60 by default where it was 5, and 0 keeping none. Each copy
   after the first writes only the rest of the project

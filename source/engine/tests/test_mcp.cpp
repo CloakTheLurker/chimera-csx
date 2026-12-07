@@ -171,6 +171,9 @@ void theProtocol()
 	assert(cJSON_GetObjectItemCaseSensitive(r, "id")->valuedouble == 1);
 	assert(std::strcmp(cJSON_GetObjectItemCaseSensitive(result, "protocolVersion")->valuestring, "2024-11-05") == 0);
 	assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(result, "capabilities"), "tools") != nullptr);
+	/* with no window reached there is no list of its to change (issue 732) */
+	assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
+		cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(result, "capabilities"), "tools"), "listChanged")));
 	assert(std::strcmp(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(result, "serverInfo"), "name")->valuestring, "chimera") == 0);
 	assert(client == "Test Agent 3.1");
 	cJSON_Delete(r);
@@ -215,7 +218,46 @@ void theProtocol()
 		const cJSON *readOnly = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(tool, "annotations"), "readOnlyHint");
 		assert(cJSON_IsBool(readOnly) && (cJSON_IsTrue(readOnly) != 0) == !table[i].changes);
 		assert(chimera::mcpFindTool(table[i].name) == &table[i]);
+		/* every tool is in an area of the window a person chooses by (issue 732) */
+		assert(std::strcmp(chimera::mcpToolGroup(table[i].name), "other") != 0);
 	}
+	cJSON_Delete(r);
+
+	/* a window's own list is what the agent's program is given while one is
+	 * connected: fewer tools than this program has - a person turned some
+	 * off - and ones it does not know (issue 732) */
+	int greeted = 0;
+	const char *windowList = "[{\"name\":\"status\",\"description\":\"where the machine is\",\"inputSchema\":{\"type\":\"object\"}},"
+		"{\"name\":\"a_tool_of_a_newer_window\",\"description\":\"one this program does not know\",\"inputSchema\":{\"type\":\"object\"}}]";
+	chimera::mcpSetWindowListing([&] { return std::string(windowList); }, [&] { greeted++; });
+	r = reply("{\"jsonrpc\":\"2.0\",\"id\":34,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}", execute);
+	/* the window is reached at the introduction, so that the list the agent
+	 * asks for next is the window's */
+	assert(greeted == 1);
+	const cJSON *capabilities = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "result"), "capabilities");
+	assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(capabilities, "tools"), "listChanged")));
+	cJSON_Delete(r);
+	r = reply("{\"jsonrpc\":\"2.0\",\"id\":35,\"method\":\"tools/list\"}", execute);
+	const cJSON *fromWindow = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "result"), "tools");
+	assert(cJSON_GetArraySize(fromWindow) == 2);
+	assert(std::strcmp(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(fromWindow, 0), "name")->valuestring, "status") == 0);
+	assert(std::strcmp(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(fromWindow, 1), "name")->valuestring, "a_tool_of_a_newer_window") == 0);
+	cJSON_Delete(r);
+	/* a tool this program does not know is the window's to run, and one it
+	 * knows but the window does not list still goes to the window, which says
+	 * it is turned off there */
+	seenTool.clear();
+	r = reply("{\"jsonrpc\":\"2.0\",\"id\":36,\"method\":\"tools/call\",\"params\":{\"name\":\"a_tool_of_a_newer_window\",\"arguments\":{}}}", execute);
+	assert(seenTool == "a_tool_of_a_newer_window");
+	cJSON_Delete(r);
+	seenTool.clear();
+	r = reply("{\"jsonrpc\":\"2.0\",\"id\":37,\"method\":\"tools/call\",\"params\":{\"name\":\"add_marker\",\"arguments\":{\"frame\":1}}}", execute);
+	assert(seenTool == "add_marker");
+	cJSON_Delete(r);
+	/* no window reached any more: the program's own tools again */
+	chimera::mcpSetWindowListing(nullptr);
+	r = reply("{\"jsonrpc\":\"2.0\",\"id\":38,\"method\":\"tools/list\"}", execute);
+	assert(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "result"), "tools")) == static_cast<int>(windowed.size()));
 	cJSON_Delete(r);
 
 	/* a tool for where there is no window does not exist here, and nothing is run */
@@ -487,8 +529,87 @@ void theServer()
 	ce_mcp_stop();
 }
 
-/* What one line written to the agent's program says: its id as JSON ("" for
- * none), whether it is an error result, its first text, and its method. */
+/* A person turns tools off in the window (issue 732): the window's list no
+ * longer holds them, a call of one is refused with the place to turn it on,
+ * the agent's program is told the list changed, and a program that connects
+ * afterwards is given the shorter list from its first tools/list. */
+void toolsTurnedOff()
+{
+	const char *error = nullptr;
+	ce_mcp_stop();
+	assert(ce_mcp_start(&error) == 1);
+	{
+		chimera::McpLink link;
+		link.setClient("Test Agent 3.1");
+		/* the greeting carries the window's list: every tool the engine runs
+		 * for a window, and none of those for where there is no window */
+		chimera::McpResult result = callThroughServer(link, "status", "{}");
+		assert(!result.isError);
+		const std::string before = link.windowTools();
+		assert(has(before, "\"name\":\"status\"") && has(before, "\"name\":\"read_memory\""));
+		assert(!has(before, "open_game"));
+		/* the menu a person chooses from says each tool's area and whether it
+		 * is on */
+		const std::string menu = ce_mcp_tools();
+		assert(has(menu, "\"name\":\"status\"") && has(menu, "\"group\":\"status\"") && has(menu, "\"on\":true"));
+		assert(has(menu, "\"name\":\"read_memory\"") && has(menu, "\"group\":\"memory\""));
+
+		ce_mcp_tools_off("status, read_memory");
+		const std::string off = ce_mcp_tools();
+		assert(has(off, "\"name\":\"status\"") && has(off, "\"on\":false"));
+		assert(has(off, "\"name\":\"read_memory\"") && has(off, "\"on\":false"));
+		result = callThroughServer(link, "status", "{}");
+		assert(result.isError && has(textOf(result), "turned off") && has(textOf(result), "Choose Tools"));
+		result = callThroughServer(link, "read_memory", "{\"domain\":\"RAM\",\"address\":0}");
+		assert(result.isError && has(textOf(result), "turned off"));
+		/* one that is still on runs */
+		result = callThroughServer(link, "list_markers", "{}", "{\"markers\":[]}");
+		assert(!result.isError);
+		/* and the window's list is now the one without them */
+		const std::string after = link.windowTools();
+		assert(!has(after, "\"name\":\"status\"") && !has(after, "\"name\":\"read_memory\""));
+		assert(has(after, "\"name\":\"list_markers\""));
+		/* the agent's program is told the list changed, once */
+		assert(link.takeToolsChanged());
+		assert(!link.takeToolsChanged());
+	}
+	/* the first program has gone: another is given the shorter list at once,
+	 * so its first tools/list already holds only what a person lets it use */
+	const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+	while (ce_mcp_state() != CE_MCP_WAITING && std::chrono::steady_clock::now() < until)
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	assert(ce_mcp_state() == CE_MCP_WAITING);
+	{
+		chimera::McpLink fresh;
+		fresh.setClient("Another Agent");
+		std::string why;
+		assert(fresh.greetNow(why));
+		assert(!has(fresh.windowTools(), "\"name\":\"status\""));
+		assert(has(fresh.windowTools(), "\"name\":\"list_markers\""));
+		fresh.takeToolsChanged();
+		chimera::mcpSetWindowListing([&fresh] { return fresh.windowTools(); });
+		const chimera::McpExecutor execute = [](const std::string &tool, const std::string &) {
+			chimera::McpResult ran;
+			ran.content = chimera::mcpTextContent("ran " + tool);
+			return ran;
+		};
+		cJSON *r = reply("{\"jsonrpc\":\"2.0\",\"id\":40,\"method\":\"tools/list\"}", execute);
+		const cJSON *tools = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "result"), "tools");
+		assert(cJSON_GetArraySize(tools) > 0);
+		for (int i = 0; i < cJSON_GetArraySize(tools); i++)
+		{
+			const cJSON *name = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(tools, i), "name");
+			assert(std::strcmp(name->valuestring, "status") != 0 && std::strcmp(name->valuestring, "read_memory") != 0);
+		}
+		cJSON_Delete(r);
+		chimera::mcpSetWindowListing(nullptr);
+		chimera::mcpSetLocal(false);
+	}
+	/* nothing else in these tests is turned off */
+	ce_mcp_tools_off("");
+	assert(!has(ce_mcp_tools(), "\"on\":false"));
+	ce_mcp_stop();
+}
 struct Said
 {
 	std::string id, text, method, token;
@@ -1087,6 +1208,7 @@ int main()
 	thePipe();
 	theProtocol();
 	theServer();
+	toolsTurnedOff();
 	slowCalls();
 	aCallThatEnds();
 	aCallBesideOneThatEnds();

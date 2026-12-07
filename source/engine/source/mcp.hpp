@@ -84,6 +84,20 @@ void mcpSetLocal(bool local);
 const McpTool *mcpTools(size_t &count);
 const McpTool *mcpFindTool(const std::string &name);
 
+/* The area of Chimera a tool belongs to, as the window groups them when a
+ * person chooses which an agent may use (issue 732): "status", "movie",
+ * "branches", "memory", "search", "lua" or "projects"; "other" for one that
+ * is in no area yet. */
+const char *mcpToolGroup(const std::string &name);
+
+/* The tools the connected window lists, as the JSON array of their
+ * definitions, or "" when there is none. A window lists what a person lets an
+ * agent use, so it may hold fewer than this program's own tools and ones it
+ * does not know (issue 732). chimera-mcp sets it before its first line, and
+ * `greet` reaches the window once, at that line, so that the first tools/list
+ * already holds the window's own list. */
+void mcpSetWindowListing(std::function<std::string()> tools, std::function<void()> greet = nullptr);
+
 /* What a tool call ends with: the MCP "content" array as JSON text, and
  * whether it is an error. */
 struct McpResult
@@ -163,6 +177,9 @@ public:
 
 	/* one line from the agent's program */
 	void line(const std::string &line);
+	/* a line of the server's own to the agent's program, a notification,
+	 * written between the others (issue 732) */
+	void send(const std::string &line);
 	/* how often a call with a progress token is said to be running, in ms */
 	void setProgressEvery(int ms);
 	/* how many calls may run at once; one more is answered with an error */
@@ -207,6 +224,25 @@ public:
 	 * where it is when it moves the machine (issue 693) */
 	McpResult call(const std::string &tool, const std::string &argumentsJson, const std::atomic<bool> *cancelled = nullptr);
 
+	/* Brings the window's list in now, rather than with the first call, so
+	 * that the tools the agent's program is given already hold only what a
+	 * person lets it use (issue 732). False, with why, when no window
+	 * answers; the list is this program's own then. */
+	bool greetNow(std::string &error);
+	/* The tools the connected window lists, as JSON, or "" when none is
+	 * connected: what it runs, which may be fewer than this program's own -
+	 * a person turned some off - and may hold ones this program does not know
+	 * (issue 732). Held from the window's greeting and its later notes. */
+	std::string windowTools();
+	/* The window's list is not what it was the last time this was asked:
+	 * once. */
+	bool takeToolsChanged();
+	/* Run on the link's own thread, without its lock, when the window sends
+	 * its tools again while it is reached: a person turned some on or off in
+	 * it (issue 732). nullptr for nothing; set to nullptr, no run of the one
+	 * before is under way any more. */
+	void onToolsChanged(std::function<void()> run);
+
 	/* how long a call may wait for Chimera to take it up, and (in Chimera) how
 	 * old a waiting call may be and still be run. The second is the shorter,
 	 * so a call the agent was told had failed is never run afterwards. */
@@ -242,6 +278,16 @@ private:
 	std::map<uint64_t, Waiting *> waiting;
 	std::string client;
 	uint64_t nextId = 1;
+	/* the window's tools as it last listed them, and whether they are not
+	 * what they were before them (issue 732) */
+	std::string windowDefinitions;
+	bool toolsChanged = false;
+	/* onToolsChanged's, under a lock of its own, which is held while it runs */
+	std::mutex toolsNotifyLock;
+	std::function<void()> toolsNotify;
+	/* with the lock held: the window's tools as it lists them now, and
+	 * toolsChanged set when they are not what was listed before them */
+	void takeDefinitions(const std::string &json);
 	void io();
 	/* ioThread's, with the lock held */
 	bool greetWindow(std::string &error);

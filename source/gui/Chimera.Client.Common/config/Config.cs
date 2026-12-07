@@ -232,6 +232,12 @@ namespace Chimera.Client.Common
 		public bool McpAllowChanges { get; set; }
 
 		/// <summary>
+		/// The tools an agent may not use, by name, as the person last left them in Tools &gt; MCP
+		/// Server... &gt; Choose Tools..., and applied whenever the server is started (issue 732).
+		/// </summary>
+		public List<string> McpToolsOff { get; set; } = [];
+
+		/// <summary>
 		/// How much memory one compile session is counted at, in GB (Tools &gt; Pre-Compiled
 		/// Modules; chimera issue 259). The engine runs as many sessions side by side as the
 		/// machine can give this much each. 8 is what one RPCS3 session was measured to hold.

@@ -65,12 +65,24 @@ One dialog, usable at any time while Chimera runs:
 - **Start / Stop.** The server always starts stopped when Chimera starts; its state is never remembered. Stopping it ends any call in progress with an error to the agent.
 - **State.** Stopped, waiting for an agent, or connected, with the name and version the agent's program gives.
 - **Allow the agent to make changes.** A tick box, remembered and applied every time the server is started (user-decided, 2026-10-22, issue 355; it was off at every start, and an agent's run stopped at its first change until someone ticked it again). Unticked, the agent can only look. Ticked, it may edit input, move the playback position, write memory, and save and close the project.
+- **Choose Tools...** A list of the tools this window runs, in the areas of Chimera they belong to, with a tick box for each: what the agent may use. Remembered and applied every time the server is started, as the tick above is (issue 732; see below).
 - **The log.** One line per call: time, tool, arguments (shortened), result or error, how long it took. It can be saved to a file.
 - **The set-up line** to paste into the agent, with a button to copy it.
 
 While the server is started the main window's title says "MCP server started" and the menu item's icon carries a green dot, so it cannot be left on unnoticed. Closing the dialog does not stop the server; closing Chimera does.
 
 Chimera started with `--mcp-server` starts the server at launch, as pressing Start does, and `--mcp-allow-changes` beside it ticks the box for that run without remembering it. They exist for runs nobody clicks in (the tests use them). Nothing else starts the server, and only the person's own tick is remembered.
+
+## Which tools an agent may use
+
+A person may turn tools off, and then the agent is not offered them at all (issue 732): the list it is given is the window's own, not the full table `chimera-mcp` carries. The choice is kept in `Config.McpToolsOff`, by name, and applied whenever the server is started - by the window's Start button and by `--mcp-server` alike.
+
+- The tools are grouped by what they are for: status and the picture, input and frames, branches and markers, memory and registers, searching memory, Lua, and projects, movies and cores. Every tool is in one of them; the engine says which (`ce_mcp_tools`, whose `group` comes from `mcpToolGroup`).
+- `chimera-mcp` asks the window for its list at the agent's first line (`initialize`), so the first `tools/list` the agent makes is already the shorter one. With no window answering, the list is the full table, as before.
+- A call of a tool that is off is refused, and the refusal names the place to turn it on: Tools > MCP Server... > Choose Tools.... An agent's program that listed the tools before they were turned off, or one written before there was a list to keep to, gets that sentence instead of the work.
+- When the list changes while an agent is connected, the window sends it again and `chimera-mcp` writes `notifications/tools/list_changed` to the agent's program, which then lists again. Nothing else about the connection changes.
+- The windowless mode is not governed by this: `chimera-mcp --cores` has its own list of the tools that run a machine of its own, and no window to ask.
+
 
 ## What protects the person's work
 
@@ -218,6 +230,7 @@ It downloads nothing. Games and firmware are the user's own files.
 - The shared project-opening call: the existing tests must give the same results as before, since `chimera-run` and the window both open every project through it. That includes the test that runs the whole product with the synthetic core (`tests/synth/`) and the interface tests.
 - The server in the window, in the interface tests: start it, connect as an agent's program would, read input and memory and compare with what the window itself shows; with the tick box off an edit is refused; with it on an edit appears in the piano roll, a branch was saved first, and undo removes it; stopping the server ends the connection.
 - The windowless mode: play a known movie through the tools and compare the memory, byte for byte, with what `chimera-run` produces for it.
+- Choosing the tools (issue 732), in the interface tests: every tool the window runs has a row, unticking one and starting the server turns it off in the engine, and a real `chimera-mcp` is given the shorter list at its first `tools/list`; a call of a turned-off tool is refused with where to turn it on, and turning it back on while the agent is connected makes the program write `notifications/tools/list_changed` and list again. In the engine's tests: a window's list is what is listed, a tool this program does not know is the window's to run, and a call of a turned-off tool is refused by name.
 - Each check is broken on purpose once and seen to fail (docs/gates.md).
 - Linux and the Windows build both.
 

@@ -50,6 +50,36 @@ namespace Chimera.Emulation.Common.Engine
 			set => ChimeraEngine.Instance.ce_mcp_allow_changes(value ? 1 : 0);
 		}
 
+		/// <summary>One tool as Tools &gt; MCP Server... &gt; Choose Tools... shows it (issue 732).</summary>
+		public sealed record Tool(string Name, string Group, bool Changes, bool On);
+
+		/// <summary>
+		/// Every tool a window runs, in the order the window groups them, each with the area of Chimera
+		/// it belongs to, whether it changes anything, and whether the agent may use it.
+		/// </summary>
+		public static System.Collections.Generic.IReadOnlyList<Tool> Tools()
+		{
+			var json = ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_tools()) ?? "[]";
+			System.Collections.Generic.List<Tool> tools = [];
+			foreach (var item in Newtonsoft.Json.Linq.JArray.Parse(json))
+			{
+				tools.Add(new Tool(
+					(string?) item["name"] ?? "",
+					(string?) item["group"] ?? "other",
+					(bool?) item["changes"] ?? false,
+					(bool?) item["on"] ?? true));
+			}
+			return tools;
+		}
+
+		/// <summary>
+		/// The tools the agent may not use, by name. One that is off is not listed to the agent's program,
+		/// and a call of it is refused with where to turn it on. An agent connected now is told that the
+		/// list changed, and asks for it again (issue 732).
+		/// </summary>
+		public static void SetToolsOff(System.Collections.Generic.IEnumerable<string> names)
+			=> ChimeraEngine.Instance.ce_mcp_tools_off(string.Join(",", names));
+
 		/// <summary>True when a call waits to be run. Cheap enough to ask on every pass of the loop.</summary>
 		public static bool Pending => ChimeraEngine.Instance.ce_mcp_pending() is not 0;
 

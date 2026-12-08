@@ -223,7 +223,11 @@ namespace Chimera.Emulation.Common.Waterbox
 			}
 			catch (InvalidOperationException ex)
 			{
-				throw new CoreLoadException(ex.Message);
+				// the memory a core linked at a fixed address must have was held:
+				// the window can start Chimera again keeping it (docs/fixed-addresses.md)
+				throw FixedMemory.OpenFailedForMemory(out var takenStart, out var takenSize)
+					? new MemoryTakenException(ex.Message, takenStart, takenSize)
+					: new CoreLoadException(ex.Message);
 			}
 
 			// The session holds the guest's memory (gigabytes for some cores) until it is disposed, and a core that

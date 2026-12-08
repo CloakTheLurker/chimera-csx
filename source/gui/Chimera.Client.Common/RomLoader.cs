@@ -82,11 +82,12 @@ namespace Chimera.Client.Common
 				Type = type;
 			}
 
-			public RomErrorArgs(string message, string systemId, string path, bool? det, LoadErrorType type)
+			public RomErrorArgs(string message, string systemId, string path, bool? det, LoadErrorType type, Exception cause = null)
 				: this(message, systemId, type)
 			{
 				Deterministic = det;
 				RomPath = path;
+				Cause = cause;
 			}
 
 			public string Message { get; }
@@ -95,6 +96,9 @@ namespace Chimera.Client.Common
 			public bool? Deterministic { get; set; }
 			public bool Retry { get; set; }
 			public LoadErrorType Type { get; }
+
+			/// <summary>the load's own exception, when it has one: a core whose memory is held says so here</summary>
+			public Exception Cause { get; }
 		}
 
 		public class SettingsLoadArgs : EventArgs
@@ -144,9 +148,9 @@ namespace Chimera.Client.Common
 			OnLoadError?.Invoke(this, new RomErrorArgs(message, systemId, type));
 		}
 
-		private void DoLoadErrorCallback(string message, string systemId, string path, bool det, LoadErrorType type = LoadErrorType.Unknown)
+		private void DoLoadErrorCallback(string message, string systemId, string path, bool det, LoadErrorType type = LoadErrorType.Unknown, Exception cause = null)
 		{
-			OnLoadError?.Invoke(this, new RomErrorArgs(message, systemId, path, det, type));
+			OnLoadError?.Invoke(this, new RomErrorArgs(message, systemId, path, det, type, cause));
 		}
 
 		public IOpenAdvanced OpenAdvanced { get; set; }
@@ -500,8 +504,9 @@ namespace Chimera.Client.Common
 
 			if (ex is CoreLoadException)
 			{
-				// the user can fix this one, and what to do is in the message
-				DoLoadErrorCallback(ex.Message, system);
+				// the user can fix this one, and what to do is in the message;
+				// the exception travels too, for a refusal that offers a next step
+				DoLoadErrorCallback(ex.Message, system, path, false, LoadErrorType.Unknown, ex);
 			}
 			else if (ex is NoAvailableCoreException)
 			{

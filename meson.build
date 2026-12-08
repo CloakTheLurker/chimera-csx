@@ -296,6 +296,7 @@ shared_library(
 engine_inc = include_directories('source/engine/include')
 engine_src = files(
   'source/engine/source/engine.cpp',
+  'source/engine/source/fixed_memory.cpp',
   'source/engine/source/cache_bridge.cpp',
   'source/engine/source/movie_log.cpp',
   'source/engine/source/movie_text.cpp',

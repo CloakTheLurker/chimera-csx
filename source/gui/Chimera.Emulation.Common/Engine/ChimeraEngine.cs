@@ -594,6 +594,31 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract void ce_gl_request(int want);
 
+		// a core whose memory must be at a fixed address (docs/fixed-addresses.md):
+		// the keep ranges, what holds one, and starting again keeping it. The
+		// static side is FixedMemory, below.
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_process_start_args(IntPtr[] ranges, int count);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_keep_address_range(ulong start, ulong size, IntPtr why, uint whyLen);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_kept_at_start();
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_started_keeping_memory();
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_open_failed_for_memory(ref ulong start, ref ulong size);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_can_restart_keeping_memory();
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_restart_keeping_memory(ulong start, ulong size, IntPtr[] args, int count,
+			int wait, ref int exitCode, IntPtr why, uint whyLen);
+
 		/// <summary>the progress sink (see <see cref="EngineProgress"/>); fn is a Cdecl (stage, done, total, user) function pointer, or zero to stop</summary>
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract void ce_progress_set(IntPtr fn, IntPtr user);

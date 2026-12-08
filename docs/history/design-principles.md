@@ -5040,3 +5040,60 @@ compiles), and macOS, which this fork does not build. The refusal of a package t
 written and untested by a test of its own yet: the engine's test has no path to
 `parseConfig` with a package of its own, and the C# package contract check that
 upstream keeps in its view models has no counterpart here yet.
+
+## A core's memory at a fixed address is kept from a new process's first moment (user-decided, 2026-12-08, upstream 77bc6758, issue 652)
+
+A core may hold a program built for a fixed address, and then its memory
+starts low, below 4 GiB (miniBox MACHINE-SPEC; miniBox gained it in
+16552f4, part of the move the compatibility profile brought). That range must
+be free in Chimera's process when the project opens. On Linux it is, in
+practice; on Windows a heap, a thread's stack or a driver's mapping may take
+part of it. The owner's decision, made upstream the same day and made here in
+the same words: Chimera first places the core where it is; taken, it says
+what holds the range and offers to start again with the range kept from the
+new process's first moment; and keeping a range at every start is an option,
+off by default (`--keep-range`, `CHIMERA_KEEP_RANGE`).
+
+The engine gets `fixed_memory.cpp`: `ce_process_start` keeps the ranges of a
+command line, `ce_open_failed_for_memory` says the last open failed for a
+held range, and `ce_restart_keeping_memory` starts the program again with
+`--keep-range` - on Windows suspended, the range reserved in the new process
+with `VirtualAllocEx` before any of its code runs, and miniBox adopts that
+reservation; on Linux it is kept as the new program's first statement. A
+session asks the sandbox (`wbx_layout_range`, `wbx_range_holders`) before it
+makes a core whose range is low, and fails with the range and what holds it.
+chimera-run gains `--keep-range` and `--restart-if-taken`; a run started
+again is not offered it again, so nothing loops. This fork's window is C#,
+whose runtime is already running when its code starts: `Program.SubMain`
+takes the values of `--keep-range` out of its own command line first and
+hands them to `ce_process_start_args`, the only new export here that upstream
+does not have. A failed project open whose memory was held brings the engine's
+sentence up to the window, which asks "Start Chimera again?"; yes starts the
+window again with the options it was given, less `--project` and `--core`,
+plus this project (its pin picks the core), and quits this one.
+
+Measured here (2026-12-08, WSL and Windows on this machine): the witness is
+127 tests passed and one failed, `E:core-working`, the known `/mnt/c`
+compile-cache path; the three new tests pass - held, the core is not opened
+and the refusal names 0x10000000-0x1635e000 and 0x10100000; with
+`--restart-if-taken` the new process keeps the range, the hold cannot take it
+there, and the movie plays to the same memory; `--keep-range` the same. Broken
+on purpose once, the ask never made in `session.cpp`, and the held and restart
+tests were seen to fail (both ended rc=2; the keep test still passed, which
+does not use the ask); restored, no marker remains. The engine suite is 33
+tests: 29 passed, and the four that did not are this checkout's `/mnt/c`
+share (`engine_ram_search` passes with `--timeout-multiplier 20`,
+`engine_state_history` passes when its binary is run directly, and
+`engine_sha1` and `engine_media` passed from a directory on ext4 in the
+round before). The Windows cross-build compiles with no errors. On Windows
+chimera-run: held, the refusal says `0x10100000-0x10110000 private`;
+`--restart-if-taken` plays 70 frames to RAM byte-identical to a plain run,
+and `--keep-range` the same. The C# solution builds with no errors (its
+post-build native script needs Visual Studio, which this machine does not
+have, so the build ran with `-p:OS=Unix` to skip it); the window, headless
+and held, asks "Start Chimera again?" with the engine's sentence and exits
+64. Not tried: the Yes clicked in a window - the question and the restart are
+each proved, the first by the headless run, the second by chimera-run on
+Windows, but not the click between them - a real core linked low, and macOS.
+The synthetic core linked low is `synth-low.wbx`, made by `build-box.sh` on
+x86-64, and `tests/synth/low-package.py` makes its package for the witness.

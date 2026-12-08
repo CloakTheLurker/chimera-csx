@@ -37,6 +37,26 @@ namespace Chimera.Emulation.Common
 		}
 	}
 
+	/// <summary>
+	/// A core whose memory must be at a fixed address could not be opened because
+	/// something else in this process holds part of that memory; the message says
+	/// what holds it, and <see cref="Start"/>/<see cref="Size"/> the range. Chimera
+	/// can start again with the range kept from the new process's first moment
+	/// (docs/fixed-addresses.md, user-decided 2026-12-08).
+	/// </summary>
+	public class MemoryTakenException : CoreLoadException
+	{
+		public MemoryTakenException(string message, ulong start, ulong size)
+			: base(message)
+		{
+			Start = start;
+			Size = size;
+		}
+
+		public ulong Start { get; }
+		public ulong Size { get; }
+	}
+
 	/// <summary>A core was handed a rom it can load but is missing a file the user has to provide (see <see cref="CoreFirmwareDecl"/>).</summary>
 	public class MissingFirmwareException : CoreLoadException
 	{

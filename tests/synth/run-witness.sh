@@ -1475,6 +1475,85 @@ MACHPY
 	fi
 fi
 
+# ---------- Level E: a core's memory at a fixed address ----------
+# The synthetic core linked low (synth-low.wbx, at 0x10000000) needs the
+# memory from 0x10000000 for itself. A page of it held by something else in
+# the process (CHIMERA_HOLD_RANGE_FOR_TEST) must be named, and the run must
+# be able to start again keeping the whole range from the new process's
+# first moment (docs/fixed-addresses.md, user-decided 2026-12-08).
+if [ "$level" = "both" ] || [ "$level" = "e" ]; then
+	low_wbx="$here/package-box/synth-low.wbx"
+	low_pkg="$work/synth-low.chimeraCore"
+	low_dir="$work/low-memory"
+	if [ ! -x "$chimera_run" ] || [ ! -f "$epkg" ]; then
+		report "E:kept-memory" SKIP "chimera-run or the synth package is not built"
+	elif [ ! -f "$low_wbx" ]; then
+		report "E:kept-memory" SKIP "no core linked low (tests/synth/package-box/build-box.sh, x86-64)"
+	else
+		rm -rf "$low_dir" "$low_pkg"
+		mkdir -p "$low_dir"
+		python3 "$here/low-package.py" "$epkg" "$low_wbx" "$low_pkg"
+		low_rom="$here/roms/gridWalker.testrom"
+		low_movie="$here/movies/gridWalker.win.txt"
+		low_project="$low_dir/low.chimeraProject"
+		low_hold="0x10100000-0x10110000"
+		low_run() { # name, dump name (or -), then the environment and arguments
+			lname="$1"; ldump="$2"; shift 2
+			lmode="$1"; shift
+			if [ "$lmode" = hold ]; then
+				lrc=0
+				CHIMERA_HOLD_RANGE_FOR_TEST="$low_hold" "$chimera_run" "$@" \
+					$( [ "$ldump" = - ] || printf '%s' "--dump RAM=$low_dir/$ldump.ram" ) \
+					> "$low_dir/$lname.log" 2>&1 || lrc=$?
+			else
+				lrc=0
+				env -u CHIMERA_HOLD_RANGE_FOR_TEST "$chimera_run" "$@" \
+					$( [ "$ldump" = - ] || printf '%s' "--dump RAM=$low_dir/$ldump.ram" ) \
+					> "$low_dir/$lname.log" 2>&1 || lrc=$?
+			fi
+			return $lrc
+		}
+		# a project of the low core, made where the package and game are given
+		cp "$low_rom" "$low_dir/"
+		low_run make - plain --new-project "$low_project" "$low_pkg" "$low_dir/gridWalker.testrom" "$low_movie"
+		makerc=$?
+		low_run plain plain - --project "$low_project" "$low_pkg"
+		plainrc=$?
+		low_run held - hold --project "$low_project" "$low_pkg"
+		heldrc=$?
+		low_run restart restart hold --restart-if-taken --project "$low_project" "$low_pkg"
+		restartrc=$?
+		low_run kept kept hold --keep-range 0x10000000-0x20000000 --project "$low_project" "$low_pkg"
+		keptrc=$?
+
+		if [ "$makerc" -eq 0 ] && [ "$plainrc" -eq 0 ] && [ -f "$low_dir/plain.ram" ] \
+			&& [ "$heldrc" -ne 0 ] && [ ! -f "$low_dir/held.ram" ] \
+			&& grep -q '0x10000000' "$low_dir/held.log" && grep -q '0x10100000' "$low_dir/held.log" \
+			&& grep -q 'something else in this run of Chimera already uses part of it' "$low_dir/held.log"; then
+			report "E:kept-memory:held" PASS "a core linked at 0x10000000 is not opened while a page of its memory is held, and the refusal names the range and what holds it"
+		else
+			report "E:kept-memory:held" FAIL "make rc=$makerc, plain rc=$plainrc, held rc=$heldrc (see work/low-memory/*.log)"
+		fi
+
+		if [ "$restartrc" -eq 0 ] && [ -f "$low_dir/restart.ram" ] && cmp -s "$low_dir/restart.ram" "$low_dir/plain.ram" \
+			&& grep -q 'starting again with 0x10000000-' "$low_dir/restart.log" \
+			&& grep -q "kept for a core's memory" "$low_dir/restart.log" \
+			&& grep -q 'CHIMERA_HOLD_RANGE_FOR_TEST 0x10100000-0x10110000 not held' "$low_dir/restart.log"; then
+			report "E:kept-memory:restart" PASS "held, --restart-if-taken starts the run again with the range kept from its first moment, the hold cannot take it there, and the movie plays to the same memory"
+		else
+			report "E:kept-memory:restart" FAIL "rc=$restartrc, dump=$([ -f "$low_dir/restart.ram" ] && cmp -s "$low_dir/restart.ram" "$low_dir/plain.ram" && echo same || echo none-or-differs) (see work/low-memory/restart.log)"
+		fi
+
+		if [ "$keptrc" -eq 0 ] && [ -f "$low_dir/kept.ram" ] && cmp -s "$low_dir/kept.ram" "$low_dir/plain.ram" \
+			&& grep -q "kept for a core's memory" "$low_dir/kept.log" \
+			&& grep -q 'CHIMERA_HOLD_RANGE_FOR_TEST 0x10100000-0x10110000 not held' "$low_dir/kept.log"; then
+			report "E:kept-memory:keep" PASS "given --keep-range, the range is kept before the hold, and the movie plays to the same memory"
+		else
+			report "E:kept-memory:keep" FAIL "rc=$keptrc (see work/low-memory/kept.log)"
+		fi
+	fi
+fi
+
 # ---------- Level B ----------
 if [ "$level" = "both" ] || [ "$level" = "b" ]; then
 	emu_exe="$repo_root/build/Chimera.exe"

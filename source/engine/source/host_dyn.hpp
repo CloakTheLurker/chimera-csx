@@ -135,7 +135,19 @@ struct HostApi
 	 * comparing pages instead of by faults (a package's readsDeadStack, upstream
 	 * issue 555). Process-wide. Optional: an older host faults for every core. */
 	void (*wbx_set_compare_writes)(bool on);
+	/* A core's memory at a fixed address (docs/fixed-addresses.md): keep a
+	 * range from the process's start, ask whether a range can be had and what
+	 * holds it, and the range an image takes. Optional: an older host cannot. */
+	void (*wbx_keep_range)(uintptr_t start, uintptr_t size, WbxReturn *ret);
+	void (*wbx_range_holders)(uintptr_t start, uintptr_t size, char *out, uintptr_t outsz, WbxReturn *ret);
+	void (*wbx_layout_range)(const uint8_t *image, uintptr_t len, const WbxLayout *layout, uintptr_t *start, uintptr_t *size, WbxReturn *ret);
 };
+
+/* fixed_memory.cpp: a core whose memory must be at a fixed address. Asked by
+ * a session before it makes its core: "" when its memory is not low or can
+ * be had, else why not, for a person (and ce_open_failed_for_memory says so) */
+void clearFixedMemoryTaken();
+std::string fixedMemoryTaken(const HostApi *host, const uint8_t *image, uint64_t len, const WbxLayout &layout);
 
 /* The loaded host, or nullptr with *error set. Loads once, then cached. */
 const HostApi *hostApi(const char **error);

@@ -116,6 +116,20 @@ movie on Windows with the greenzone off and with it capturing every frame
 (`chimera-run ... --greenzone-period 1`), and compare the domains or the final
 states (`--final-state`).
 
+## A program that must be at a fixed address
+
+A core that holds a program built for a fixed address cannot move its
+memory: it links the guest itself low (x86-64 only, below 4 GiB, on a 64 KiB
+boundary). The sandbox works the range out from the image and
+`memoryLayoutMiB`; nothing is declared. On Windows something else in
+Chimera's process may already hold part of that range when the project
+opens: Chimera then says what holds it and offers to start again with the
+range kept from the new process's first moment. macOS cannot give it at all,
+so leave `macos-*` out of `runsOn`. A program built with the red zone, as
+every program built for Linux is, needs `"readsDeadStack": true` for Windows
+(see Savestates above). [fixed-addresses.md](fixed-addresses.md) has the
+rest, including `--keep-range` and the tests.
+
 ## The gate
 
 One command, and every leg says what it compared.

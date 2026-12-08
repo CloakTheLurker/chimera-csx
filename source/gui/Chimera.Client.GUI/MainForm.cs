@@ -3338,6 +3338,26 @@ namespace Chimera.Client.GUI
 
 		private void ShowLoadError(object sender, RomLoader.RomErrorArgs e)
 		{
+			// a core whose memory must be at a fixed address found it held by
+			// something else in this process: the error says what, and Chimera can
+			// start again with the range kept from its first moment (user-decided
+			// 2026-12-08, upstream 77bc6758; docs/fixed-addresses.md)
+			if (e.Cause is MemoryTakenException taken && FixedMemory.CanRestartKeepingMemory && !FixedMemory.StartedKeepingMemory
+				&& e.RomPath is { } project && project.EndsWith(".chimeraProject", StringComparison.OrdinalIgnoreCase))
+			{
+				var question = e.Message + "\n\nChimera can start again, keep that memory free from its first moment, and open the project there. Start again now?";
+				if (this.ShowMessageBox2(owner: null, question, "Start Chimera again?", EMsgBoxIcon.Question))
+				{
+					if (FixedMemory.RestartKeepingMemory(taken.Start, taken.Size, RestartArgumentsFor(project), out var why))
+					{
+						Close();
+						return;
+					}
+					this.ShowMessageBox(owner: null, why, "Start Chimera again?", EMsgBoxIcon.Error);
+				}
+				return;
+			}
+
 			string title = "load error";
 			if (e.AttemptedCoreLoad != null)
 			{
@@ -3345,6 +3365,27 @@ namespace Chimera.Client.GUI
 			}
 
 			this.ModalMessageBox(e.Message, title, EMsgBoxIcon.Error);
+		}
+
+		/// <summary>
+		/// What Chimera starts again with to keep a core's memory: the arguments it
+		/// was given, but the project and the core, which the restart names itself
+		/// (the project's own pin picks its core).
+		/// </summary>
+		private static string[] RestartArgumentsFor(string project)
+		{
+			var kept = new List<string>();
+			var given = Environment.GetCommandLineArgs();
+			for (var i = 1; i < given.Length; i++)
+			{
+				var arg = given[i];
+				if (arg is "--project" or "--core") { i++; continue; }
+				if (arg.StartsWith("--project=", StringComparison.Ordinal) || arg.StartsWith("--core=", StringComparison.Ordinal)) continue;
+				kept.Add(arg);
+			}
+			kept.Add("--project");
+			kept.Add(project);
+			return kept.ToArray();
 		}
 
 		private string ChoosePlatformForRom(RomGame rom)

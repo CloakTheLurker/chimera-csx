@@ -96,6 +96,14 @@ void loadOnce()
 	if (!g_ok || !bind(g_api.wbx_set_output_file, "wbx_set_output_file")) g_api.wbx_set_output_file = nullptr;
 	if (!g_ok || !bind(g_api.wbx_set_clock_start, "wbx_set_clock_start")) g_api.wbx_set_clock_start = nullptr;
 	if (!g_ok || !bind(g_api.wbx_set_compare_writes, "wbx_set_compare_writes")) g_api.wbx_set_compare_writes = nullptr;
+	/* a core's memory at a fixed address: keeping a range is useful alone; what
+	 * holds one and the range an image takes go together (docs/fixed-addresses.md) */
+	if (!g_ok || !bind(g_api.wbx_keep_range, "wbx_keep_range")) g_api.wbx_keep_range = nullptr;
+	if (!g_ok || !(bind(g_api.wbx_range_holders, "wbx_range_holders") && bind(g_api.wbx_layout_range, "wbx_layout_range")))
+	{
+		g_api.wbx_range_holders = nullptr;
+		g_api.wbx_layout_range = nullptr;
+	}
 	/* and the in-memory form of it, which an older host does not have */
 	if (!g_ok || !bind(g_api.wbx_compose_delta_mem, "wbx_compose_delta_mem")) g_api.wbx_compose_delta_mem = nullptr;
 

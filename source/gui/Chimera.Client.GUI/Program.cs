@@ -187,6 +187,11 @@ namespace Chimera.Client.GUI
 		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
 		private static int SubMain(string[] args)
 		{
+			// first thing: a range named for a core whose memory must be at a
+			// fixed address is kept before the window, a driver or the graphics
+			// runtime can take it (docs/fixed-addresses.md, user-decided 2026-12-08)
+			args = Chimera.Emulation.Common.Engine.FixedMemory.TakeKeepRanges(args);
+
 			// raw scan, not ArgParser: several dialogs below can fire before arguments are parsed
 			if (Array.IndexOf(args, "--headless") >= 0 || Array.IndexOf(args, "--suggest-settings") >= 0 || Array.IndexOf(args, "--import-movie") >= 0
 				|| Array.Exists(args, a => a.StartsWith("--precompile", StringComparison.Ordinal))) HeadlessMode.Enabled = true;

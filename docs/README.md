@@ -24,6 +24,7 @@ These describe the C# fork as it is.
 | [project.md](project.md) | The Chimera project: TAS-only refocus, the project file, and its editing rules. |
 | [state-manager.md](state-manager.md) | The state history: the greenzone, its budgets, its files, and its rules. |
 | [gpu-bridge.md](gpu-bridge.md) | A core's renderer on a real GPU, and the states it may keep. |
+| [fixed-addresses.md](fixed-addresses.md) | A core whose memory must start at a fixed address, what Chimera does when that memory is held, and keeping a range at every start. |
 | [theming.md](theming.md) | Themes: the colours Chimera paints with, and how to choose or write one. |
 | [folder-picker.md](folder-picker.md) | The file and folder pickers, including the desktop portal on Linux. |
 | [mcp-server.md](mcp-server.md) | The MCP server: an AI agent's tools for the project, the machine, and the Lua Console. |

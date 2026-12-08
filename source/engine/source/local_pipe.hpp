@@ -116,6 +116,7 @@ void pipeNameSuffixForTests(const std::string &suffix);
  *   "client-half-open"   it has opened its reading end, not its writing end
  *   "client-open"        it has opened both
  *   "client-refused"     nobody reads what it would write
+ *   "client-mixed"       its ends are two servers', one started since the other
  *   "client-not-sent"    it could not send a line
  *   "client-sees-end"    nobody writes what it reads
  *   "server-sees-end"    the client has gone, and the server has yet to act

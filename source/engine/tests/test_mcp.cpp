@@ -1248,9 +1248,34 @@ static void repliesAreValidUtf8()
 	assert(chimera::mcpValidUtf8("\xF4\x90\x80\x80") == fffd + fffd + fffd + fffd);   /* past U+10FFFF */
 }
 
+/* A greeting answer is taken only with the id of the greeting it answers
+ * (2026-12-01): an answer another client's greeting got is not ours. */
+static void greetingAnswersCarryTheirId()
+{
+	const std::string id = chimera::mcpGreetingId();
+	assert(id.size() == 32 && chimera::mcpGreetingIdGood(id));
+	assert(chimera::mcpGreetingId() != id);
+	assert(!chimera::mcpGreetingIdGood("") && !chimera::mcpGreetingIdGood("two words") && !chimera::mcpGreetingIdGood("a/b"));
+
+	chimera::McpGreeting mine{ id };
+	std::string answer;
+	assert(!mine.answeredBy("{\"hello\":\"chimera\",\"greeting\":\"another-client\"}", answer));
+	assert(!mine.answeredBy("{\"hello\":\"chimera\",\"greeting\":\"\"}", answer));
+	assert(!mine.answeredBy("not json at all", answer));
+	/* a part of an answer that came before ours, on the same line */
+	assert(mine.answeredBy("{\"hello\":\"chimera\",\"greeting\":\"x\"}{\"hello\":\"chimera\",\"greeting\":\"" + id + "\",\"build\":\"b\"}", answer));
+	assert(has(answer, "\"build\":\"b\""));
+	/* a window that knows no ids is taken as before, until it shows it knows them */
+	chimera::McpGreeting older{ id };
+	assert(older.answeredBy("{\"hello\":\"chimera\",\"build\":\"b\"}", answer));
+	assert(!older.answeredBy("{\"hello\":\"chimera\",\"greeting\":\"another\"}", answer));
+	assert(!older.answeredBy("{\"hello\":\"chimera\",\"build\":\"b\"}", answer));
+}
+
 int main()
 {
 	repliesAreValidUtf8();
+	greetingAnswersCarryTheirId();
 #ifndef _WIN32
 	/* An assertion that fails ends the test through abort(), and a core dump
 	 * is written first. On a machine that hands core dumps to another program

@@ -4816,3 +4816,30 @@ not counting as heard - and failed: "the greeting's answer read with an old
 line, then the window goes: NOT SEEN within 2 s". Not tried: a Mac (this
 fork's pipe code has no macOS part) and Windows, where the code does not
 change.
+
+## MCP: a client takes only the answer to its own greeting (2026-12-08, upstream 8e2971ad)
+
+Outside Windows, a chimera-mcp that reached Chimera just after another one left
+could be given the answer to that other client's greeting and take it as its
+own. It then told the agent that a call had not run when the window had run it,
+and an agent doing as told would make an edit twice.
+
+Each greeting now carries an id of its own - 128 bits from the system's random
+source as 32 hex digits - the window gives it back, and chimera-mcp takes only
+the answer with its own id. An answer with no id comes from a window that knows
+none and is taken as before, so older and newer builds still connect; once a
+window has shown an id, an answer without one is another client's. The random
+source was project.cpp's alone; it is now an export, `ce_system_random64`, so
+both use it.
+
+In the same commit, a client's two FIFO ends must be one server's. Each server
+makes its FIFOs anew, and one started since the client opened its reading end
+would leave the client reading one server and writing to another, the first's
+leftovers coming with it. The client compares the reading end's stat with the
+FIFO's and opens the pair again when they differ ("client-mixed").
+
+Tested: test_mcp passes, with a new check of `McpGreeting::answeredBy`: another
+client's id, "", a part of another answer before ours on the same line, and a
+window that knows no ids until it shows one. Broken once on purpose (any id
+taken) and failed at the first foreign id. Not tried: a Mac, and the race the
+FIFO check is for, which needs two servers in a row and is not forced here.

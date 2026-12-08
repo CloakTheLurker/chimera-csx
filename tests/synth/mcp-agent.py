@@ -276,7 +276,15 @@ check("get_input past the end returns nothing", facts("get_input", **{"from": le
 # whether the game read its input on each frame (issue 691), one value a line.
 # The machine has run them all, save a window that began on the saved state an
 # earlier run of this project left (the witness's runs share a cache folder)
-seen = facts("get_input", count=1000)
+plain = facts("get_input", count=1000)
+check("get_input has no 'polled' unless asked (issue 709): %s" % sorted(plain),
+      "polled" not in plain and set(plain) <= {"count", "entries", "from", "key", "movie_length"})
+check("nor with with_polled false", "polled" not in facts("get_input", count=10, with_polled=False))
+error, text, _ = call("get_input", count=10, with_polled="yes")
+check("get_input refuses a with_polled that is not true or false: %s" % text[:80], error and "with_polled" in text)
+seen = facts("get_input", count=1000, with_polled=True)
+check("with it, the lines are the same", seen.get("entries") == plain.get("entries"))
+check("and it adds nothing but 'polled'", set(seen) - set(plain) == {"polled"})
 polled = seen.get("polled") or []
 check("get_input says per frame whether the game read its input: %s" % polled,
       len(polled) == len(movie) and all(p in (True, False) or (window and p is None) for p in polled))
@@ -499,27 +507,32 @@ if holder and changes:
     facts("seek", frame=0)
     played = facts("advance_until", op="equal", value=999999, **steps)
     check("the movie plays to its end", played.get("stopped_at") == "movie_end" and played.get("frame") == last)
-    known = facts("get_input", count=30).get("polled") or []
+    known = facts("get_input", count=30, with_polled=True).get("polled") or []
     check("get_input says per frame whether the game read its input: %s" % known,
           len(known) == 30 and None not in known and set(known) <= {True, False})
-    further = facts("get_input", **{"from": 40, "count": last - 40}).get("polled") or []
+    further = facts("get_input", **{"from": 40, "count": last - 40, "with_polled": True}).get("polled") or []
     check("and the same further in: %s" % further,
           len(further) == last - 40 and None not in further and set(further) <= {True, False})
     # an edit: what its frames were is told, and nothing from it on is known
     # until the frames run with the new input
     flipped = [line[:5] + ("." if line[5] == "A" else "A") + line[6:] for line in movie[20:25]]
-    wrote = facts("set_input", frame=20, entries=flipped)
+    error, text, _ = call("set_input", frame=20, entries=flipped, with_polled=1)
+    check("set_input refuses a with_polled that is not true or false: %s" % text[:80], error and "with_polled" in text)
+    check("and writes nothing then", facts("get_input", count=30, with_polled=True).get("polled") == known)
+    wrote = facts("set_input", frame=20, entries=flipped, with_polled=True)
     check("set_input's 'polled_before' is what get_input said of those frames", wrote.get("polled_before") == known[20:25])
     check("set_input's 'polled' says they have not run with their new input", wrote.get("polled") == [None] * 5)
     check("nor has any frame after them, and those before are as they were",
-          facts("get_input", count=30).get("polled") == known[:20] + [None] * 10)
+          facts("get_input", count=30, with_polled=True).get("polled") == known[:20] + [None] * 10)
     check("the input is not the movie's until undone", all_input() != movie)
     facts("undo")
-    check("an undo's frames are not known until they run", facts("get_input", count=30).get("polled")[20:] == [None] * 10)
+    check("an undo's frames are not known until they run", facts("get_input", count=30, with_polled=True).get("polled")[20:] == [None] * 10)
     check("the input is the movie's once more", all_input() == movie)
     facts("seek", frame=0)
     facts("advance_until", op="equal", value=999999, **steps)
-    check("frames that have run again are known again", facts("get_input", count=30).get("polled") == known)
+    check("frames that have run again are known again", facts("get_input", count=30, with_polled=True).get("polled") == known)
+    wrote = facts("set_input", frame=20, entries=movie[20:25])
+    check("set_input has no 'polled' unless asked (issue 709): %s" % sorted(wrote), "polled" not in wrote and "polled_before" not in wrote)
     if window:
         # a call given up on (issue 693): it is stopped on its way, what it
         # answers late is dropped, and the next call is run. The code waits for

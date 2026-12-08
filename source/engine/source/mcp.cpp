@@ -56,13 +56,16 @@ const McpTool kTools[] = {
 	{ "get_input",
 	  "The movie's input for a range of frames, one line a frame, as the movie file holds it. "
 	  "'key' names the columns: groups are separated by '|', a '.' is a button not pressed, a letter is a button pressed, "
-	  "and an axis is a number. At most 1000 frames a call. 'polled' has one value a line, whether the game "
-	  "read its input on that frame: true it did, false it did not (a lag frame: input on it changes nothing), null not "
-	  "known (the frame has not run since its input, or an earlier frame's, last changed, or not "
-	  "in this session, or the core does not say; advance_until plays frames and makes them known, while seek may load a saved state and not run them).",
+	  "and an axis is a number. At most 1000 frames a call. With 'with_polled', the answer also has 'polled', one value a "
+	  "line: false for a frame the core called a lag frame, true for one it did not, null not known. What a lag frame is, is "
+	  "the core's to say: most mean the game did not read its input there (input on it changes nothing), but some mean a "
+	  "frame that drew no new picture, and a core's settings may choose. Null: the frame has not run since its input, or an "
+	  "earlier frame's, last changed, or not in this session, or the core does not say; advance_until plays frames and "
+	  "makes them known, while seek may load a saved state and not run them.",
 	  "{\"type\":\"object\",\"properties\":{"
 	  "\"from\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The first frame. 0 when left out.\"},"
-	  "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000,\"description\":\"How many frames. 100 when left out.\"}"
+	  "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000,\"description\":\"How many frames. 100 when left out.\"},"
+	  "\"with_polled\":{\"type\":\"boolean\",\"description\":\"true: the answer also has 'polled'. false when left out.\"}"
 	  "},\"additionalProperties\":false}",
 	  false, false },
 	{ "screenshot",
@@ -220,11 +223,12 @@ const McpTool kTools[] = {
 	{ "set_input",
 	  "Replaces the movie's input from a frame on, one line a frame in the form get_input returns. "
 	  "Frames past the movie's end are added. It is one step in the undo history. At most 1000 frames a call. "
-	  "The answer has one value a line written in 'polled', as get_input's (null until the machine runs the frame with its "
-	  "new input), and in 'polled_before', what it was just before (false: a lag frame, the game did not read its input there).",
+	  "With 'with_polled', the answer also has one value a line written in 'polled', as get_input's (null until the machine "
+	  "runs the frame with its new input), and in 'polled_before', what it was just before (false: the core called it a lag frame).",
 	  "{\"type\":\"object\",\"properties\":{"
 	  "\"frame\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The first frame to replace.\"},"
-	  "\"entries\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"maxItems\":1000}"
+	  "\"entries\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"maxItems\":1000},"
+	  "\"with_polled\":{\"type\":\"boolean\",\"description\":\"true: the answer also has 'polled' and 'polled_before'. false when left out.\"}"
 	  "},\"required\":[\"frame\",\"entries\"],\"additionalProperties\":false}",
 	  true, true },
 	{ "set_buttons",
@@ -1924,6 +1928,21 @@ cJSON *polledList(const ce_session *s, int64_t from, int64_t count)
 	return list;
 }
 
+/* 'polled' is in an answer only when the call asks for it (issue 709) */
+bool wantsPolled(const cJSON *arguments)
+{
+	if (arguments == nullptr) return false;
+	return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(arguments, "with_polled"));
+}
+
+bool wantsPolledIn(const std::string &argumentsJson)
+{
+	cJSON *arguments = cJSON_Parse(argumentsJson.c_str());
+	const bool out = wantsPolled(arguments);
+	cJSON_Delete(arguments);
+	return out;
+}
+
 /* the frame and the line count of a prepared set_input step (0 for another
  * edit), which is what "polled" and "polled_before" cover */
 bool editLines(const std::string &prepared, int64_t &frame, int64_t &count)
@@ -1990,7 +2009,7 @@ void forgetEdit(ce_session *s, const WaitingCall &call)
  * other edits amount to one. */
 McpResult withPolledResult(ce_session *s, const McpResult &result, const WaitingCall &call)
 {
-	if (result.isError || call.tool != "set_input") return result;
+	if (result.isError || call.tool != "set_input" || !wantsPolledIn(call.arguments)) return result;
 	cJSON *content = cJSON_Parse(result.content.c_str());
 	const cJSON *text = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(content, 0), "text");
 	if (!cJSON_IsString(text))
@@ -2010,6 +2029,8 @@ McpResult toolGetInput(ce_session *s, const ce_movie_log *log, const cJSON *argu
 	int64_t from = 0, count = 0;
 	if (!integerArgument(arguments, "from", 0, INT64_MAX, 0, from)) return mcpError("'from' must be a frame number, 0 or more.");
 	if (!integerArgument(arguments, "count", 1, 1000, 100, count)) return mcpError("'count' must be between 1 and 1000.");
+	const cJSON *withPolled = cJSON_GetObjectItemCaseSensitive(arguments, "with_polled");
+	if (withPolled != nullptr && !cJSON_IsBool(withPolled)) return mcpError("'with_polled' is true or false.");
 	const int64_t length = ce_movie_log_count(log);
 	cJSON *out = cJSON_CreateObject();
 	cJSON_AddNumberToObject(out, "movie_length", static_cast<double>(length));
@@ -2024,7 +2045,7 @@ McpResult toolGetInput(ce_session *s, const ce_movie_log *log, const cJSON *argu
 	}
 	cJSON_AddNumberToObject(out, "count", cJSON_GetArraySize(entries));
 	cJSON_AddItemToObject(out, "entries", entries);
-	cJSON_AddItemToObject(out, "polled", polledList(s, from, cJSON_GetArraySize(entries)));
+	if (wantsPolled(arguments)) cJSON_AddItemToObject(out, "polled", polledList(s, from, cJSON_GetArraySize(entries)));
 	return textResult(out);
 }
 
@@ -2799,6 +2820,9 @@ bool prepareEdit(ce_session *s, const ce_movie_log *log, bool engineHolds, int64
 		if (!integerArgument(arguments, "frame", 0, INT32_MAX - 2000, -1, frame) || frame < 0) why = "'frame' must be a frame number, 0 or more.";
 		else if (frame > length + kMostPastEnd) why = pastEndRefusal(length);
 		else if (count < 1 || count > 1000) why = "'entries' must be between 1 and 1000 lines of input, as get_input returns them.";
+		else if (cJSON_GetObjectItemCaseSensitive(arguments, "with_polled") != nullptr &&
+			!cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(arguments, "with_polled")))
+			why = "'with_polled' is true or false.";
 		else
 		{
 			/* every line is checked before one is written */
@@ -3450,9 +3474,10 @@ McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson
 	if (isEdit(tool))
 	{
 		edit.tool = tool; /* prepareEdit renames the tool; the original decides "polled" */
+		edit.arguments = argumentsJson;
 		edit.prepared = hostArguments;
 		edit.editFrom = editFrom(edit.prepared);
-		if (tool == "set_input") edit.polledBefore = polledBefore(s, edit.prepared);
+		if (tool == "set_input" && wantsPolledIn(argumentsJson)) edit.polledBefore = polledBefore(s, edit.prepared);
 	}
 	McpResult result = host(hostTool, hostArguments);
 	if (isEdit(tool) && !result.isError)
@@ -3758,7 +3783,8 @@ int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, co
 					/* what the edit replaces, and what was known of it before
 					 * it: the answer says both (issue 691) */
 					call.editFrom = chimera::editFrom(call.prepared);
-					if (call.tool == "set_input") call.polledBefore = chimera::polledBefore(s, call.prepared);
+					if (call.tool == "set_input" && chimera::wantsPolledIn(call.arguments))
+						call.polledBefore = chimera::polledBefore(s, call.prepared);
 				}
 				if (id_out != nullptr) *id_out = call.id;
 				if (tool_out != nullptr) *tool_out = heldTool->c_str();

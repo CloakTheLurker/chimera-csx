@@ -4900,3 +4900,38 @@ call as answered). The Windows cross-build compiles. Not tried: Windows at
 run time, whose named pipes give each connection a pipe of its own, and
 macOS, which this fork's pipe code has no part for. `docs/mcp-server.md`
 says the same for a reader of the design.
+
+## MCP: `polled` is in an answer only when the call asks for it (user-decided, 2026-12-02, issue 709; ported 2026-12-08, upstream 6c75cc45)
+
+The `polled` lists that issue 691 added to `get_input` and `set_input` made
+every answer longer, also for an agent with no use for them. And what a core
+calls a lag frame is not always a frame where the game did not read its
+input: Dolphin, unless its Lag frames setting is changed, marks a frame that
+drew no new picture, and an agent told `false` could think its input there
+changed nothing.
+
+As the owner decided upstream on 2026-12-02: "Make `polled` optional: Add a
+call option, off by default, to include it. No new window." Both tools take
+`with_polled`. Left out or false, the answer is what it was before issue
+691: no `polled`, and no `polled_before` from `set_input`. True gives them as
+before. Anything else is refused, and `set_input` then writes nothing. The
+engine keeps its record of the frames either way; only the answer changes.
+
+The tool descriptions now say a lag frame is what the core calls one: for
+most cores the game did not read its input there, for some it is a frame
+with no new picture, and a core's setting may choose. Chimera's code names
+no core; `docs/mcp-server.md` gives Dolphin as the example.
+
+Tested: the MCP agent of the synthetic witness, without a window, checks
+that `get_input` without the option answers only the fields it had before
+issue 691, that `false` gives no `polled` either, and that `"yes"` is
+refused; that with `true` it gives the same lines and adds `polled` and
+nothing else; that `set_input` with `1` is refused and writes nothing; and
+that `set_input` without the option has neither list. All pass (rc=0, no
+check wrong). The window's leg, `M:mcp:window`, passes in the run of the
+frontend level (33 of 33). The checks of issue 691 now ask for the lists.
+Broken on purpose three times, each caught: the lists always given
+("get_input has no 'polled' unless asked ... [..., 'polled']"), a `get_input`
+taking a `with_polled` that is not true or false, and `set_input` always
+giving its lists. Not tried: a core whose lag frames mean something else,
+Dolphin included; the Windows cross-build is in the batch's final round.

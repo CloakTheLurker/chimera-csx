@@ -697,7 +697,8 @@ fetched.
 - **The owner's: two features.** #650 adds a package field, `video.glProfile`
   ("core" or "compatibility"), and #652 adds a range kept at every start
   (`--keep-range`, and the window's "Start Chimera again?"). Both are new
-  declarations, which is the owner's to decide, and neither was begun.
+  declarations, which is the owner's to decide; this fork's owner decided both
+  on 2026-12-08 and they are in, below.
 - **With #650: one small engine fix.** 4c8c4018 tells the bridge the package's
   profile before it makes the context: three lines moved in `session.cpp`, with
   nothing to fix until #650 is here.
@@ -714,12 +715,12 @@ fetched.
 | Commit | Subject | Verdict |
 | --- | --- | --- |
 | 80d37d8a | fix(ui): the crash recovery test waits for the whole copy before it copies the folder (#746) | not here (a test of the Qt window's view model) |
-| 77bc6758 | feat: a core's memory held at a fixed address: say what holds it, and start again keeping it (#652) | the owner's (a new declaration; engine, miniBox, window, tests) |
-| 4c8c4018 | fix(gl): a package's video.glProfile reaches the bridge before its context is made (#650) | with #650 (three lines in session.cpp) |
-| dd7b5d5a | feat(gl): a core may ask for the compatibility profile of OpenGL (#650) | the owner's (a new package field) |
-| e473170c | build(minibox): no core memory below 4 GiB on macOS | with the bump |
-| 77e4853b | build(minibox): miniBox's run_guest test builds with GCC 14 again | with the bump |
-| 4a95e3d0 | build(minibox): a core's memory may start below 4 GiB (#650, #652) | with the bump (docs and the move) |
+| 77bc6758 | feat: a core's memory held at a fixed address: say what holds it, and start again keeping it (#652) | in (f7843c04: the engine, the C# window's question, chimera-run and the witness) |
+| 4c8c4018 | fix(gl): a package's video.glProfile reaches the bridge before its context is made (#650) | in (fa4fcbea) |
+| dd7b5d5a | feat(gl): a core may ask for the compatibility profile of OpenGL (#650) | in (fa4fcbea) |
+| e473170c | build(minibox): no core memory below 4 GiB on macOS | in (fa4fcbea, the submodule move) |
+| 77e4853b | build(minibox): miniBox's run_guest test builds with GCC 14 again | in (fa4fcbea, the submodule move) |
+| 4a95e3d0 | build(minibox): a core's memory may start below 4 GiB (#650, #652) | in (fa4fcbea, the submodule move) |
 | 66c9c363 | docs(cores): the Odin core, for the Sega Hikaru (#651) | in (afcd5879: the row, and the roster is 80) |
 
 ### What the two features change
@@ -759,3 +760,23 @@ fetched.
   `low-package.py`) and hold a range with `CHIMERA_HOLD_RANGE_FOR_TEST`.
   Upstream measured its engine suite at 107 ok and its witness at 130 ok, 0
   failed, 1 known; nothing of it was run here.
+
+### Closed (2026-12-08)
+
+The owner decided both features for this fork in the same words as upstream,
+and they are in: #650, with the submodule move from 8408b3a to 469befb4, in
+fa4fcbea; #652 in f7843c04, with the engine, the C# window's question and its
+two answers, chimera-run and the witness. Measured here: the engine suite is
+33 tests, 29 passed, the four this checkout's `/mnt/c` share
+(`engine_ram_search` passes with `--timeout-multiplier 20`,
+`engine_state_history` as a binary, and `engine_sha1` and `engine_media` from
+ext4); the witness is 127 passed and one failed (`E:core-working`, the share's
+compile cache), the three fixed-memory tests passing; the interface tests are
+1382, 0 failed and 25 skipped; the Windows engine build compiles with no
+errors, and the C# solution builds. On Windows, chimera-run held names the
+range and its holder (`0x10100000-0x10110000 private`), `--restart-if-taken`
+plays the movie to RAM byte-identical to a plain run, and the window headless
+asks "Start Chimera again?" and exits 64. Not here: 80d37d8a, the test of the
+Qt window's view model. Not proved: the Yes clicked in a window, a real core
+linked low, a real graphics card for #650, and macOS. No package was fetched,
+and this batch changed neither the roster nor the cores sets.

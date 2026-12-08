@@ -4980,3 +4980,63 @@ Not proved: Windows at run time (both builds compile, and the Windows tests of
 the window batch passed under .NET Framework, but nothing of this batch ran
 there); macOS, which this fork does not build; a real graphics card; and no
 core package was fetched or built here.
+
+## miniBox moves to 469befb4, and a core may ask for the compatibility profile of OpenGL (user-decided, 2026-12-08, upstream 4a95e3d0, 77e4853b, e473170c, dd7b5d5a and 4c8c4018, issue 650)
+
+The submodule moves from 8408b3a to 469befb4, seven miniBox commits: a guest's
+memory may start below 4 GiB, on a 64 KiB boundary (0914d25); a low block may
+not cover Windows' page at 0x7ffe0000 (c56f24f); the run_guest test builds with
+GCC 14 again (08ef81b); no block below 4 GiB on macOS, where the system reserves
+it (c8861f8); the compatibility profile's entry points (1a65fa7); a kept range
+and what holds one (16552f4); and a macOS header (469befb). This fork's build
+wires miniBox's host sources one by one rather than through the submodule's own
+meson, so `kept.c` is added to that list, and the kinds of name the guest may
+hold grow with the compatibility profile's two (display lists and assembly
+programs): the engine's kind list and the check that it is the guest's follow,
+which is why the move and the profile come in one round.
+
+The profile is the owner's decision of 2026-12-08, made upstream the same day
+and made here in the same words: a package's `video.glProfile`, "core" (absent:
+as before) or "compatibility", and nothing else. The bridge makes a context of
+the compatibility profile, 2.1 or later, with the old OpenGL - immediate mode,
+the matrix stacks, display lists, assembly shaders - on Linux through EGL with
+the profile's bit and on Windows through WGL_ARB_create_context with it; a
+driver without WGL_ARB_create_context keeps the old kind, which is a
+compatibility one. The fork has no macOS build, so Apple's OpenGL is not part of
+it here. The EGL and WGL asks run from 4.6 down to 2.1 for that profile;
+`ce_gl_profile` says which kind a session wants and `ce_gl_compatibility` which
+kind the context there is. A session that asks for the other kind while another
+holds the context is refused a GPU with the reason. Display lists and assembly
+programs are two more kinds of name a fresh context keeps from new objects.
+`session.cpp` reads the field beside `video.rebuildOnStateLoad`, refuses any
+other value with the package's name in the sentence, and tells the bridge
+before the context is made - upstream's follow-up 4c8c4018, in the same round
+because the first placement told it after the bridge had made one. glad is
+generated again with the compatibility profile, its licence untouched.
+
+Measured here (2026-12-08, WSL, Mesa 25.2.8 llvmpipe, 4.5 Compatibility
+Profile): `test_gl_profile` draws a quad in immediate mode through the
+dispatcher; the core profile leaves the target the blue it was cleared to and
+the compatibility profile draws it red; after a load the fresh context is of
+the compatibility profile again, draws the quad again, and 40 new display lists
+and assembly programs never take the numbers the core held (32 to 34, and 1);
+a core-profile session while the compatibility context is held is refused
+("another session holds the GPU with the other kind of OpenGL context"). Broken
+on purpose once - the profile never asked of EGL - and seen to fail:
+"Assertion `ce_gl_compatibility() == 1' failed". The engine suite is 33
+tests: 30 passed, and the three that did not are this checkout's `/mnt/c`
+share (`engine_sha1` and `engine_media` pass from a directory on ext4, and
+`engine_state_history` passes when its binary is run directly), as the
+repository's notes say.
+
+The submodule's own unit tests: 35 ok, 8 expected failures, 0 failed, and
+test_memblock and test_tripguard pass with `--timeout-multiplier 10` (they need
+over a minute on this checkout's share). The witness, end to end: 124 tests
+passed and one failed, `E:core-working`, which stops on a compile cache under
+this checkout's `/mnt/c` share; the same command, run on the move alone before
+the profile's code, finished with the cache on ext4 with status=OK in 3.7
+seconds. Not tried: a real graphics card, Windows at run time (its cross-build
+compiles), and macOS, which this fork does not build. The refusal of a package that states another `video.glProfile` is
+written and untested by a test of its own yet: the engine's test has no path to
+`parseConfig` with a package of its own, and the C# package contract check that
+upstream keeps in its view models has no counterpart here yet.

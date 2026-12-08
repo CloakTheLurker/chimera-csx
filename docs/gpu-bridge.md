@@ -488,3 +488,49 @@ Two users with Intel's legacy driver for 6th- to 9th-generation graphics (31.0.1
 The minidumps rule out running short of memory (each machine had gigabytes of commit to spare) and an old Vulkan loader (one machine has 1.4.309). Standalone Dolphin starts on the same driver. One difference a core cannot see is the thread: a core calls in on the thread that runs it, which in Chimera is the window's, and .NET makes that a single-threaded COM apartment. On Windows the bridge now creates the instance, chooses the device and creates the device on a thread of its own (no COM apartment, an 8 MB stack). Vulkan allows an object made on one thread to be used on another. The thread is made once and kept, so whatever a driver ties to the thread that made its instance lives as long as the instance. The window thread waits for it while still answering messages other threads send to its windows, so a driver or an overlay that sends one during creation cannot hang Chimera (the first version, 5ed4270, waited without answering and made a new thread each time; the miniBox analysis of 2026-10-18 caught it).
 
 What is known: on the GTX 1060, PCSX2's Vulkan renderer through the new path draws Street Fighter EX3 the same as its OpenGL renderer, byte for byte, at frames 600, 899 and 2,400; and from a state at frame 2,300, 100 frames with a save and a load around each (a new device each time, on the kept thread) reach the straight run's frame 2,400, byte for byte. What is not: whether this is the cause on Intel's driver. There is no such card here, and the exception's type lives in the driver's memory, which the minidumps do not hold. A driver's C++ exception cannot be caught by code from Chimera's compiler (MinGW's `catch (...)` does not catch one; tried), so if the thread is not the cause the crash remains, and OpenGL is the way on those machines.
+
+## The compatibility profile (user-decided, 2026-12-08)
+
+The context is the core profile, 3.3 or later, unless the core's package says
+otherwise: `"video": {"glProfile": "compatibility"}` makes it a context of the
+compatibility profile, 2.1 or later, with the whole of the old OpenGL -
+immediate mode, the matrix stacks, fixed-function lighting and texturing,
+client-side arrays, display lists, and the assembly shader programs of
+ARB_vertex_program, ARB_fragment_program, NV_vertex_program and
+NV_fragment_program. `"core"`, or nothing, is the core profile as before. Any
+core may ask; the first that does upstream is the Sega Lindbergh's, whose games
+are OpenGL 2.x programs with NVIDIA's Cg (chimera#650).
+
+- **The context.** Linux: EGL with the compatibility profile's bit, from 4.6
+  down to 2.1. Windows: WGL_ARB_create_context with the compatibility bit, from
+  4.6 down to 2.1, or the old kind of context when the driver has no
+  WGL_ARB_create_context (which is a compatibility one). A fresh context after a
+  load (renewContext) is made the same way. `chimera gl:` and the run's
+  description say which profile was made.
+- **The entry points.** miniBox's master list has, at its end, every entry
+  point glad's compatibility profile has and its core profile does not, and the
+  four assembly-program extensions' (523 names; miniBox's source/gl README.md).
+  Chimera's glad (extern/glad) is made with the compatibility profile, so the
+  host answers all of them; on a core-profile context the driver refuses them,
+  as any call it lacks.
+- **Names.** Display lists and assembly programs are two more kinds of name the
+  guest marks and the host keeps from new objects after a load (reserveNames),
+  as textures and the others were.
+- **One context, one kind.** The context belongs to the session that made it; a
+  second session that asks for the other kind while it is held is refused a GPU
+  ("another session holds the GPU with the other kind of OpenGL context") and
+  draws the way it draws without one.
+- **What a package may say** is checked by the session, which will not open a
+  package that states another value ("the package's video.glProfile is 'x'; it
+  may be 'core' or 'compatibility'").
+
+Measured here (2026-12-08, WSL, Mesa 25.2.8 llvmpipe): test_gl_profile draws a
+quad in immediate mode through the dispatcher on each kind of context: the core
+profile (4.5 Core Profile) leaves the target the blue it was cleared to, the
+compatibility profile (4.5 Compatibility Profile) draws it red; after a load the
+fresh context is of the compatibility profile again, draws the quad again, and
+40 new display lists and assembly programs never take the numbers the core held
+(32 to 34, and 1); a core-profile session while the compatibility context is
+held is refused. Broken on purpose once (the profile never asked of EGL) and
+seen to fail. Not tried: a real graphics card, Windows at run time, and macOS,
+which this fork does not build.

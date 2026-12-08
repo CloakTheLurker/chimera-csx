@@ -77,7 +77,20 @@ namespace
  * exactly the version asked for and no more - NVIDIA's does, on Windows: asked
  * for 3.3 core it made a 3.3 context, where its compatibility context had been
  * 4.6, and a renderer that looks for 4.x would have taken its older path. */
-const int kAskVersions[][2] = { {4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3} };
+const int kAskVersions[][2] = { {4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3},
+	/* the compatibility profile's only: an old-OpenGL core can draw on less */
+	{3, 2}, {3, 1}, {3, 0}, {2, 1} };
+const size_t kCoreVersions = 8;
+
+/* The profile asked for (ce_gl_profile, from the core's video.glProfile) and
+ * the one the context was made with: 0 core, 1 compatibility (user-decided,
+ * 2026-12-08). A context is made for the session that starts it; another
+ * session that asks for the other kind while it is held is refused. */
+int g_profileWanted;
+int g_profileMade;
+
+bool compatibility() { return g_profileMade != 0; }
+size_t askCount() { return compatibility() ? sizeof kAskVersions / sizeof kAskVersions[0] : kCoreVersions; }
 
 int g_version;
 bool g_ready;
@@ -173,12 +186,13 @@ bool create_context(char *err, int errlen)
 	s_createAttribs = reinterpret_cast<PFNWGLCREATECONTEXTATTRIBSARBPROC>(
 		reinterpret_cast<void *>(wglGetProcAddress("wglCreateContextAttribsARB")));
 	s_askedVersion = -1;
-	for (size_t v = 0; s_createAttribs != nullptr && v < sizeof kAskVersions / sizeof kAskVersions[0]; v++)
+	for (size_t v = 0; s_createAttribs != nullptr && v < askCount(); v++)
 	{
 		const int attribs[] = {
 			WGL_CONTEXT_MAJOR_VERSION_ARB, kAskVersions[v][0],
 			WGL_CONTEXT_MINOR_VERSION_ARB, kAskVersions[v][1],
-			WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+			WGL_CONTEXT_PROFILE_MASK_ARB,
+			compatibility() ? WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB : WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
 			0
 		};
 		HGLRC core = s_createAttribs(s_dc, nullptr, attribs);
@@ -206,7 +220,8 @@ bool replace_context()
 		const int attribs[] = {
 			WGL_CONTEXT_MAJOR_VERSION_ARB, kAskVersions[s_askedVersion][0],
 			WGL_CONTEXT_MINOR_VERSION_ARB, kAskVersions[s_askedVersion][1],
-			WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+			WGL_CONTEXT_PROFILE_MASK_ARB,
+			compatibility() ? WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB : WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
 			0
 		};
 		fresh = s_createAttribs(s_dc, nullptr, attribs);
@@ -320,11 +335,13 @@ bool create_context(char *err, int errlen)
 
 	/* the newest the driver has, 3.3 at the least (kAskVersions) */
 	s_config = config;
-	for (size_t v = 0; s_context == EGL_NO_CONTEXT && v < sizeof kAskVersions / sizeof kAskVersions[0]; v++)
+	for (size_t v = 0; s_context == EGL_NO_CONTEXT && v < askCount(); v++)
 	{
 		const EGLint contextAttribs[] = {
 			EGL_CONTEXT_MAJOR_VERSION, kAskVersions[v][0],
 			EGL_CONTEXT_MINOR_VERSION, kAskVersions[v][1],
+			EGL_CONTEXT_OPENGL_PROFILE_MASK,
+			compatibility() ? EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT : EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
 			EGL_NONE
 		};
 		s_context = eglCreateContext(s_display, config, EGL_NO_CONTEXT, contextAttribs);
@@ -374,6 +391,8 @@ bool replace_context()
 	const EGLint attribs[] = {
 		EGL_CONTEXT_MAJOR_VERSION, kAskVersions[s_askedVersion][0],
 		EGL_CONTEXT_MINOR_VERSION, kAskVersions[s_askedVersion][1],
+		EGL_CONTEXT_OPENGL_PROFILE_MASK,
+		compatibility() ? EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT : EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
 		EGL_NONE
 	};
 	EGLContext fresh = eglCreateContext(s_display, s_config, EGL_NO_CONTEXT, attribs);
@@ -1884,6 +1903,24 @@ static void noteNames(uintptr_t op, uintptr_t a, uintptr_t r)
 		case CHIMERA_GL_OP_glDeleteShader:
 			glNames().gone(kNameProgram, reinterpret_cast<ChimeraGlArgs_glDeleteShader *>(a)->shader);
 			break;
+		/* the compatibility profile's (2026-12-08) */
+		CE_NAMES(glGenProgramsARB, kNameAsmProgram, n, programs, true)
+		CE_NAMES(glDeleteProgramsARB, kNameAsmProgram, n, programs, false)
+		CE_NAMES(glGenProgramsNV, kNameAsmProgram, n, programs, true)
+		CE_NAMES(glDeleteProgramsNV, kNameAsmProgram, n, programs, false)
+		case CHIMERA_GL_OP_glGenLists:
+		{
+			/* a range: the first of `range` names */
+			const GLsizei range = reinterpret_cast<ChimeraGlArgs_glGenLists *>(a)->range;
+			for (GLsizei i = 0; r != 0 && i < range && i < (1 << 20); i++) glNames().made(kNameList, (uint32_t)r + (uint32_t)i);
+			break;
+		}
+		case CHIMERA_GL_OP_glDeleteLists:
+		{
+			const auto *p = reinterpret_cast<ChimeraGlArgs_glDeleteLists *>(a);
+			for (GLsizei i = 0; i < p->range && i < (1 << 20); i++) glNames().gone(kNameList, p->list + (GLuint)i);
+			break;
+		}
 		default: break;
 	}
 #undef CE_NAMES
@@ -1900,6 +1937,7 @@ static_assert(int(CHIMERA_GL_NAME_TEXTURE) == int(kNameTexture) && int(CHIMERA_G
 	&& int(CHIMERA_GL_NAME_SAMPLER) == int(kNameSampler) && int(CHIMERA_GL_NAME_QUERY) == int(kNameQuery)
 	&& int(CHIMERA_GL_NAME_VERTEX_ARRAY) == int(kNameVertexArray) && int(CHIMERA_GL_NAME_PIPELINE) == int(kNamePipeline)
 	&& int(CHIMERA_GL_NAME_TRANSFORM_FEEDBACK) == int(kNameTransformFeedback) && int(CHIMERA_GL_NAME_PROGRAM) == int(kNameProgram)
+	&& int(CHIMERA_GL_NAME_LIST) == int(kNameList) && int(CHIMERA_GL_NAME_ASM_PROGRAM) == int(kNameAsmProgram)
 	&& int(CHIMERA_GL_NAME_KINDS) == int(kNameKinds), "the guest's kinds of name are the host's");
 
 /* the restored machine's highest name of a kind, 0 when its guest keeps no marks */
@@ -1933,7 +1971,19 @@ static size_t reserveNames()
 		const uint32_t top = std::max(glNames().highest(k), mark);
 		if (top == 0) continue;
 		std::vector<GLuint> got;
-		if (k == kNameProgram)
+		if (k == kNameList)
+		{
+			/* a range from the lowest free name: 1 to top in a fresh context */
+			const GLuint first = glad_glGenLists != nullptr ? glGenLists((GLsizei)top) : 0;
+			for (uint32_t i = 0; first != 0 && i < top; i++) got.push_back(first + i);
+		}
+		else if (k == kNameAsmProgram)
+		{
+			got.assign(top, 0);
+			if (glad_glGenProgramsARB != nullptr) glGenProgramsARB((GLsizei)top, got.data());
+			else if (glad_glGenProgramsNV != nullptr) glGenProgramsNV((GLsizei)top, got.data());
+		}
+		else if (k == kNameProgram)
 		{
 			for (uint32_t i = 0; i < top + 64u && glad_glCreateProgram != nullptr; i++)
 			{
@@ -1988,6 +2038,11 @@ static size_t reserveNames()
 			case kNamePipeline: glDeleteProgramPipelines((GLsizei)back.size(), back.data()); break;
 			case kNameTransformFeedback: glDeleteTransformFeedbacks((GLsizei)back.size(), back.data()); break;
 			case kNameProgram: for (GLuint g : back) glDeleteProgram(g); break;
+			case kNameList: for (GLuint g : back) glDeleteLists(g, 1); break;
+			case kNameAsmProgram:
+				if (glad_glDeleteProgramsARB != nullptr) glDeleteProgramsARB((GLsizei)back.size(), back.data());
+				else if (glad_glDeleteProgramsNV != nullptr) glDeleteProgramsNV((GLsizei)back.size(), back.data());
+				break;
 			default: break;
 		}
 	}
@@ -2632,6 +2687,20 @@ static int32_t g_requested;
 extern "C" void ce_gl_request(int32_t want) { g_requested = want ? 1 : 0; }
 extern "C" int32_t ce_gl_requested(void) { return g_requested; }
 
+extern "C" void ce_gl_profile(int32_t compatibility_profile) { g_profileWanted = compatibility_profile ? 1 : 0; }
+extern "C" int32_t ce_gl_compatibility(void)
+{
+	if (!g_ready) return 0;
+	GLint mask = 0;
+	save_current();
+	const bool ours = bind_ours();
+	if (ours && (GLAD_VERSION_MAJOR(g_version) > 3 || (GLAD_VERSION_MAJOR(g_version) == 3 && GLAD_VERSION_MINOR(g_version) >= 2)))
+		glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &mask);
+	return_current();
+	/* below 3.2 there is no core profile: every context is the old kind */
+	return ours && (mask & GL_CONTEXT_CORE_PROFILE_BIT) == 0 ? 1 : 0;
+}
+
 extern "C" int32_t ce_gl_available(void)
 {
 	return g_ready ? 1 : 0;
@@ -2722,6 +2791,15 @@ extern "C" int32_t ce_gl_start(char *error_out, int32_t error_len)
 		 * framebuffer and aborted - a crash on reopening a saved project
 		 * (issue #43). A fresh process already gets a new id from the block
 		 * below; this is the same signal for the in-process case. */
+		/* A session that asks for the other profile (video.glProfile) is
+		 * refused: the context is the one there is, and the other session's
+		 * objects are in it. */
+		if (g_profileWanted != g_profileMade)
+		{
+			if (error_out && error_len > 0)
+				snprintf(error_out, error_len, "another session holds the GPU with the other kind of OpenGL context (core or compatibility profile)");
+			return 0;
+		}
 		mint_context_id();
 		flightNote(kFlightSession, 0);
 		g_holders++;
@@ -2737,6 +2815,7 @@ extern "C" int32_t ce_gl_start(char *error_out, int32_t error_len)
 	 * create_context or gladLoadGL is not blamed on the call before */
 	flightNote(kFlightSession, 0);
 	char err[192] = "";
+	g_profileMade = g_profileWanted;
 	if (!create_context(err, (int)sizeof err))
 	{
 		destroy_context();
@@ -2770,13 +2849,15 @@ extern "C" int32_t ce_gl_start(char *error_out, int32_t error_len)
 	 * driver offers less here is kinder than a null call in the middle of a
 	 * shader compile. Linux asks EGL for 3.3 and gets nothing less; a Windows
 	 * driver of the old kind could answer 3.0 to 3.2 (owner, 2026-10-19: 3.3
-	 * on both). */
-	if (GLAD_VERSION_MAJOR(g_version) < 3 || (GLAD_VERSION_MAJOR(g_version) == 3 && GLAD_VERSION_MINOR(g_version) < 3))
+	 * on both). A core that asked for the compatibility profile draws on 2.1
+	 * (user-decided, 2026-12-08). */
+	const int least = compatibility() ? 21 : 33;
+	if (GLAD_VERSION_MAJOR(g_version) * 10 + GLAD_VERSION_MINOR(g_version) < least)
 	{
 		destroy_context();
 		return_current();
 		if (error_out && error_len > 0)
-			snprintf(error_out, error_len, "the driver offers OpenGL %d.%d, and this needs 3.3",
+			snprintf(error_out, error_len, compatibility() ? "the driver offers OpenGL %d.%d, and this needs 2.1" : "the driver offers OpenGL %d.%d, and this needs 3.3",
 				GLAD_VERSION_MAJOR(g_version), GLAD_VERSION_MINOR(g_version));
 		return 0;
 	}
@@ -2891,6 +2972,8 @@ extern "C" void ce_gl_stop(void)
 #else /* !CE_GL_BRIDGE - a build without a GPU bridge answers honestly */
 
 static int32_t g_requested;
+extern "C" void ce_gl_profile(int32_t) { }
+extern "C" int32_t ce_gl_compatibility(void) { return 0; }
 extern "C" void ce_gl_request(int32_t want) { g_requested = want ? 1 : 0; }
 /* A build with no bridge can still be ASKED; it simply never delivers, and the
  * session says so once rather than the caller guessing. */

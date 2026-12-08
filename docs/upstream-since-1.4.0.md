@@ -490,7 +490,7 @@ was not rebased.
 
 Upstream's roster grows by two cores - UZDoom, for Doom mods that need GZDoom or
 UZDoom, and QEMU, an IBM PC compatible - and the MAME Home Systems row gains the
-Funtech Super A'Can. This fork's roster is at 77 where upstream's is 80: the
+Funtech Super A'Can. This fork's roster was at 77 where upstream's was 80: the
 roster is the owner's, and mGBA was never added here either. The miniBox
 submodule moves twice upstream, from c4b8f14 to 8408b3a, four commits: the
 aarch64 return-address fix that is the half of 8f57bff6 living in miniBox, the
@@ -501,11 +501,12 @@ was measured for it.
 
 ### The short answer
 
-- **Engine candidates: five.** Four are the MCP pipe's: a client counting any
-  bytes as proof the window is alive, a greeting answered by another client, a
-  call held up for ever behind its own send, and a send that never gave up on a
-  Mac. One is `polled` becoming an option (#709): this fork took `polled` as
-  always given with the #691 port, and upstream later made it asked for.
+- **Engine candidates: none.** All five are in, on 2026-12-08: the MCP pipe's
+  client counting any bytes as proof the window is alive (71ec5a7b), a greeting
+  answered by another client (0ee48179), a call held up for ever behind its own
+  send and a send that never gave up on a Mac (6f624b10), and `polled` becoming
+  an option (#709, ad2ac067), which this fork had taken as always given with
+  the #691 port. `docs/history/design-principles.md` has what was measured.
 - **Window candidates: none.** The two left on 2026-12-07 are in: the
   core-stopped text (143b6de5, #745) and the four C# issues of 039e9f0d (#733,
   #736, #738, #739). `docs/history/design-principles.md` has what was measured
@@ -546,34 +547,32 @@ was measured for it.
 | fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | in (the engine's list, the refusal and the change note; the C# Choose Tools dialog) |
 | f269f7f6 | docs(cores): the MAME home-systems core runs the Funtech Super A'Can (#640) | already here (60d0a904) |
 | 0fb70702 | test(history): the check on where merged states are freed leaves room for the other helpers (#727) | not needed here (the check is of the merge thread, which this fork does not have) |
-| 6c75cc45 | feat(mcp): get_input and set_input give 'polled' only when asked (#709) | candidate (engine and the agent) |
+| 6c75cc45 | feat(mcp): get_input and set_input give 'polled' only when asked (#709) | in (ad2ac067: `with_polled`, the descriptions, the agent's checks) |
 | e5b5612e | feat(firmware): a firmware entry may take any file of its size and name its known dumps (#725) | already here (22280bbc) |
-| 864d5d20 | fix(mcp): a send gives up after 5 seconds by the clock, also on macOS | candidate (engine) |
-| 64b3a490 | fix(mcp): no call waits for ever, and each greeting starts on a new line | candidate (engine; two new meson tests) |
-| 8e2971ad | fix(mcp): a client takes only the answer to its own greeting | candidate (engine) |
+| 864d5d20 | fix(mcp): a send gives up after 5 seconds by the clock, also on macOS | in (6f624b10: the five seconds timed by the clock) |
+| 64b3a490 | fix(mcp): no call waits for ever, and each greeting starts on a new line | in (6f624b10: the lock let go, the drop, the new line; `engine_mcp_partly_sent` added) |
+| 8e2971ad | fix(mcp): a client takes only the answer to its own greeting | in (0ee48179: the ids, the two-ends check, the tests) |
 | 9dec41d1 | fix(history): a long seek slows down less as it goes (#727) | in (041a26d6: the band, the block size and the test; the merge-thread part is not here) |
-| b3863372 | fix(mcp): a client knows the window has written only from a whole line of it | candidate (engine) |
+| b3863372 | fix(mcp): a client knows the window has written only from a whole line of it | in (71ec5a7b: only a whole line counts as heard, and the tests) |
 | 8f57bff6 | fix(cores): an aarch64 core no longer saves different states from run to run (#721) | in through miniBox 8408b3a (the owner asked for the bump on 2026-12-07, overtaking the exclusion) |
 
-### What each candidate changes
+### What the larger commits changed
 
-- **b3863372, 8e2971ad, 64b3a490 and 864d5d20, the MCP pipe.** This fork's
-  `local_pipe.cpp` is the code they fix: `heard` is set by any bytes read
-  (`bool heard = false; /* the server has written at least once */`), and a send
-  waits `poll(..., 5000)` per write. b3863372 lets only a whole line count as
-  the server having written, and a line that is said to be another client's does
-  not, so a leftover part of a line no longer
-  looks like the window gone or alive; 864d5d20 times the five seconds by the
-  clock, since a FIFO that says it has room and does not spins on `poll` and the
-  five seconds never end (macOS); 8e2971ad puts a random 128-bit ID in every
-  greeting and takes only the answer with its own, and checks both pipe ends lead
-  to the same Chimera; 64b3a490 keeps `chimera-mcp` reading while it sends (a
-  large answer and a large request held each other up, and the call waited for
-  ever), drops a connection whose answer cannot be sent whole, starts each
-  greeting on a new line, logs a call answered only when its answer went whole,
-  and refuses a call that comes before its connection's greeting. The last two
-  add meson tests of their own, `engine_mcp_greetings` and
-  `engine_mcp_partly_sent`.
+- **b3863372, 8e2971ad, 64b3a490 and 864d5d20, the MCP pipe: in.** This fork's
+  `local_pipe.cpp` was the code they fix: `heard` was set by any bytes read, and
+  a send waited `poll(..., 5000)` per write. Only a whole line now counts as the
+  window having written, and a line said to be another client's does not; the
+  five seconds are timed by the clock, since a FIFO that says it has room and
+  does not spins on `poll` (macOS; this fork's Linux code takes the same change);
+  every greeting carries a random 128-bit id that the window gives back, and a
+  client checks that both of its pipe ends lead to the same Chimera;
+  `chimera-mcp` keeps reading while it sends, a connection whose answer cannot
+  be sent whole is dropped, each greeting begins on a new line, a call is logged
+  as answered only when its answer went whole, and the window runs no call that
+  comes before its connection's greeting. The greetings' checks are in
+  `test_mcp`; the part-sent ones are `engine_mcp_partly_sent` (test_mcp
+  --partly-sent), a test of their own so that `engine_mcp` stays under the 30 s
+  limit. Upstream's `engine_mcp_greetings` was not made a test of its own here.
 - **9dec41d1, a long seek.** Three costs that grew with the history: the band of
   a frame worked out from band 0 with a division at every band (one division
   now), bodies of a few dozen KB still from the C heap on Windows (16 KB or more
@@ -584,13 +583,13 @@ was measured for it.
   thread is not here, so 0fb70702, the test that asks for three quarters of the
   merged bodies to be freed elsewhere instead of all but 4, has nothing to
   adjust.
-- **6c75cc45, polled only when asked.** As the owner decided upstream on
+- **6c75cc45, polled only when asked: in.** As the owner decided upstream on
   2026-12-02: `get_input` and `set_input` take `with_polled`, off when left out,
   and the answers without it are what they were before #691. This fork's
-  `mcp.cpp` gives `polled` every time and has no `with_polled`; its witness agent
-  reads `polled` throughout, so the port changes both. The description also says
-  a lag frame is whatever the core calls one, with Dolphin as the example in
-  `docs/mcp-server.md`.
+  `mcp.cpp` gave `polled` every time and had no `with_polled`; the port changes
+  that, and the witness agent's checks, which now ask for the lists where they
+  read them. The descriptions also say a lag frame is whatever the core calls
+  one, with Dolphin as the example in `docs/mcp-server.md`.
 - **3a82b894, the crash copy's movie.** The engine stamps every change of a movie
   (`ce_movie_log_changes`, `ce_session_movie_changes`), the movie and branches go
   into the copy only when they changed, and a copy shares their text rather than
@@ -641,8 +640,9 @@ was measured for it.
 This was a reading of the 22 commits against this fork's files on 2026-12-07;
 nothing was ported, built or run for it then, and no package was fetched. The
 numbers of that reading are upstream's measurements on their machines. Since
-then the two window candidates have been ported, and
-`docs/history/design-principles.md` has what was measured for them. Each C#
+then the two window candidates have been ported, and on 2026-12-08 the five
+engine candidates and the Odin row too; `docs/history/design-principles.md` has
+what was measured for each. Each C#
 verdict named the code path it rested on (`ProjectRecovery.SnapshotEvery`,
 `OSDManager`, the branch column, `Config.TurboSeek`, the wizard,
 `TAStudio.Navigation`). The Qt-only work in e37cb847, b86d4642 and 496a47da was

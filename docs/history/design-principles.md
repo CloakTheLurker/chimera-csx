@@ -4843,3 +4843,55 @@ client's id, "", a part of another answer before ours on the same line, and a
 window that knows no ids until it shows one. Broken once on purpose (any id
 taken) and failed at the first foreign id. Not tried: a Mac, and the race the
 FIFO check is for, which needs two servers in a row and is not forced here.
+
+## MCP: no call waits for ever, and a greeting begins on its own line (2026-12-08, upstream 64b3a490 and 864d5d20)
+
+Two faults on the pipe, found upstream while greeting ids were added.
+
+While a call sent its request, it held the lock its own reading thread needs
+to take the answer. A large answer and a large request at once therefore held
+each other up: the window could not send its answer and so did not read the
+request, and the link could not read the answer. After five seconds the
+window gave up partway, it logged the call as answered, and the call waited
+for ever. A request given up partway also left part of itself in the FIFO,
+and the next greeting was joined to it, so the window could not read it.
+
+Now the lock is let go while a line is sent, one line going at a time by a
+lock of its own, and the pipe is not closed while a send is under way. Each
+greeting begins on a line of its own, so a part left by the last connection
+ends on the empty line before it. A connection whose answer cannot be sent
+whole is dropped, as one whose client leaves, and its log says the call was
+not answered. A call is logged as answered only once its answer has gone
+whole. The window runs no call that comes before the greeting of its
+connection, and answers it with an error: a dropped connection's next
+request still feeds the window's pipe, which would take it as a new
+connection's.
+
+A send's five seconds are now timed by the clock (864d5d20). A FIFO can be
+said to have room while a write still finds none, so a send that waited on
+poll() for five seconds after each write then asked again at once, again and
+again, while the reader read nothing. The clock is what upstream found its
+Mac runner needed. This fork builds Linux and Windows, and the clock is
+right on both.
+
+Tested: `meson test` runs the new `engine_mcp_partly_sent` (test_mcp
+--partly-sent, nine checks) beside `engine_mcp`: 16.53 s and 4.49 s, both
+passing, no failures. The checks: a megabyte answer and a 300 KB request at
+once, both ending in about 0.2 s and the request run once; two large
+requests at once, each whole and each run; an answer read before the send
+that asked for it has returned; a cancelled call's megabyte answer read and
+thrown away, with the next call answered in 27 ms; a call before the
+greeting refused and the call after it run; the empty line before a greeting
+skipped and the greeting answered; an answer the client does not read given
+up on after 5 s and dropped, the log saying the call was not answered, with
+the next call run on a new connection; a dropped connection's next call
+refused and not run; and a greeting read whole after part of a request was
+left in the FIFO. It was broken on purpose three times, each caught: the
+lock held while a line is sent (largeBothWays: "NOT BOTH ENDED after 10004
+ms ... run 0 time(s)"), no gate for a call before the greeting
+(callBeforeGreeting: the call answered as started), and the answer logged
+when written rather than when it went whole (answerNotRead: the log held the
+call as answered). The Windows cross-build compiles. Not tried: Windows at
+run time, whose named pipes give each connection a pipe of its own, and
+macOS, which this fork's pipe code has no part for. `docs/mcp-server.md`
+says the same for a reader of the design.

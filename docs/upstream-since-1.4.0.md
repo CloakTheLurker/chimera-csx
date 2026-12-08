@@ -501,19 +501,15 @@ was measured for it.
 
 ### The short answer
 
-- **Engine candidates: seven.** Four are the MCP pipe's: a client counting any
+- **Engine candidates: five.** Four are the MCP pipe's: a client counting any
   bytes as proof the window is alive, a greeting answered by another client, a
   call held up for ever behind its own send, and a send that never gave up on a
-  Mac. One is the long seek's cost as a movie grows (#727). One is `polled`
-  becoming an option (#709), which this fork took as always given with the #691
-  port. One is the project copy no longer rewriting an unchanged movie (#744).
-- **Window candidates: three commits.** The crash copy becoming a setting that
-  writes only what changed (#746), the core-stopped text (#745), and four of the
-  ten window issues in 039e9f0d: a branch's number never reused (#733), the
+  Mac. One is `polled` becoming an option (#709): this fork took `polled` as
+  always given with the #691 port, and upstream later made it asked for.
+- **Window candidates: two commits.** The core-stopped text (#745), and four of
+  the ten window issues in 039e9f0d: a branch's number never reused (#733), the
   no-core note in New Project (#736), Turbo seek on by default (#738), and the
   long-seek question naming Turbo seek (#739).
-- **Test with the long seek: one.** 0fb70702 leaves room on a busy machine for
-  the check 9dec41d1 brings.
 - **Not here or skipped: four.** The Qt menu's own window, the per-frame
   hand-over of what Lua drew (this window draws in process), the counters over
   the picture (this window's frame counter reads a stored frame and the lag count
@@ -547,7 +543,7 @@ was measured for it.
 | 4adf66f7 | docs(cores): the QEMU core, an IBM PC compatible (#728) | owner's (roster) |
 | fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | in (the engine's list, the refusal and the change note; the C# Choose Tools dialog) |
 | f269f7f6 | docs(cores): the MAME home-systems core runs the Funtech Super A'Can (#640) | already here (60d0a904) |
-| 0fb70702 | test(history): the check on where merged states are freed leaves room for the other helpers (#727) | port with 9dec41d1 (test) |
+| 0fb70702 | test(history): the check on where merged states are freed leaves room for the other helpers (#727) | not needed here (the check is of the merge thread, which this fork does not have) |
 | 6c75cc45 | feat(mcp): get_input and set_input give 'polled' only when asked (#709) | candidate (engine and the agent) |
 | e5b5612e | feat(firmware): a firmware entry may take any file of its size and name its known dumps (#725) | already here (22280bbc) |
 | 864d5d20 | fix(mcp): a send gives up after 5 seconds by the clock, also on macOS | candidate (engine) |
@@ -582,9 +578,10 @@ was measured for it.
   now, where de5e199d set 64 KB), and the two bodies a merge replaces freed on
   the machine's thread (the merger frees them now). Which frames are kept does
   not change. Upstream measured 2,512 s against 2,531 s over 387,320 frames on
-  Linux and merges of 3.8 to 5.1 ms against 4.2 to 7.4 on Windows. 0fb70702 is
-  its test: the check asks for at least three quarters of the merged bodies to
-  be freed elsewhere, where it asked for all but 4.
+  Linux and merges of 3.8 to 5.1 ms against 4.2 to 7.4 on Windows. The merge
+  thread is not here, so 0fb70702, the test that asks for three quarters of the
+  merged bodies to be freed elsewhere instead of all but 4, has nothing to
+  adjust.
 - **6c75cc45, polled only when asked.** As the owner decided upstream on
   2026-12-02: `get_input` and `set_input` take `with_polled`, off when left out,
   and the answers without it are what they were before #691. This fork's

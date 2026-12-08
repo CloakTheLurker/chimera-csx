@@ -4761,8 +4761,13 @@ checks that expect no note or the numbers - so a second round broke the kept
 number, the choice standing, and the note and the numbers in a way those tests
 would see.
 
-`meson test` and the witness were not rerun: no engine, miniBox or synthetic
-core file changed.
+`meson test` was not rerun: no engine, miniBox or synthetic core file changed.
+The witness was not rerun either, and that was a mistake: its three headless
+checks of a stopped core still expected the reason with a small letter, and
+failed (S:frontend:abort, S:frontend:wild and R:frontend:dies-after) when it was
+run on 2026-12-08. The three checks now expect the capital, as upstream's do,
+and `sh tests/synth/run-witness.sh --level b` passes: 33 ok, 0 failed. The
+engine level's own legs were not part of that run.
 
 Not proved: nobody clicked the note on a desktop, the link was not pressed (a
 test presses Open cores folder, not the address), the wizard's look at the

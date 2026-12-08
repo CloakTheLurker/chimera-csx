@@ -2151,7 +2151,7 @@ GZPY
 	# run the ordinary way with the reason and HeadlessMode.EXIT_CODE_CORE_STOPPED
 	# (65), not die in native code, and leave the recovery journal behind.
 	if [ "$record" -eq 0 ]; then
-		for cue in "abort:|UDLRABsS|:the core aborted" "wild:|.DLRABsS|:the core crashed: it wrote to address"; do
+		for cue in "abort:|UDLRABsS|:The core aborted" "wild:|.DLRABsS|:The core crashed: it wrote to address"; do
 			cname="${cue%%:*}"; rest="${cue#*:}"; cline="${rest%%:*}"; cwant="${rest#*:}"
 			cdir="$work/stops-$cname"
 			rm -rf "$cdir" && mkdir -p "$cdir"
@@ -2301,7 +2301,7 @@ PY
 			report "R:frontend:dies-after" FAIL "the core was never rebooted (see $ddir/log.txt)"
 		elif [ "$drc" -ne 65 ]; then
 			report "R:frontend:dies-after" FAIL "the process ended with $drc, not 65 (see $ddir/log.txt)"
-		elif ! grep -q "\[headless\] The core stopped: the core aborted" "$ddir/log.txt"; then
+		elif ! grep -q "\[headless\] The core stopped: The core aborted" "$ddir/log.txt"; then
 			report "R:frontend:dies-after" FAIL "the stopped core was not reported (see $ddir/log.txt)"
 		elif ! find "$XDG_DATA_HOME" -type d -name 0123456789abcdef0123456789ab0196 -path "*Recovery*" | grep -q .; then
 			report "R:frontend:dies-after" FAIL "the recovery journal was not left behind"

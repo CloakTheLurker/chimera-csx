@@ -4770,3 +4770,21 @@ folder after an actual switch away from the window was not tried (a test calls
 `LookForCoresAgain` itself), the branch numbers were not tried in a real
 TAStudio window, and a config file from before the change was not read off disk
 (the test builds that config in memory).
+
+## The Odin row joins the roster (user-decided, 2026-12-08, upstream 66c9c363, issue 651)
+
+ToolAssisted-run/chimera-core-odin runs Sega Hikaru arcade games. Upstream added
+its row to `official-cores.json` and the README's table on 2026-12-07, before it
+had been seen on a real graphics card - its picture has only been drawn by
+Mesa's llvmpipe, a software OpenGL, and the README row says so. The owner asked
+for the row here on 2026-12-08, and it is upstream's row, copied: the roster
+goes from 79 cores to 80.
+
+The package was not fetched and no game was run: nothing in this checkout
+downloads a core, and the row is an id, a name, the system it runs, the
+repository that publishes it and the same empty `tested` as every other row.
+The README and the roster are the only two files a core's row touches.
+
+mGBA is the one core upstream lists that this fork does not. It was left out
+when it joined upstream's roster on 2026-11-29, and this change does not add it;
+the roster is the owner's to change.

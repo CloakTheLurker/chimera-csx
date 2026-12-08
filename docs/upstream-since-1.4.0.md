@@ -518,7 +518,9 @@ was measured for it.
 - **Already here: two.** The firmware entry that takes any file of its size
   (e5b5612e, ported as 22280bbc) and the MAME Home Systems row (f269f7f6, ported
   as 60d0a904).
-- **The owner's: two.** The UZDoom and QEMU roster rows.
+- **The owner's: none.** The UZDoom and QEMU roster rows were added on the
+  owner's word in f565bfb0, and the roster's third new row, Odin (66c9c363), in
+  the commit after this reading (see "Odin joins the roster" below).
 - **Submodule: one.** d4278682 moves miniBox to 8408b3a, and a bump there
   carries 8f57bff6's aarch64 fix with it, the fix the owner asked to leave out
   on its own.
@@ -535,12 +537,12 @@ was measured for it.
 | d4278682 | build(minibox): check-wbx refuses a machine spec the host cannot see | in (c5591597: the submodule is at 8408b3a) |
 | 6f03d612 | test(mcp): resume's answer may already be a frame or two on | not needed here (the answer is still frame 10) |
 | 143b6de5 | fix(ui): The core stopped shows the core's last lines cleanly (#745) | in (C#: the lines, the capital and the codes; RawReason keeps the sandbox's) |
-| 25ab564f | docs(cores): the UZDoom core, for Doom mods that need GZDoom or UZDoom (#694) | owner's (roster) |
+| 25ab564f | docs(cores): the UZDoom core, for Doom mods that need GZDoom or UZDoom (#694) | in (f565bfb0: the row in the roster and the README) |
 | 3a82b894 | fix(project): the copy kept against a crash no longer copies an unchanged movie and its branches (#744) | in (d448ccaf: the engine stamps, the shared text and the C# skip) |
 | b86d4642 | fix(ui): the game no longer waits for the window when no script drew anything new (#726) | not here (this window draws in process) |
 | 496a47da | fix(ui): the counters over the picture cost the same on a long movie (#734) | not here (a stored frame and the core's own lag count) |
 | 039e9f0d | fix(window): ten window issues: layout, numbers, menus, Turbo seek, branch names, no-core note (#729 #733 #736-#743) | partly: #733, #736, #738 and #739 are in; six are Qt |
-| 4adf66f7 | docs(cores): the QEMU core, an IBM PC compatible (#728) | owner's (roster) |
+| 4adf66f7 | docs(cores): the QEMU core, an IBM PC compatible (#728) | in (f565bfb0: the row in the roster and the README) |
 | fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | in (the engine's list, the refusal and the change note; the C# Choose Tools dialog) |
 | f269f7f6 | docs(cores): the MAME home-systems core runs the Funtech Super A'Can (#640) | already here (60d0a904) |
 | 0fb70702 | test(history): the check on where merged states are freed leaves room for the other helpers (#727) | not needed here (the check is of the merge thread, which this fork does not have) |
@@ -650,3 +652,22 @@ design log says. The roster counts were read
 from `official-cores.json` on both sides, and the submodule's four missing
 commits from `git log c4b8f14..origin/main`. The two "already here" rows are this
 fork's own commits 22280bbc and 60d0a904.
+
+## Odin joins the roster (2026-12-08)
+
+Upstream added a third core row on 2026-12-07, after the twenty-two commits the
+ninth batch covers: 66c9c363, the Odin core, for the Sega Hikaru arcade hardware.
+Its row is in this fork's `official-cores.json` and README table on the owner's
+word on 2026-12-08, and the roster is 80 cores.
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 66c9c363 | docs(cores): the Odin core, for the Sega Hikaru (#651) | in (the row, copied from upstream; the roster is 80) |
+
+Upstream published the row before the core had been seen on a real graphics
+card - its picture has only been drawn by Mesa's llvmpipe, a software OpenGL -
+and the README row says so. The package was not fetched and no game was run
+here: nothing in this checkout downloads a core.
+
+mGBA remains the one upstream core this fork does not list. It was left out when
+it joined upstream's roster on 2026-11-29, and the roster is the owner's.

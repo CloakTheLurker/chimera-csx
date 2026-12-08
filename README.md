@@ -100,6 +100,7 @@ To use a core, download its `.chimeraCore` package (hosted on [this repository](
 | [Ikemen GO](https://github.com/ToolAssisted-run/chimera-core-ikemen) | Ikemen GO (fighting games made with it, and M.U.G.E.N characters and stages) |
 | [ScummVM](https://github.com/ToolAssisted-run/chimera-core-scummvm) | ScummVM (adventure games of LucasArts, Sierra and others, run from their own files) |
 | [Supermodel](https://github.com/ToolAssisted-run/chimera-core-supermodel) | Sega Model 3, Model 2 and Model 1 (arcade) |
+| [Odin](https://github.com/ToolAssisted-run/chimera-core-odin) | Sega Hikaru (arcade); its picture has only been seen on a software OpenGL so far |
 
 ### Game cores
 

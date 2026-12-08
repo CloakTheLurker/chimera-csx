@@ -24,6 +24,7 @@
 #include <process.h>
 #define getpid _getpid
 #else
+#include <fcntl.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -1070,7 +1071,8 @@ struct Order
 	}
 };
 
-void reachedWhileItLeaves(const char *which)
+/* `leftOver`: what the window sends the link in the "old answer" order */
+void reachedWhileItLeaves(const char *which, const char *leftOver = "{\"id\":777,\"content\":[],\"isError\":false}")
 {
 	const std::string order = which;
 	Order o;
@@ -1132,7 +1134,18 @@ void reachedWhileItLeaves(const char *which)
 				/* (the old answer goes before the window looks at the pipe again) */
 				if (order == "old answer" && again.load() && o.count("window saw it go") == 0)
 				{
-					assert(o.waitFor("client-half-open") && window.send("{\"id\":777,\"content\":[],\"isError\":false}"));
+					assert(o.waitFor("client-half-open"));
+					const std::string text = leftOver;
+					if (text.rfind("part:", 0) == 0)
+					{
+						/* the window's send adds the line's end: the part is
+						 * written as a send that gave up part of the way leaves
+						 * it, with none */
+						const int fd = ::open((window.name() + "/from-chimera").c_str(), O_WRONLY | O_NONBLOCK);
+						assert(fd >= 0 && ::write(fd, text.data() + 5, text.size() - 5) == static_cast<ssize_t>(text.size() - 5));
+						::close(fd);
+					}
+					else assert(window.send(text));
 					while (window.wait(20, line) != PipeEvent::Disconnected) {}
 					o.pass("window saw it go");
 					forced = o.waitFor("client-sees-end");
@@ -1172,6 +1185,50 @@ void reachedWhileItLeaves(const char *which)
 		answering.join();
 	}
 	chimera::pipePointForTests(nullptr);
+}
+
+/* The greeting's answer read with an old line before it (2026-12-02): the old
+ * line is skipped, the answer is taken, and then the window goes before it
+ * says the call has begun. The link must see it gone at once. It used to take
+ * the old line, skipped, to mean that the window had not written yet, and
+ * waited 30 seconds to say that Chimera was busy. Given 2 seconds here, and
+ * then the call is given up. And the same without the old line, as before. */
+void answerReadWithAnOldLine(bool oldLine)
+{
+	chimera::PipeServer window;
+	std::string openError;
+	assert(window.open(openError));
+	std::atomic<bool> gone{ false };
+	std::thread answering([&] {
+		std::string line;
+		for (;;)
+		{
+			if (window.wait(20, line) != PipeEvent::Line) continue;
+			if (has(line, "\"hello\""))
+				/* one write, so the link reads both at once */
+				assert(window.send((oldLine ? std::string("{\"id\":777,\"content\":[],\"isError\":false}\n") : std::string())
+					+ "{\"hello\":\"chimera\",\"build\":\"" CE_BUILD_COMMIT "\"}"));
+			else if (has(line, "\"tool\"")) break;   /* the call has come, and the window goes */
+		}
+		window.close();
+		gone = true;
+	});
+	{
+		chimera::McpLink link;
+		std::atomic<bool> giveUp{ false }, done{ false };
+		chimera::McpResult r;
+		std::thread call([&] { r = link.call("status", "{}", &giveUp); done = true; });
+		const auto began = std::chrono::steady_clock::now();
+		while (!done.load() && std::chrono::steady_clock::now() - began < std::chrono::seconds(2)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		const bool seen = done.load();
+		giveUp = true;
+		call.join();
+		std::fprintf(stderr, "the greeting's answer read %s, then the window goes: %s\n", oldLine ? "with an old line" : "alone",
+			seen ? textOf(r).substr(0, 90).c_str() : "NOT SEEN within 2 s");
+		assert(seen && r.isError && has(textOf(r), "while the call was running") == false && has(textOf(r), "was stopped"));
+	}
+	answering.join();
+	assert(gone.load());
 }
 #endif
 
@@ -1218,7 +1275,11 @@ int main()
 	reachedWhileItLeaves("refused");
 	reachedWhileItLeaves("not sent");
 	reachedWhileItLeaves("old answer");
+	/* only a part of an answer left over: no whole line from the window yet */
+	reachedWhileItLeaves("old answer", "part:{\"id\":777,\"content\":[");
 #endif
+	answerReadWithAnOldLine(false);
+	answerReadWithAnOldLine(true);
 	std::printf("test_mcp: ok\n");
 	return 0;
 }

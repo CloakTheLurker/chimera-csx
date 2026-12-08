@@ -4788,3 +4788,31 @@ The README and the roster are the only two files a core's row touches.
 mGBA is the one core upstream lists that this fork does not. It was left out
 when it joined upstream's roster on 2026-11-29, and this change does not add it;
 the roster is the owner's to change.
+
+## MCP: a client knows the window has written only from a whole line of it (2026-12-08, upstream b3863372)
+
+With the FIFOs (everything but Windows), the client of the pipe took the end
+of the pipe to mean the window had gone only once it had heard from the
+window, and it counted as heard as soon as any bytes came. A client that
+arrived before the window had noticed the last one leave could be given the
+lines meant for it - whole lines and part of one - and a line skipped as
+another's put the count back to nothing. Reading an old line and the
+greeting's answer together then made the answer not count: if the window went
+before saying that a call had begun, the call was told only after 30 seconds
+that Chimera was busy, where it should have been told at once that Chimera had
+gone. Part of an old line on its own made the moment before the window opens
+its end look like the window gone, and the call was refused and not run.
+
+Now only a whole line returned counts as the window having written - read just
+then or taken from what earlier reads left - and a line the client says is not
+its own still does not. Windows is unchanged.
+
+Tested: `test_mcp` has the window send an old line and the greeting's answer
+in one write and close when the call comes; the client must see it go within 2
+seconds. It also has only a part of an answer left over, written with no
+line's end, as a send that gave up part of the way leaves it. `engine_mcp`
+passes. The new checks were broken once on purpose - a line taken from before
+not counting as heard - and failed: "the greeting's answer read with an old
+line, then the window goes: NOT SEEN within 2 s". Not tried: a Mac (this
+fork's pipe code has no macOS part) and Windows, where the code does not
+change.

@@ -204,6 +204,9 @@ namespace Chimera.Client.GUI
 		private void AddBranchNow()
 		{
 			var branch = CreateBranch();
+			// a new branch takes a number no branch of this project has had (upstream 039e9f0d,
+			// issue 733): its own text when it has one, the number's default name when it has none
+			branch.UserText = Branches.TextForNewBranch(Movie.Branches.NewBranchText);
 			Movie.Branches.NewBranchText = ""; // reset every time it's used
 			Branches.Add(branch);
 			branch.UserData = ScriptUserData.CaptureText(); // issue 534: the scripts' bag as it is now

@@ -61,9 +61,7 @@ namespace Chimera.Client.GUI
 			var replayFrames = frame - replayFrom;
 			if (SeekAsksFirst(replayFrames, _seekFramesPerSecond, HeadlessMode.Enabled))
 			{
-				var answer = MessageBox.Show(this,
-					$"Seek to frame {frame}?\r\n\r\nThat replays {replayFrames:n0} frames, about {Duration(replayFrames / _seekFramesPerSecond)} "
-						+ $"at the speed the last seek ran ({_seekFramesPerSecond:F0} frames a second).",
+				var answer = MessageBox.Show(this, LongSeekQuestion(frame, replayFrames, _seekFramesPerSecond, Config.TurboSeek),
 					"Long seek", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
 				if (answer != System.Windows.Forms.DialogResult.OK)
 				{
@@ -100,6 +98,24 @@ namespace Chimera.Client.GUI
 			{
 				MaybeFollowCursor();
 			}
+		}
+
+		/// <summary>
+		/// The question a long seek asks: the frames, and the time the last seek's speed makes of
+		/// them - and, when Turbo seek is off, that turning it on is faster (upstream 039e9f0d,
+		/// issue 739). No time is given for Turbo seek itself: nothing measures a replay's speed
+		/// before one has run in this fork.
+		/// </summary>
+		public static string LongSeekQuestion(int frame, long replayFrames, double framesPerSecond, bool turboSeek)
+		{
+			var text = $"Seek to frame {frame}?\r\n\r\nThat replays {replayFrames:n0} frames, about {Duration(replayFrames / framesPerSecond)} "
+				+ $"at the speed the last seek ran ({framesPerSecond:F0} frames a second).";
+			if (!turboSeek)
+			{
+				text += "\r\n\r\nTurbo seek is off. With Turbo seek on (in TAStudio's Playback box), a seek like this is much faster,"
+					+ " as no frame is drawn on the way.";
+			}
+			return text;
 		}
 
 		public void GoToPreviousMarker()

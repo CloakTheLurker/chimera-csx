@@ -10,12 +10,25 @@
 	public sealed class CoreStoppedException : System.InvalidOperationException
 	{
 		public CoreStoppedException(string reason)
-			: base("The core stopped: " + reason)
+			: this(reason, CoreStoppedText.Reason(reason))
 		{
-			Reason = reason;
 		}
 
-		/// <summary>What the sandbox said, in one line - with the core's own last words when it wrote any.</summary>
+		private CoreStoppedException(string reason, string shown)
+			: base("The core stopped: " + shown)
+		{
+			RawReason = reason;
+			Reason = shown;
+		}
+
+		/// <summary>
+		/// Why, as The core stopped window shows it: a capital to start, the core's own last
+		/// words one to a line with an empty line between them, and no terminal escape codes
+		/// (upstream 143b6de5, issue 745).
+		/// </summary>
 		public string Reason { get; }
+
+		/// <summary>Exactly what the sandbox said, escape codes and all - what a core's own log keeps.</summary>
+		public string RawReason { get; }
 	}
 }

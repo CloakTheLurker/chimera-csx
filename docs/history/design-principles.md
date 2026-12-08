@@ -4679,3 +4679,94 @@ Not proved: no assistant program besides the test's own `chimera-mcp` was
 driven, and nobody clicked the dialog on a desktop; it was photographed by the
 screenshot check and driven by the interface tests, on Mono and on Windows'
 WinForms.
+
+## The core stopped reads cleanly, and six window behaviours from upstream (2026-12-08, upstream 143b6de5 and 039e9f0d)
+
+The last window commits of the twenty-two read on 2026-12-07 are ported. One is
+143b6de5, The core stopped shows the core's last lines cleanly (issue 745). The
+other is four of the ten window issues in 039e9f0d: a branch's number is never
+given twice (733), New Project with no core says where cores come from (736),
+Turbo seek is on by default (738), and the long-seek question says Turbo seek
+would make the seek faster (739). The other six issues in 039e9f0d are Qt work:
+layout, the menu's columns, frame numbers as text, RAM Search's margins and the
+Cache Manager's header, none of which this window has. No engine or miniBox file
+changed.
+
+- **The core stopped.** miniBox's reason reaches the window as one run -
+  "reason. It said: line | line" - with whatever the core printed on its
+  terminal, escape codes among it. `CoreStoppedText` (new, in
+  source/gui/Chimera.Emulation.Common/Engine) turns it into what the window
+  shows: terminal escape codes and control characters other than a new line and
+  a tab are left out, the first letter is a capital, and the core's last lines
+  are one to a line with an empty line between them. `CoreStoppedException`
+  keeps both - `Reason` as shown, `RawReason` exactly as the sandbox said, for
+  the log. The capital covers the Latin, Greek and Cyrillic letters a reason
+  starts with, using upstream's table.
+- **A branch's number.** `ITasBranchCollection` keeps `LastBranchNumber`, saved
+  in the project's TAStudio part as `MovieClientSettings.LastBranchNumber` and
+  loaded as the larger of it and the number of branches, so a project from
+  before the count goes by its branches. `TextForNewBranch` takes the next
+  number - one more than the kept one, or than the highest in a name written the
+  way the default name is ("Branch 12") - remembers it, and returns it as the
+  branch's text only when the person typed none. A branch with a name of its own
+  takes its number too, so a number is spent once. Adding a branch the way a
+  project loads one, through `Branches.Add`, changes no name. This fork's
+  default name is English only, so the names scanned are "Branch <digits>";
+  upstream builds the shape from the language in use.
+- **Turbo seek on by default.** `Config.ResolveDefaults` turns `TurboSeek` on
+  once and records it in `TurboSeekDefaultedOn`, so a later choice stands; the
+  same one-time rule as `UnfloatToolsOnce`. Upstream writes a setting to its file
+  only once it changes, so its file without the key reads the new default. This
+  fork writes every property, so every config from before carries false for
+  everyone, the person's choice or not: those are turned on once, and someone
+  who wants it off again can untick it, which then stands.
+- **The long seek's question.** `TAStudio.LongSeekQuestion` is the text, out of
+  the window so a test can read it: with Turbo seek off it adds that turning it
+  on in TAStudio's Playback box makes a seek like this much faster, as no frame
+  is drawn on the way. Upstream adds a time once the engine has measured a
+  replay speed; this fork has no such export, so the note names no time.
+- **New Project with no core.** Page one shows a note saying no core is
+  installed, with the address of the list of cores
+  (https://github.com/CloakTheLurker/chimera-csx-cores, which opens in the
+  browser; nothing is downloaded) and a button that makes the cores folder and
+  shows it. The note hides when the list has something. The wizard looks at the
+  folder again when the person comes back to the window, so a package put there
+  meanwhile is found without closing it. `MainForm` gives the wizard the folder,
+  the way to show it, and the scan.
+
+The tests are 19 new ones: `CoreStoppedTextTests` (4), `TasBranchNumberTests`
+(6), `TurboSeekDefaultTests` (3), `LongSeekQuestionTests` (3) and
+`WizardNoCoreTests` (3). `GreenzoneChoiceSavedTests.ALayoutFromBeforeOpensOnEveryFrame`
+needed a change: it takes `GreenzonePeriod` out of a saved layout by text
+replacement, and the member added after it (LastBranchNumber) left a doubled
+comma where the member was; the test now collapses the doubled comma too.
+
+Measured on this machine on 2026-12-08, in WSL on the /mnt/c checkout: the C#
+builds for Linux, and for Windows' .NET Framework (`dotnet build
+source/gui/Chimera.sln -c Release -p:OS=Unix`, 0 errors, no warning in a changed
+file; the plain Windows build fails its `powershell` post-build step, which this
+machine does not have, and that is not this change's). The interface tests are
+1382 across the four projects, 0 failed: 127 general (105 passed, 22 skipped),
+76 emulation (all passed), 719 client logic (717 passed, 2 skipped) and 460
+windows (459 passed, 1 skipped). On Windows, through `dotnet test`, the four
+`CoreStoppedTextTests` pass, the nine branch-number and Turbo-seek tests pass,
+and the twelve wizard, long-seek, greenzone and core-stopped-form tests pass.
+
+Each of the 19 new tests was broken once on purpose and seen to fail. The first
+five breaks were: the reason not written, the branch number taken from the
+branch's place, the default not turned on, the note not added, and the note
+never shown. Those left five of the 19 passing - the two branch tests that ask
+`NextBranchNumber`, the Turbo seek choice that stands, and the two long-seek
+checks that expect no note or the numbers - so a second round broke the kept
+number, the choice standing, and the note and the numbers in a way those tests
+would see.
+
+`meson test` and the witness were not rerun: no engine, miniBox or synthetic
+core file changed.
+
+Not proved: nobody clicked the note on a desktop, the link was not pressed (a
+test presses Open cores folder, not the address), the wizard's look at the
+folder after an actual switch away from the window was not tried (a test calls
+`LookForCoresAgain` itself), the branch numbers were not tried in a real
+TAStudio window, and a config file from before the change was not read off disk
+(the test builds that config in memory).

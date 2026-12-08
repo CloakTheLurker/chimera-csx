@@ -63,6 +63,21 @@ namespace Chimera.Client.Common
 		int Current { get; set; }
 		string NewBranchText { get; set; }
 
+		/// <summary>
+		/// The highest number a branch of this project has taken (upstream 039e9f0d, issue 733):
+		/// kept in the project's TAStudio part as LastBranchNumber, so a number is never given to
+		/// a second branch, a removed one's included.
+		/// </summary>
+		int LastBranchNumber { get; set; }
+
+		/// <summary>The number the next branch is given when it has no name of its own.</summary>
+		int NextBranchNumber();
+		/// <summary>
+		/// A new branch takes the next number and its text: its own when it has one, the number's
+		/// default name ("Branch 7") when it has none. The number is remembered.
+		/// </summary>
+		string TextForNewBranch(string asked);
+
 		void Swap(int b1, int b2);
 		void Replace(TasBranch old, TasBranch newBranch);
 
@@ -79,6 +94,41 @@ namespace Chimera.Client.Common
 
 		public int Current { get; set; } = -1;
 		public string NewBranchText { get; set; } = "";
+
+		/// <inheritdoc/>
+		public int LastBranchNumber { get; set; }
+
+		/// <inheritdoc/>
+		public int NextBranchNumber() => Math.Max(LastBranchNumber, HighestNamed()) + 1;
+
+		/// <inheritdoc/>
+		public string TextForNewBranch(string asked)
+		{
+			var number = NextBranchNumber();
+			LastBranchNumber = number;
+			return string.IsNullOrWhiteSpace(asked) ? $"Branch {number}" : asked;
+		}
+
+		/// <summary>
+		/// The highest number in the branches' names that are as the default name is written
+		/// ("Branch 12"), 0 for none: a project from before the count was kept, whose names are
+		/// all it has to go by (issue 733).
+		/// </summary>
+		private int HighestNamed()
+		{
+			const string before = "Branch ";
+			var most = 0;
+			foreach (var branch in this)
+			{
+				var text = branch.UserText;
+				if (text is null || !text.StartsWith(before, System.StringComparison.Ordinal)) continue;
+				var digits = text[before.Length..];
+				if (digits.Length is 0 || digits.Length > 9) continue;
+				if (digits.Any(static c => c < '0' || c > '9')) continue;
+				most = Math.Max(most, int.Parse(digits, System.Globalization.CultureInfo.InvariantCulture));
+			}
+			return most;
+		}
 
 		public void Swap(int b1, int b2)
 		{

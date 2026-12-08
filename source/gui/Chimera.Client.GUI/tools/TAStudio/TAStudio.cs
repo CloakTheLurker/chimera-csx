@@ -258,6 +258,13 @@ namespace Chimera.Client.GUI
 			/// project saved before this reads as 1, which is what it always opened on.
 			/// </summary>
 			public int GreenzonePeriod { get; set; } = 1;
+
+			/// <summary>
+			/// The highest number a branch of this project has taken (upstream 039e9f0d, issue 733): a
+			/// new branch's default name continues from it, so no number is given twice. A project
+			/// saved before this has 0 here and goes by its branches' count.
+			/// </summary>
+			public int LastBranchNumber { get; set; }
 		}
 
 		public class AllSettings
@@ -1019,6 +1026,7 @@ namespace Chimera.Client.GUI
 			{
 				_movieSettings.Columns = _inputRolls.Select(static r => r.AllColumns).ToArray();
 				_movieSettings.GreenzonePeriod = movie.GreenzonePeriod;
+				_movieSettings.LastBranchNumber = movie.Branches.LastBranchNumber;
 				return ConfigService.SaveWithType(_movieSettings);
 			};
 			movie.BindMarkersToInput = Settings.BindMarkersToInput;
@@ -1081,6 +1089,9 @@ namespace Chimera.Client.GUI
 							SetupCustomPatterns();
 						}
 						CurrentTasMovie.GreenzonePeriod = Math.Max(0, _movieSettings.GreenzonePeriod);
+						// the number after the highest a branch of this project has had (issue 733):
+						// a project from before the count was kept goes by its branches' count
+						CurrentTasMovie.Branches.LastBranchNumber = Math.Max(_movieSettings.LastBranchNumber, CurrentTasMovie.Branches.Count);
 						if (_movieSettings.Columns.Length == 0)
 						{
 							// This will happen if the movie was a build between 2.11 and 2.11.1

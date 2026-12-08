@@ -31,7 +31,17 @@ namespace Chimera.Client.GUI
 	/// </summary>
 	public sealed partial class NewProjectWizard : FormBase
 	{
-		private readonly IReadOnlyList<DiscoveredCorePackage> _cores;
+		private IReadOnlyList<DiscoveredCorePackage> _cores;
+
+		/// <summary>
+		/// With no core installed there is nothing to pick, so page one says where cores come from and
+		/// opens the folder (upstream 039e9f0d, issue 736). Chimera downloads nothing: the link only
+		/// opens the browser at the list of cores.
+		/// </summary>
+		private readonly Panel _noCore;
+		private readonly Func<string?>? _coresFolder;
+		private readonly Action<string>? _openCoresFolder;
+		private readonly Func<IReadOnlyList<DiscoveredCorePackage>>? _scanForCores;
 
 		/// <summary>The package on each line of the core picker: the installed cores of the chosen kind.</summary>
 		private readonly List<DiscoveredCorePackage> _coreAt = new();
@@ -322,8 +332,14 @@ namespace Chimera.Client.GUI
 			string? configPath = null,
 			Func<string, IReadOnlyList<string>>? rememberedFirmwarePaths = null,
 			CoreKindFilter kind = CoreKindFilter.Emulators,
-			Action<string>? firmwareFoundIn = null)
+			Action<string>? firmwareFoundIn = null,
+			Func<string?>? coresFolder = null,
+			Action<string>? openCoresFolder = null,
+			Func<IReadOnlyList<DiscoveredCorePackage>>? scanForCores = null)
 		{
+			_coresFolder = coresFolder;
+			_openCoresFolder = openCoresFolder;
+			_scanForCores = scanForCores;
 			_firmwareFoundIn = firmwareFoundIn ?? (static _ => { });
 			_rememberedFirmwarePaths = rememberedFirmwarePaths ?? (static _ => [ ]);
 			_configPath = configPath;
@@ -431,6 +447,47 @@ namespace Chimera.Client.GUI
 			p1.Controls.Add(_rendererCaveat);
 			p1.Controls.Add(MakeIssuesNotice());
 			_core.SelectedIndexChanged += (_, _) => LoadChosenPackage();
+
+			// Nothing to choose: where a core comes from and where it goes (upstream 039e9f0d,
+			// issue 736). It hides as soon as the folder has one, which LookForCoresAgain finds when
+			// the person comes back from the folder.
+			_noCore = new Panel
+			{
+				Name = "NoCoreNote",
+				Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+				Location = Pt(8, 224),
+				Size = new(UIHelper.ScaleX(544), UIHelper.ScaleY(92)),
+				Visible = false,
+			};
+			_noCore.Controls.Add(new Label
+			{
+				AutoSize = false,
+				Location = new(0, 0),
+				Size = new(UIHelper.ScaleX(544), UIHelper.ScaleY(36)),
+				Text = "No core is installed. Download a core (a .chimeraCore file) from the list of cores,"
+					+ " and put it in the cores folder:",
+			});
+			LinkLabel coresList = new()
+			{
+				AutoSize = false,
+				LinkBehavior = LinkBehavior.HoverUnderline,
+				Location = new(0, UIHelper.ScaleY(38)),
+				Size = new(UIHelper.ScaleX(544), UIHelper.ScaleY(18)),
+				Text = CoresUrl,
+			};
+			coresList.Links.Add(0, CoresUrl.Length, CoresUrl);
+			coresList.LinkClicked += static (_, e) => Util.OpenUrlExternal((string) e.Link.LinkData);
+			_noCore.Controls.Add(coresList);
+			Button openCores = new()
+			{
+				Location = new(0, UIHelper.ScaleY(62)),
+				Size = new(UIHelper.ScaleX(140), UIHelper.ScaleY(26)),
+				Text = "Open cores folder",
+				Name = "OpenCoresFolder",
+			};
+			openCores.Click += (_, _) => OpenTheCoresFolder();
+			_noCore.Controls.Add(openCores);
+			p1.Controls.Add(_noCore);
 			// another kind lists its cores, and the first - the newest of the first core - is chosen
 			_kind.Changed += () =>
 			{
@@ -438,6 +495,7 @@ namespace Chimera.Client.GUI
 				if (_coreAt.Count is not 0) _core.SelectedIndex = 0;
 			};
 			if (_coreAt.Count is not 0) _core.SelectedIndex = 0;
+			_noCore.Visible = _coreAt.Count is 0;
 			LoadChosenPackage();
 
 			// ---- page 2: the core-informed file form -----------------------------
@@ -1404,6 +1462,60 @@ namespace Chimera.Client.GUI
 
 		/// <summary>whether Create is currently available, for tests</summary>
 		public bool CreateEnabled => _nextButton.Enabled;
+
+		/// <summary>The list of cores the note for a machine with no core points at (issue 736).</summary>
+		public const string CoresUrl = "https://github.com/CloakTheLurker/chimera-csx-cores";
+
+		/// <summary>Whether page one's note about a machine with no core is showing (issue 736).</summary>
+		public bool NoCoreNoteVisible => _noCore.Visible;
+
+		/// <summary>
+		/// Looks at the cores folder again, for a core put there while the wizard was open (upstream
+		/// 039e9f0d, issue 736): the note goes, and the picker fills.
+		/// </summary>
+		public void LookForCoresAgain()
+		{
+			if (_scanForCores is null) return;
+			_cores = CoreVersionDates.NewestFirst(_scanForCores().Where(static c => c.Error is null)).ToList();
+			var anyEmulator = _cores.Any(static c => !c.IsGameCore);
+			var anyGame = _cores.Any(static c => c.IsGameCore);
+			_kind.Offer(anyEmulator, anyGame);
+			// the kind chosen while there was nothing may have nothing still, and the other one a core
+			if (_cores.Count is not 0 && (_kind.Value is CoreKindFilter.Emulators && !anyEmulator || _kind.Value is CoreKindFilter.Games && !anyGame))
+				_kind.Value = anyEmulator ? CoreKindFilter.Emulators : CoreKindFilter.Games;
+			FillCores();
+			_noCore.Visible = _coreAt.Count is 0;
+			if (_coreAt.Count is 0) return;
+			_core.SelectedIndex = 0;
+			_status.Text = "";
+		}
+
+		/// <summary>A person came back to the wizard: a core may have been put in the folder meanwhile.</summary>
+		protected override void OnActivated(EventArgs e)
+		{
+			base.OnActivated(e);
+			if (_noCore.Visible) LookForCoresAgain();
+		}
+
+		/// <summary>Makes the cores folder if it is not there, and shows it - as the Core Manager's button does.</summary>
+		private void OpenTheCoresFolder()
+		{
+			var folder = _coresFolder?.Invoke();
+			if (string.IsNullOrEmpty(folder))
+			{
+				_status.Text = "Chimera does not know where its cores folder is.";
+				return;
+			}
+			try
+			{
+				Directory.CreateDirectory(folder);
+				_openCoresFolder?.Invoke(folder!);
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+			{
+				_status.Text = $"{folder} could not be opened: {ex.Message}";
+			}
+		}
 
 		/// <summary>what the forward button offers right now - "Next &gt;" or "Create", for tests</summary>
 		public string NextButtonText => _nextButton.Text;

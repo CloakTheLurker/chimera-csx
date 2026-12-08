@@ -506,10 +506,10 @@ was measured for it.
   call held up for ever behind its own send, and a send that never gave up on a
   Mac. One is `polled` becoming an option (#709): this fork took `polled` as
   always given with the #691 port, and upstream later made it asked for.
-- **Window candidates: two commits.** The core-stopped text (#745), and four of
-  the ten window issues in 039e9f0d: a branch's number never reused (#733), the
-  no-core note in New Project (#736), Turbo seek on by default (#738), and the
-  long-seek question naming Turbo seek (#739).
+- **Window candidates: none.** The two left on 2026-12-07 are in: the
+  core-stopped text (143b6de5, #745) and the four C# issues of 039e9f0d (#733,
+  #736, #738, #739). `docs/history/design-principles.md` has what was measured
+  for them.
 - **Not here or skipped: four.** The Qt menu's own window, the per-frame
   hand-over of what Lua drew (this window draws in process), the counters over
   the picture (this window's frame counter reads a stored frame and the lag count
@@ -534,12 +534,12 @@ was measured for it.
 | e37cb847 | fix(qt): a menu's own window is opaque, drawn as the main window is (#687) | skip (Qt) |
 | d4278682 | build(minibox): check-wbx refuses a machine spec the host cannot see | in (c5591597: the submodule is at 8408b3a) |
 | 6f03d612 | test(mcp): resume's answer may already be a frame or two on | not needed here (the answer is still frame 10) |
-| 143b6de5 | fix(ui): The core stopped shows the core's last lines cleanly (#745) | candidate (C#: the reason's lines and codes) |
+| 143b6de5 | fix(ui): The core stopped shows the core's last lines cleanly (#745) | in (C#: the lines, the capital and the codes; RawReason keeps the sandbox's) |
 | 25ab564f | docs(cores): the UZDoom core, for Doom mods that need GZDoom or UZDoom (#694) | owner's (roster) |
 | 3a82b894 | fix(project): the copy kept against a crash no longer copies an unchanged movie and its branches (#744) | in (d448ccaf: the engine stamps, the shared text and the C# skip) |
 | b86d4642 | fix(ui): the game no longer waits for the window when no script drew anything new (#726) | not here (this window draws in process) |
 | 496a47da | fix(ui): the counters over the picture cost the same on a long movie (#734) | not here (a stored frame and the core's own lag count) |
-| 039e9f0d | fix(window): ten window issues: layout, numbers, menus, Turbo seek, branch names, no-core note (#729 #733 #736-#743) | partly: #733, #736, #738 and #739 are C#; six are Qt |
+| 039e9f0d | fix(window): ten window issues: layout, numbers, menus, Turbo seek, branch names, no-core note (#729 #733 #736-#743) | partly: #733, #736, #738 and #739 are in; six are Qt |
 | 4adf66f7 | docs(cores): the QEMU core, an IBM PC compatible (#728) | owner's (roster) |
 | fc5bf53d | feat(mcp): choose which tools an agent may use (#732) | in (the engine's list, the refusal and the change note; the C# Choose Tools dialog) |
 | f269f7f6 | docs(cores): the MAME home-systems core runs the Funtech Super A'Can (#640) | already here (60d0a904) |
@@ -613,35 +613,40 @@ was measured for it.
   stopped and while there is no journal. Upstream measured 5.79 MB and 4.6 to
   5.9 s a copy on a growing movie, 536 bytes and 2 to 7 ms after. The owner
   decided it upstream on 2026-12-07.
-- **143b6de5, the core stopped.** The reason starts with a capital, each of the
-  core's last lines is on its own line with an empty line between them, and
-  colour and other escape codes are left out there and in the status bar; the
-  exported core log keeps what the core printed. This fork's `CoreStoppedForm`
-  shows the reason in a wrapped box, and the text is built before it
-  (`CoreStoppedException.Reason`, from the engine's `death`), so a port would
-  begin where that text is made and end in that box.
-- **039e9f0d, four of its ten.** #733: a new branch takes a number no branch of
-  the project has had, kept in the project as `LastBranchNumber`; this window
-  numbers branches by their place (`index + 1`), so a deleted branch's number is
-  used again. #736: New Project with no core says where cores come from, links to
-  the README's list and can open the cores folder; this wizard says only "pick a
-  core (none in the cores folder?)" in its status line
-  (`NewProjectWizard.cs`). #738: Turbo seek is on unless the settings say
-  otherwise; `Config.TurboSeek` is
-  false in a new configuration here. #739: the long-seek question says, when
-  Turbo seek is off, that turning it on is faster, and the branch question's
-  wording is clearer; this window's question gives the frames and the time from
-  the last seek's speed and says nothing about Turbo seek.
+- **143b6de5, the core stopped.** In. The reason starts with a capital, each of
+  the core's last lines is on its own line with an empty line between them, and
+  colour and other escape codes are left out of what the window shows. The text
+  is made where this fork made it before (`CoreStoppedText`, from the engine's
+  `death`, into `CoreStoppedException`), and the exception now also keeps the
+  sandbox's own words, codes and all, as `RawReason` for the log.
+- **039e9f0d, four of its ten.** In. #733: a new branch takes a number no branch
+  of the project has had, kept in the project as `LastBranchNumber`, so a
+  deleted branch's number is not given again; this window used to number a
+  branch by its place. #736: New Project with no core says where cores come
+  from, links to the list of cores and can open the cores folder, and looks at
+  the folder again when the person comes back to the wizard. #738: Turbo seek is
+  on unless the person's settings say otherwise, turned on once for a config
+  written before the change, since every property is written there. #739: the
+  long-seek question says, with Turbo seek off, that turning it on in TAStudio's
+  Playback box makes the seek much faster; upstream gives a time once a replay
+  speed has been measured, and this fork has no such export, so no time is
+  given. The reworded branch question has no counterpart here: this window has
+  no long-branch question to reword. The other six issues are Qt work this
+  window does not have.
 
 ### Not proved
 
-This is a reading of the 22 commits against this fork's files on 2026-12-07;
-nothing was ported, built or run for it, and no package was fetched. The
-numbers are upstream's measurements on their machines. Each C# verdict names the
-code path it rests on (`ProjectRecovery.SnapshotEvery`, `OSDManager`, the branch
-column, `Config.TurboSeek`, the wizard, `TAStudio.Navigation`), and none of those
-behaviours was reproduced here. The Qt-only work in e37cb847, 039e9f0d,
-143b6de5, b86d4642 and 496a47da was read, not run. The roster counts were read
+This was a reading of the 22 commits against this fork's files on 2026-12-07;
+nothing was ported, built or run for it then, and no package was fetched. The
+numbers of that reading are upstream's measurements on their machines. Since
+then the two window candidates have been ported, and
+`docs/history/design-principles.md` has what was measured for them. Each C#
+verdict named the code path it rested on (`ProjectRecovery.SnapshotEvery`,
+`OSDManager`, the branch column, `Config.TurboSeek`, the wizard,
+`TAStudio.Navigation`). The Qt-only work in e37cb847, b86d4642 and 496a47da was
+read, not run, and the Qt parts of 039e9f0d and 143b6de5 were read rather than
+looked at on a screen; the C# counterparts of those two were driven as the
+design log says. The roster counts were read
 from `official-cores.json` on both sides, and the submodule's four missing
 commits from `git log c4b8f14..origin/main`. The two "already here" rows are this
 fork's own commits 22280bbc and 60d0a904.

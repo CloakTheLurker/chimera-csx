@@ -32,7 +32,10 @@ namespace Chimera.Tests.Client.GUI
 		public void ALayoutFromBeforeOpensOnEveryFrame()
 		{
 			var saved = ConfigService.SaveWithType(new TAStudio.MovieClientSettings { GreenzonePeriod = 7 });
-			var older = saved.Replace("\"GreenzonePeriod\":7", "").Replace(",}", "}").Replace("{,", "{");
+			// taking a member out leaves its commas behind: one at either end, or a
+			// doubled one when it was not the last member (issue 733's LastBranchNumber
+			// came after it)
+			var older = saved.Replace("\"GreenzonePeriod\":7", "").Replace(",,", ",").Replace(",}", "}").Replace("{,", "{");
 			StringAssert.DoesNotMatch(older, new System.Text.RegularExpressions.Regex("GreenzonePeriod"));
 			var loaded = (TAStudio.MovieClientSettings)ConfigService.LoadWithType(older);
 			Assert.AreEqual(1, loaded.GreenzonePeriod);

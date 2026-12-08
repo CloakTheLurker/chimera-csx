@@ -28,6 +28,7 @@ namespace Chimera.Client.Common
 			HotkeyInfo.ResolveWithDefaults(HotkeyBindings);
 			PathEntries.RefreshTempPath();
 			UnfloatToolsOnce();
+			TurboSeekOnByDefaultOnce();
 		}
 
 		/// <summary>
@@ -50,6 +51,18 @@ namespace Chimera.Client.Common
 
 		/// <summary>Whether the one-time unfloat above has run (see <see cref="UnfloatToolsOnce"/>).</summary>
 		public bool ToolsUnfloated { get; set; }
+
+		/// <summary>
+		/// Turbo seek is on unless the person turns it off (upstream 039e9f0d, issue 738). Every
+		/// config from before that carries false, whether it was chosen or the old default, so the
+		/// saved value is flipped once and the person's later choice stands.
+		/// </summary>
+		private void TurboSeekOnByDefaultOnce()
+		{
+			if (TurboSeekDefaultedOn) return;
+			TurboSeekDefaultedOn = true;
+			TurboSeek = true;
+		}
 
 		public PathEntryCollection PathEntries { get; set; } = new PathEntryCollection();
 
@@ -187,7 +200,19 @@ namespace Chimera.Client.Common
 		/// Intervals at which to make AutoSave files
 		/// </summary>
 
+		/// <summary>
+		/// Whether a seek draws no frame on the way, which is faster: TAStudio's Playback box. On unless
+		/// the person turned it off (upstream 039e9f0d, issue 738).
+		/// </summary>
 		public bool TurboSeek { get; set; }
+
+		/// <summary>
+		/// Whether Turbo seek was turned on by this version's change of the default (upstream 039e9f0d,
+		/// issue 738). A config written before it carries the old default - false - for everyone, the
+		/// person's own choice or not, so those are flipped once and a later choice stands; the same
+		/// one-time rule as the tools no longer floating (see UnfloatToolsOnce).
+		/// </summary>
+		public bool TurboSeekDefaultedOn { get; set; }
 
 		// Run-Control settings
 		public int FrameProgressDelayMs { get; set; } = 500; // how long until a frame advance hold turns into a frame progress?

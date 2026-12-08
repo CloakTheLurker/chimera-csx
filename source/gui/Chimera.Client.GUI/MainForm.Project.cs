@@ -452,6 +452,15 @@ namespace Chimera.Client.GUI
 				firmwareFoundIn: folder =>
 				{
 					if (Config.PathEntries.AdoptFirmwareFolder(folder)) SaveConfig();
+				},
+				// Page one says where a core comes from when none is installed, and looks at the folder
+				// again when the person comes back to the window (upstream 039e9f0d, issue 736).
+				coresFolder: () => CoresFolder.For(Config),
+				openCoresFolder: Util.OpenFolderExternal,
+				scanForCores: () =>
+				{
+					ScanForCorePackages();
+					return _discoveredCorePackages;
 				});
 		}
 

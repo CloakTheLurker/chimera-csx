@@ -4935,3 +4935,48 @@ Broken on purpose three times, each caught: the lists always given
 taking a `with_polled` that is not true or false, and `set_input` always
 giving its lists. Not tried: a core whose lag frames mean something else,
 Dolphin included; the Windows cross-build is in the batch's final round.
+
+## 1.7.1 is a patch (user-decided, 2026-12-08)
+
+The batch since 1.7.0 is the ninth upstream batch's ports and the issues beside
+them: choosing which tools an agent may use (#732), the project copy kept
+against a crash (#746, #744), a long seek that slows down less (#727), the core
+stopped reading cleanly with four window behaviours (#745, #733, #736, #738,
+#739), the MCP pipe's four fixes (a whole line heard, a greeting's own answer,
+no call waiting for ever, a send timed by the clock), `polled` in an answer
+only when asked (#709), and three roster rows - UZDoom, QEMU and Odin - which
+take the roster from 77 cores to 80. The miniBox submodule moved to 8408b3a
+with the batch, and the witness's three stopped-core checks came to expect the
+reason's capital.
+
+The number is the owner's, given on 2026-12-08: a patch, as no package
+declaration changed. A patch's tag is the release workflow's, and the workflow
+makes it at the commit it is dispatched on: this one at `f56443db`, the tip of
+the branch when CI passed on it, as `tools/release-version.sh next` reads it
+(1.7.0 was the newest tag and did not name the head). The release was published
+on 2026-12-08 at 19:40 UTC, and is what GitHub shows as Latest: the Windows zip
+(42,752,174 bytes), the Linux tar.gz (41,324,058 bytes), LICENSES.md and
+BUILD.txt, with the commits since 1.7.0 listed as they are. The reading of the
+tenth batch (`401d2570`) came after the tag and is in no release.
+
+Measured: the engine suite is 32 tests, 28 passed; the four that did not are
+this checkout's `/mnt/c` share (`engine_sha1` and `engine_media` pass from a
+directory on ext4, and `engine_state_history` and `engine_ram_search` pass with
+`--timeout-multiplier 20`). The new `engine_mcp_partly_sent` is one of the 28
+(16.53 s). The witness in two parts: the frontend level 33 ok and 0 failed, the
+engine level 83 ok and 1 failed, that one `E:core-working`, the share's compile
+cache - the same command with its cache folder on ext4 says status=OK over 70
+frames in 3.7 s. The interface tests were last run for the window batch
+(`c8628e04`): 1382 tests, 0 failed, 25 skipped. Both engine builds compile
+(Linux and the Windows cross-build), the C# builds for Linux and for Windows'
+.NET Framework, and the release's bundles were built by CI from the commit the
+checks passed on.
+
+The core roster is 80, and no `1.7.1Cores` set was made: `1.5.3Cores` is still
+the set an install uses, and the packages of the newer rows come from their own
+releases, as the README's table links them. A set is the owner's to ask for.
+
+Not proved: Windows at run time (both builds compile, and the Windows tests of
+the window batch passed under .NET Framework, but nothing of this batch ran
+there); macOS, which this fork does not build; a real graphics card; and no
+core package was fetched or built here.

@@ -679,8 +679,9 @@ ninth batch's table stops. Two features the owner decided upstream the same
 morning make up most of it: a package's OpenGL profile (#650) and a core's
 memory held at a fixed address (#652). The rest are the miniBox moves that
 carry their guest side, two build fixes, the Odin row, and one test of the Qt
-window. Upstream's roster and this fork's still differ only by mGBA, which the
-owner left out.
+window. Upstream's roster and this fork's differed only by mGBA, which the
+owner left out on 2026-11-29 and added the same day this batch closed (the
+roster is now 81; "mGBA joins the roster" in the design log).
 
 This fork's submodule is at 8408b3a; the batch moves it to 469befb4, seven
 miniBox commits: a guest's memory may start below 4 GiB, on a 64 KiB boundary

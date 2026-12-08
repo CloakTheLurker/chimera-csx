@@ -5097,3 +5097,15 @@ each proved, the first by the headless run, the second by chimera-run on
 Windows, but not the click between them - a real core linked low, and macOS.
 The synthetic core linked low is `synth-low.wbx`, made by `build-box.sh` on
 x86-64, and `tests/synth/low-package.py` makes its package for the witness.
+
+## mGBA joins the roster (user-decided, 2026-12-08)
+
+The owner asked for the cores the fork was missing to be added to its roster
+rows. Upstream's roster and this fork's differ by one core: mGBA, which joined
+upstream on 2026-11-29 and was left out here, the roster being the owner's.
+The owner now adds it: `official-cores.json` gains the row upstream keeps
+(`mgba`, Game Boy Advance, Game Boy, Game Boy Color and Super Game Boy, its
+repository `ToolAssisted-run/chimera-core-mgba`), and the README's table gains
+its line beside Gearboy. The roster is 81 cores. Nothing else was fetched,
+built or run for it: the row is copied from upstream's, and the contract test
+that holds a row to its package checks it when that package is installed.

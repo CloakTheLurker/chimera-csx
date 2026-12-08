@@ -671,3 +671,91 @@ here: nothing in this checkout downloads a core.
 
 mGBA remains the one upstream core this fork does not list. It was left out when
 it joined upstream's roster on 2026-11-29, and the roster is the owner's.
+
+## The tenth batch: upstream after the ninth (2026-12-08)
+
+Upstream main is 80d37d8a (2026-12-08), eight commits after 0effb5f3, where the
+ninth batch's table stops. Two features the owner decided upstream the same
+morning make up most of it: a package's OpenGL profile (#650) and a core's
+memory held at a fixed address (#652). The rest are the miniBox moves that
+carry their guest side, two build fixes, the Odin row, and one test of the Qt
+window. Upstream's roster and this fork's still differ only by mGBA, which the
+owner left out.
+
+This fork's submodule is at 8408b3a; the batch moves it to 469befb4, seven
+miniBox commits: a guest's memory may start below 4 GiB, on a 64 KiB boundary
+(0914d25); a low block may not cover Windows' page at 0x7ffe0000 (c56f24f);
+the run_guest test builds with GCC 14 again (08ef81b); no block below 4 GiB on
+macOS, where the system reserves it (c8861f8); the compatibility profile's
+entry points (1a65fa7); a kept range and what holds one (16552f4); and a macOS
+header (469befb). This fork's checkout held none of the seven when this was
+written. Nothing was ported, built or run for this reading, and no package was
+fetched.
+
+### The short answer
+
+- **The owner's: two features.** #650 adds a package field, `video.glProfile`
+  ("core" or "compatibility"), and #652 adds a range kept at every start
+  (`--keep-range`, and the window's "Start Chimera again?"). Both are new
+  declarations, which is the owner's to decide, and neither was begun.
+- **With #650: one small engine fix.** 4c8c4018 tells the bridge the package's
+  profile before it makes the context: three lines moved in `session.cpp`, with
+  nothing to fix until #650 is here.
+- **Not here: two.** 80d37d8a is a test of the Qt window's view model, and
+  66c9c363 is the Odin row, already in.
+- **The submodule: one bump.** 8408b3a to 469befb4, seven commits, which either
+  feature needs and which carries the two build fixes on its own.
+- **Free with the bump: two.** 77e4853b (the run_guest test with GCC 14) and
+  e473170c (no low block on macOS).
+- **Already here: one.** 66c9c363, ported as afcd5879.
+
+### The eight commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 80d37d8a | fix(ui): the crash recovery test waits for the whole copy before it copies the folder (#746) | not here (a test of the Qt window's view model) |
+| 77bc6758 | feat: a core's memory held at a fixed address: say what holds it, and start again keeping it (#652) | the owner's (a new declaration; engine, miniBox, window, tests) |
+| 4c8c4018 | fix(gl): a package's video.glProfile reaches the bridge before its context is made (#650) | with #650 (three lines in session.cpp) |
+| dd7b5d5a | feat(gl): a core may ask for the compatibility profile of OpenGL (#650) | the owner's (a new package field) |
+| e473170c | build(minibox): no core memory below 4 GiB on macOS | with the bump |
+| 77e4853b | build(minibox): miniBox's run_guest test builds with GCC 14 again | with the bump |
+| 4a95e3d0 | build(minibox): a core's memory may start below 4 GiB (#650, #652) | with the bump (docs and the move) |
+| 66c9c363 | docs(cores): the Odin core, for the Sega Hikaru (#651) | in (afcd5879: the row, and the roster is 80) |
+
+### What the two features change
+
+- **#650, the OpenGL profile.** A package's `video.glProfile`, "core" (absent:
+  as before) or "compatibility" (user-decided upstream, 2026-12-08). The GPU
+  bridge makes a context of the compatibility profile, 2.1 or later, with the
+  old OpenGL: immediate mode, the matrix stacks, display lists, assembly
+  shaders. Linux and a Mac's Mesa through EGL, Windows through WGL, Apple's own
+  OpenGL its legacy profile. A fresh context after a state load is made the
+  same way, and a session asking for the other kind while one holds the context
+  is refused a GPU, with the reason. Display lists and assembly programs are
+  two more kinds of name a load keeps from new objects, a package stating
+  another value does not open, and a contract test says so. glad is made again
+  with `gl:compatibility=4.6` in place of `gl:core=4.6`. This fork has
+  `extern/glad` and the engine's bridge, so the same regeneration applies, and
+  the package parser, the session and the contract test are here. What this
+  fork does not have is upstream's `languages/` files - its C# window carries
+  its own texts - so any window wording, if the profile needs any, is C# work.
+  Upstream's `test_gl_profile` and the Lindbergh core's frontend check are the
+  proofs to bring with it.
+- **#652, a fixed-address memory.** A core whose memory must be at a fixed
+  address (a program built for one) is first placed where it is; if something
+  in Chimera's process holds part of that memory, Chimera says what, and offers
+  to start again with the range kept from the new process's first moment.
+  `--keep-range` and `CHIMERA_KEEP_RANGE` keep a range at every start, which
+  stays an option, off by default; a program started so is not offered it
+  again. On Windows the new process starts suspended and the range is reserved
+  in it before it runs; on Linux it is kept as its first act. Not on macOS,
+  where the system reserves a program's first 4 GiB. The engine's part is a new
+  `fixed_memory.cpp` (`ce_process_start`, first in the window's and
+  chimera-run's main), a session that asks before it makes such a core and
+  fails naming the range and what holds it, and `ce_restart_keeping_memory`;
+  chimera-run gains `--keep-range` and `--restart-if-taken`. The window's part
+  is the question with its two answers, 26 languages upstream and this fork's
+  C# texts. The tests link the synthetic core low too (`synth-low.wbx`,
+  `low-package.py`) and hold a range with `CHIMERA_HOLD_RANGE_FOR_TEST`.
+  Upstream measured its engine suite at 107 ok and its witness at 130 ok, 0
+  failed, 1 known; nothing of it was run here.

@@ -323,6 +323,16 @@ public:
 	 * (when given) says which - see the definition. */
 	bool restore(int64_t frame, std::string &error, int64_t *landedOn = nullptr);
 
+	/* Called the moment a restore has put the machine on a stored frame, and
+	 * before anything is told of it: the core's StateLoaded above all, which
+	 * may write the machine (the QEMU core throws its translated code away,
+	 * and that frees and allocates in its heap), and the trace flag. It marks
+	 * the epoch the next delta from this frame is measured by, so that what is
+	 * written now is in it. Marked at the next advance instead, those writes
+	 * were in no delta, and a later restore through the deltas after this
+	 * frame built a machine that never existed (issue 759). */
+	void landed();
+
 	/* Called before something outside the history rewrites the machine - a
 	 * direct load. A state still being copied in the background is finished
 	 * first, because the drainer must not be reading pages the load replaces;

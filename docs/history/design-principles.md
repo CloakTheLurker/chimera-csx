@@ -5495,3 +5495,30 @@ the window-as-drawn shot (`MainForm.CaptureShownPicture`, from
 Not tried: the hover in the window on this desktop (the GUI tests do
 not run to the end here); the C# solution builds and the Client.Common
 suite passes as below.
+
+## What a core writes when told of a restore is kept with the frames after it (2026-12-10, upstream 2504693e, issue 759)
+
+After a greenzone restore the engine tells the core (`StateLoaded`), and a
+core may write the machine there - QEMU throws its translated code away,
+which frees and allocates in its heap (issue 759: a Windows XP install
+crashed in malloc after going back in TAStudio, again on "go back to the
+latest safe point"). The history marked the epoch for the next delta only
+at the next advance, after those writes, so they were in no delta, and a
+frame restored later through the deltas after that restore came back half
+one machine and half another. `StateHistory::landed` now opens the epoch
+where a restore lands, called first in `greenzoneLoaded`, before the core
+is told anything, whether or not that frame is the stretch's last yet (a
+seek back and an edit there come in that order); a delta is still taken
+only on the stretch's last frame, and an edit behind or a replay over
+stored frames lets it go as before.
+
+The synthetic core's `StateLoaded` can count the loads it hears of on a
+page no frame writes (`countLoads`, handed out through its Mailbox, byte
+24), and a new witness leg `E:state-loaded` holds the fix: back on frame
+30 the count is 1, and on 50, restored through deltas taken after that
+load, it is still 1 plus the new load's hearing, 2. Measured here: the
+leg's two runs give "30 1" and "70 2" with the fix, and "70 1" with
+`landed()` taken out (the machine that never existed, as upstream
+measured with the QEMU package, where CHIMERA_HISTORY_VERIFY named the
+wrong restore and malloc crashed). The engine builds for Linux and
+Windows and `test_mcp` passes.

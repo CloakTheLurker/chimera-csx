@@ -2458,6 +2458,23 @@ namespace Chimera.Client.GUI
 			return bb;
 		}
 
+		/// <summary>
+		/// The window's picture as drawn (with Lua's drawing and the padding), shrunk so
+		/// no side is longer than <paramref name="side"/> (issue 766); null with no window
+		/// shown. For a branch's preview only.
+		/// </summary>
+		public BitmapBuffer CaptureShownPicture(int side)
+		{
+			if (HeadlessMode.Enabled || Emulator.IsNull() || _presentationPanel.Control.IsDisposed) return null;
+			using var buffer = CaptureLua();
+			using var picture = buffer.ToSysdrawingBitmap();
+			var shown = ScreenshotForm.FitWithin(picture.Width, picture.Height, side);
+			if (shown.Width == picture.Width && shown.Height == picture.Height) return buffer.Copy();
+			using var scaled = new Bitmap(shown.Width, shown.Height);
+			using (var g = Graphics.FromImage(scaled)) g.DrawImage(picture, 0, 0, shown.Width, shown.Height);
+			return new BitmapBuffer(scaled, new BitmapLoadOptions());
+		}
+
 		private void IncreaseWindowSize()
 		{
 			var windowScale = Config.GetWindowScaleFor(PathEntryCollection.CoreIdFor(Emulator));

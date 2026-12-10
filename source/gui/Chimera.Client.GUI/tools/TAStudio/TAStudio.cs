@@ -176,6 +176,8 @@ namespace Chimera.Client.GUI
 			public bool LoadBranchOnDoubleClick { get; set; }
 			/// <summary>Keep playing after loading a branch (issue 786), off at first: a person's load made while the game plays leaves it playing from the branch's frame.</summary>
 			public bool KeepPlayingAfterBranchLoad { get; set; }
+			/// <summary>Branch screenshots show the OSD (issue 766), off at first: a branch made or updated also keeps the window's picture as drawn, for its preview.</summary>
+			public bool BranchScreenshotsShowOsd { get; set; }
 			public bool DenoteStatesWithIcons { get; set; }
 			public bool DenoteStatesWithBGColor { get; set; }
 			public bool DenoteMarkersWithIcons { get; set; }

@@ -5478,3 +5478,20 @@ not before, matching upstream's behaviour; the option restores the
 playing load for those who want it. Not tried: a person's load in the
 window on this desktop (the GUI tests do not run to the end here); the
 C# solution builds.
+
+## Branch screenshots can show the OSD (2026-12-10, upstream 67142c14, issue 766)
+
+TAStudio Settings (Misc) gains "Branch screenshots show the OSD", off at
+first and remembered. With it on, a branch made or updated also keeps
+the window's picture as drawn - counters, messages, RAM Watch values,
+the input display, what scripts draw - at no side longer than the branch
+screenshot size, and that is the picture shown on hover. The game's own
+picture is still kept for state loads; the shown picture is kept in
+memory only, never saved in the project or its cache, so projects and
+cache files are unchanged. This fork's branches already keep the OSD
+layer apart (`OSDFrameBuffer`) and hover shows it; with the option on,
+the window-as-drawn shot (`MainForm.CaptureShownPicture`, from
+`CaptureLua`) takes its place, and with it off the hover is as before.
+Not tried: the hover in the window on this desktop (the GUI tests do
+not run to the end here); the C# solution builds and the Client.Common
+suite passes as below.

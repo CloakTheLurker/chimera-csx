@@ -30,8 +30,16 @@ namespace Chimera.Client.GUI
 			Minimum = ScreenshotForm.SmallestBranchPreviewSide,
 			Maximum = ScreenshotForm.LargestBranchPreviewSide,
 			Increment = 32,
-			Location = new Point(190, 226),
+			Location = new Point(190, 249),
 			Size = new Size(67, 20),
+		};
+
+		private readonly CheckBox _branchScreenshotOsd = new()
+		{
+			Name = "BranchScreenshotOsd",
+			AutoSize = true,
+			Location = new Point(12, 274),
+			Text = "Branch screenshots show the OSD",
 		};
 
 		/// <summary>
@@ -43,14 +51,17 @@ namespace Chimera.Client.GUI
 			Label label = new()
 			{
 				AutoSize = true,
-				Location = new Point(12, 228),
+				Location = new Point(12, 251),
 				Text = "Branch screenshot size (pixels):",
 			};
 			toolTip1.SetToolTip(_branchScreenshotNum,
 				"The longest side of the picture shown when the mouse is over a branch's number.\n"
 				+ "A larger screenshot is shrunk to this size; a smaller one is shown as it is.");
+			toolTip1.SetToolTip(_branchScreenshotOsd,
+				"With this ticked, a branch made or updated also keeps the picture as the window showed it - counters, messages, RAM Watch values, what scripts draw - for its preview. The game's own picture is still kept for state loads.");
 			tabPage3.Controls.Add(label);
 			tabPage3.Controls.Add(_branchScreenshotNum);
+			tabPage3.Controls.Add(_branchScreenshotOsd);
 		}
 
 		public TAStudioSettingsForm(
@@ -127,6 +138,7 @@ namespace Chimera.Client.GUI
 			BranchDoubleClickCheckbox.Checked = _settings.GeneralClientSettings.LoadBranchOnDoubleClick;
 			KeepPlayingAfterBranchLoadCheckbox.Checked = _settings.GeneralClientSettings.KeepPlayingAfterBranchLoad;
 			_branchScreenshotNum.Value = ScreenshotForm.BranchPreviewSideFor(_settings.GeneralClientSettings.BranchScreenshotSide);
+			_branchScreenshotOsd.Checked = _settings.GeneralClientSettings.BranchScreenshotsShowOsd;
 			OldBranchesCheckbox.Checked = _settings.GeneralClientSettings.OldControlSchemeForBranches;
 			IncludeFrameNumberCheckbox.Checked = _settings.GeneralClientSettings.CopyIncludesFrameNo;
 			UndoCountNum.Value = _settings.GeneralClientSettings.MaxUndoSteps;
@@ -519,6 +531,7 @@ namespace Chimera.Client.GUI
 			_settings.GeneralClientSettings.LoadBranchOnDoubleClick = BranchDoubleClickCheckbox.Checked;
 			_settings.GeneralClientSettings.KeepPlayingAfterBranchLoad = KeepPlayingAfterBranchLoadCheckbox.Checked;
 			_settings.GeneralClientSettings.BranchScreenshotSide = (int)_branchScreenshotNum.Value;
+			_settings.GeneralClientSettings.BranchScreenshotsShowOsd = _branchScreenshotOsd.Checked;
 			_settings.GeneralClientSettings.OldControlSchemeForBranches = OldBranchesCheckbox.Checked;
 			_settings.GeneralClientSettings.CopyIncludesFrameNo = IncludeFrameNumberCheckbox.Checked;
 			_settings.GeneralClientSettings.MaxUndoSteps = (int)UndoCountNum.Value;

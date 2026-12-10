@@ -41,6 +41,9 @@ namespace Chimera.Client.Common
 		/// <remarks>referenced from BookmarksBranchesBox and VideoWriterChooserForm</remarks>
 		BitmapBuffer CaptureOSD();
 
+		/// <summary>The window's picture as drawn, shrunk to a longest side (issue 766); null with no window shown.</summary>
+		BitmapBuffer CaptureShownPicture(int side);
+
 		/// <remarks>only referenced from TAStudio</remarks>
 		bool EnsureCoreIsAccurate();
 

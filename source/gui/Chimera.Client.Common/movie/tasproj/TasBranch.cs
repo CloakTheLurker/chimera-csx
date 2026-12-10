@@ -39,6 +39,12 @@ namespace Chimera.Client.Common
 		public IStringLog InputLog { get; set; }
 		public BitmapBuffer CoreFrameBuffer { get; set; }
 		public BitmapBuffer OSDFrameBuffer { get; set; }
+		/// <summary>
+		/// The picture as the window showed it, with what it drew over it, kept for this
+		/// branch's preview only (issue 766): in memory, never saved, unlike the two above
+		/// which ride the project's cache. Null unless TAStudio Settings asked for it.
+		/// </summary>
+		public BitmapBuffer PreviewFrameBuffer { get; set; }
 		public IMovieChangeLog ChangeLog { get; set; }
 		public DateTime TimeStamp { get; set; }
 		public TasMovieMarkerList Markers { get; set; }

@@ -334,6 +334,10 @@ namespace Chimera.Client.GUI
 				InputLog = Movie.GetLogEntries().Clone(),
 				CoreFrameBuffer = MainForm.MakeScreenshotImage(),
 				OSDFrameBuffer = MainForm.CaptureOSD(),
+				// with what the window drew over it, for the preview (issue 766); not for the undo backup
+				PreviewFrameBuffer = Tastudio.Settings.BranchScreenshotsShowOsd && title == SavingTitle
+					? MainForm.CaptureShownPicture(ScreenshotForm.BranchPreviewSideFor(Tastudio.Settings.BranchScreenshotSide))
+					: null,
 				ChangeLog = Movie.ChangeLog.Clone(),
 				TimeStamp = DateTime.Now,
 				Markers = Movie.Markers.DeepClone(),
@@ -891,7 +895,8 @@ namespace Chimera.Client.GUI
 				// build of the core made it - has none to show. Hovering it threw (issue #79).
 				if (BranchView.CurrentCell is { RowIndex: int targetRow, Column.Name: BranchNumberColumnName }
 					&& targetRow < Branches.Count
-					&& Branches[targetRow] is { OSDFrameBuffer: { } bb } branch)
+					&& Branches[targetRow] is { } branch
+					&& (branch.PreviewFrameBuffer ?? branch.OSDFrameBuffer) is { } bb)
 				{
 					var shown = ScreenshotForm.FitWithin(bb.Width, bb.Height,
 						ScreenshotForm.BranchPreviewSideFor(Tastudio.Settings.BranchScreenshotSide));

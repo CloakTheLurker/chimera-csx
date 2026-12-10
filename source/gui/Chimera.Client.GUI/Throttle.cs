@@ -140,7 +140,11 @@ namespace Chimera.Client.GUI
 						maxMissedFrames = 3;
 
 					if (elapsedTime > timePerFrame * (ulong)(1 + maxMissedFrames))
-						ltime = ttime;
+						// behind by more than the catch-up: the timetable moves to four
+						// frames behind now, so no more than four frames are ever made
+						// up - and a quick frame after a slow one waits for nothing
+						// (issue 768, as upstream's clock throttle)
+						ltime = ttime >= 4 * timePerFrame ? ttime - 4 * timePerFrame : 0;
 					else
 						ltime += timePerFrame;
 

@@ -5405,3 +5405,18 @@ back. A speed the person picks meanwhile (menu, hotkey) is theirs and
 ends the script's. Tested: a new Client.Common test runs a script that
 sets 400 and yields: the window's script speed is 400 while the config
 still says 100, and stopping the script clears it.
+
+## The clock throttle costs a machine that cannot keep up nothing (2026-12-10, upstream d994e18d, issue 768)
+
+A game that cannot reach full speed played slower at 100% than at 400%.
+When this fork's clock throttle fell more than its catch-up behind, it
+reset its timetable to now, and the next frame was due a whole frame
+later: a quick frame after a slow one waited for it. The timetable now
+moves to four frames behind now instead (guarded at zero), so a machine
+that cannot keep up never waits and one that can is held to its speed as
+before; at most four frames are made up after a stall, as before. The
+catch-up threshold stays this throttle's own (the sound buffer's
+deficit, at least three frames). Not measured here: the GUI test program
+does not run to completion on this desktop, so the throttle's own tests
+were not run this round; upstream measured the same change at 19.5
+frames a second throttled against 16.8 before, matching unthrottled.

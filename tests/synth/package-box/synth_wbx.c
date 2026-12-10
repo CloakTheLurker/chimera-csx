@@ -150,6 +150,44 @@ static void cache_work(void) {
 
 static int moving(void); /* the movingProperties setting, read once here */
 static void add_functions(void); /* its own Lua functions, below */
+extern int32_t *synth_get_registers(synth_t *s);
+extern uint32_t synth_get_frame_counter(synth_t *s);
+extern void (*synth_on_step)(uint32_t pc, const uint8_t *insn, const int32_t *r);
+extern uint32_t (*synth_on_access)(int write, uint32_t addr, uint32_t value, int size);
+static void memory_stepped(uint32_t pc); /* calls at memory, below */
+/* The trace group (a trace logger): a line for each instruction run while
+ * tracing is on - where, its bytes, then the registers after a tab - kept in
+ * a buffer the host drains each frame. Invisible: the buffer and the flag are
+ * in no state, and the engine says again after a load whether to trace. */
+#define TRACE_BYTES (1 << 20)
+ECL_INVISIBLE static char g_trace[TRACE_BYTES];
+ECL_INVISIBLE static int32_t g_traceUsed, g_traceLines, g_traceOverflow, g_traceOn;
+static void traced(uint32_t pc, const uint8_t *insn, const int32_t *r)
+{
+	memory_stepped(pc);
+	if (!g_traceOn) return;
+	char line[192];
+	const uint32_t imm = (uint32_t)insn[4] | ((uint32_t)insn[5] << 8) | ((uint32_t)insn[6] << 16) | ((uint32_t)insn[7] << 24);
+	int n = snprintf(line, sizeof line, "%04X: %02X %d %d %d %08X\tR0:%08X R1:%08X R2:%08X R3:%08X R4:%08X R5:%08X R6:%08X R7:%08X",
+		(unsigned)pc, insn[0], insn[1] & 7, insn[2] & 7, insn[3] & 7, (unsigned)imm, (unsigned)r[0], (unsigned)r[1], (unsigned)r[2],
+		(unsigned)r[3], (unsigned)r[4], (unsigned)r[5], (unsigned)r[6], (unsigned)r[7]);
+	if (n < 0 || n >= (int)sizeof line) return;
+	if (g_traceUsed + n + 1 > TRACE_BYTES)
+	{
+		g_traceOverflow = 1;
+		return;
+	}
+	memcpy(g_trace + g_traceUsed, line, (size_t)n + 1);
+	g_traceUsed += n + 1;
+	g_traceLines++;
+}
+ECL_EXPORT void TraceSetEnabled(int32_t on) { g_traceOn = on != 0; }
+ECL_EXPORT int32_t TraceGetLineCount(void) { return g_traceLines; }
+ECL_EXPORT const char *TraceGetBuffer(void) { return g_trace; }
+ECL_EXPORT int32_t TraceGetOverflow(void) { return g_traceOverflow; }
+ECL_EXPORT int32_t TraceGetUsedBytes(void) { return g_traceUsed; }
+ECL_EXPORT void TraceClear(void) { g_traceUsed = g_traceLines = g_traceOverflow = 0; }
+ECL_EXPORT const char *TraceGetHeader(void) { return "Where: opcode a b c immediate\tthe registers"; }
 ECL_EXPORT int Init(void) {
 	uint32_t len = 0;
 	add_functions();
@@ -174,6 +212,9 @@ ECL_EXPORT int Init(void) {
 	if (len >= 8 && memcmp(rom + len - 8, "STOPONCE", 8) == 0) g_stopOnce = 1;
 	if (len >= 9 && memcmp(rom + len - 9, "CLOCKTEST", 9) == 0) g_clockTest = 1;
 	g_synth = synth_create(rom, len);   /* copies the rom internally */
+	/* the trace hook is always in place, so a state is the same traced or
+	 * not; whether it writes anything is the invisible flag below */
+	synth_on_step = traced;
 	free(rom);
 	if (!g_synth) return 0;
 	synth_reset(g_synth);
@@ -221,8 +262,13 @@ ECL_INVISIBLE static int g_garbleFor = -1; /* the setting, once asked */
 ECL_INVISIBLE static int g_garbleLeft;     /* frames still to garble */
 ECL_INVISIBLE static int g_garbleNow;      /* the frame just run is one of them */
 
+static void memory_hook(void); /* below, with the memory callbacks */
 ECL_EXPORT void StateLoaded(void)
 {
+	/* the hook pointer lives in saved memory and a load puts back the value
+	 * it had when the state was taken - before any watch was added - so it
+	 * is set again from the (invisible, unloaded) watch lists */
+	memory_hook();
 	if (g_garbleFor < 0) g_garbleFor = (int)wbx_setting_long("garbleAfterLoad", 0);
 	g_garbleLeft = g_garbleFor;
 	g_slowNext = g_slowFirst;
@@ -434,6 +480,103 @@ ECL_EXPORT const int64_t *GetBusRanges(int32_t b)
 {
 	static const int64_t live[] = { 0x20001, 0x0ff0, 0x1000, 0x0801, BUS_SIZE - 6, 64, 0, 0 };
 	return b == 0 ? live : 0;
+}
+
+/* The memory callbacks (issue 496): a script may watch the memory the machine
+ * touches, and be called at each access it watches - an instruction run
+ * (kind 0, scope 0 "Code"), a read (1) or a write (2) in scope 1 "RAM", with
+ * the value and its size, and may give another value back for a read or a
+ * write (issue 534). The hook is set only while something is watched. */
+extern uint32_t (*synth_on_access)(int write, uint32_t addr, uint32_t value, int size);
+extern void (*synth_on_step)(uint32_t pc, const uint8_t *insn, const int32_t *r);
+#define WATCHES 64
+ECL_INVISIBLE static uintptr_t (*g_memoryCall)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+ECL_INVISIBLE static uint64_t g_watched[3][WATCHES];
+ECL_INVISIBLE static int32_t g_watchedCount[3], g_watchedAll[3];
+static int watching(int kind, uint64_t address)
+{
+	if (g_watchedAll[kind]) return 1;
+	for (int i = 0; i < g_watchedCount[kind]; i++)
+		if (g_watched[kind][i] == address) return 1;
+	return 0;
+}
+/* the instruction running now, which every access it makes is reported
+ * with (GetMemoryCallbackPc, issue 571) and the PC register shows; not
+ * machine state, so invisible like the callback */
+ECL_INVISIBLE static uint64_t g_accessPc;
+static void memory_stepped(uint32_t pc)
+{
+	g_accessPc = pc;
+	if (g_memoryCall != 0 && watching(0, pc)) g_memoryCall(0, 0, pc, 0, 0, 0);
+}
+static uint32_t memory_accessed(int write, uint32_t addr, uint32_t value, int size)
+{
+	if (g_memoryCall == 0 || !watching(write ? 2 : 1, addr)) return value;
+	uint64_t now = value;
+	g_memoryCall(write ? 2 : 1, 1, addr, value, (uintptr_t)size, (uintptr_t)&now);
+	return (uint32_t)now;
+}
+/* only a machine that watches a read or a write pays for the hook */
+static void memory_hook(void)
+{
+	const int any = g_watchedAll[1] || g_watchedAll[2] || g_watchedCount[1] > 0 || g_watchedCount[2] > 0;
+	synth_on_access = any ? memory_accessed : 0;
+}
+ECL_EXPORT const char *GetMemoryCallbackScopes(void) { return "Code\nRAM"; }
+/* the reads and writes may be given another value; an instruction may not */
+ECL_EXPORT int32_t GetMemoryCallbackReplaceable(void) { return (1 << 1) | (1 << 2); }
+/* where the address of the instruction making each reported access is kept */
+ECL_EXPORT const uint64_t *GetMemoryCallbackPc(void) { return &g_accessPc; }
+ECL_EXPORT void SetMemoryCallback(uint64_t fn)
+{
+	g_memoryCall = (uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))(uintptr_t)fn;
+}
+ECL_EXPORT int32_t AddMemoryWatch(int32_t kind, int32_t scope, uint64_t address)
+{
+	/* instructions run from the code, and reads and writes go to the RAM */
+	if (kind < 0 || kind > 2 || scope != (kind == 0 ? 0 : 1)) return 0;
+	if (address == UINT64_MAX)
+		g_watchedAll[kind] = 1;
+	else if (!watching(kind, address))
+	{
+		if (g_watchedCount[kind] >= WATCHES) return 0;
+		g_watched[kind][g_watchedCount[kind]++] = address;
+	}
+	memory_hook();
+	return 1;
+}
+ECL_EXPORT void RemoveMemoryWatch(int32_t kind, int32_t scope, uint64_t address)
+{
+	if (kind < 0 || kind > 2 || scope != (kind == 0 ? 0 : 1)) return;
+	if (address == UINT64_MAX)
+		g_watchedAll[kind] = 0;
+	else
+		for (int i = 0; i < g_watchedCount[kind]; i++)
+			if (g_watched[kind][i] == address)
+			{
+				g_watched[kind][i] = g_watched[kind][--g_watchedCount[kind]];
+				break;
+			}
+	memory_hook();
+}
+
+/* The registers group (the debugger's register box): R0-R7, which a debugger
+ * may set, the frame counter, and the last instruction run (PC), which it
+ * may only read. PC is named as the program counter (issue 571). */
+static const char *const g_registerNames[10] = {"R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "Frame", "PC"};
+ECL_EXPORT int32_t GetRegisterCount(void) { return g_synth ? 10 : 0; }
+ECL_EXPORT const char *GetRegisterName(int32_t i) { return i >= 0 && i < 10 ? g_registerNames[i] : 0; }
+ECL_EXPORT int32_t GetRegisterBits(int32_t i) { (void)i; return 32; }
+ECL_EXPORT const char *GetRegisterRoles(void) { return "pc PC\n"; }
+ECL_EXPORT int64_t GetRegisterValue(int32_t i)
+{
+	if (!g_synth || i < 0 || i > 9) return 0;
+	if (i == 9) return (int64_t)g_accessPc;
+	return i == 8 ? (int64_t)synth_get_frame_counter(g_synth) : (int64_t)(uint32_t)synth_get_registers(g_synth)[i];
+}
+ECL_EXPORT void SetRegisterValue(int32_t i, int64_t v)
+{
+	if (g_synth && i >= 0 && i < 8) synth_get_registers(g_synth)[i] = (int32_t)v;
 }
 
 /* --- the core's own Lua functions (upstream issue 711), through miniBox's

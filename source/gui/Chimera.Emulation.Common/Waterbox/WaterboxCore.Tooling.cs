@@ -126,6 +126,14 @@ namespace Chimera.Emulation.Common.Waterbox
 			return dict;
 		}
 
+		/// <summary>The register this core names for a role (pc, sp, flags: engine.h, issue 571); null when it names none.</summary>
+		public string? RegisterNameForRole(string role)
+		{
+			CheckDisposed();
+			var index = _session.RegisterRole(role);
+			return index >= 0 && index < _regNames.Length ? _regNames[index] : null;
+		}
+
 		public void SetCpuRegister(string register, int value)
 		{
 			CheckDisposed();

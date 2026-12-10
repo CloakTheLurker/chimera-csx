@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Linq;
 
 using Chimera.Emulation.Common;
+using Chimera.Emulation.Common.Waterbox;
 
 namespace Chimera.Client.Common
 {
@@ -88,7 +89,14 @@ namespace Chimera.Client.Common
 				if (DebuggableCore != null)
 				{
 					var registers = DebuggableCore.GetCpuFlagsAndRegisters();
-					return registers.TryGetValue(name, out var rv) ? rv.Value : null;
+					if (registers.TryGetValue(name, out var rv)) return rv.Value;
+					// a role the core names (pc, sp, flags: issue 571) reads its register whatever the core calls it
+					if (Emulator is WaterboxCore core && core.RegisterNameForRole(name) is { } named
+						&& registers.TryGetValue(named, out var roleValue))
+					{
+						return roleValue.Value;
+					}
+					return null;
 				}
 			}
 			catch (NotImplementedException) {}

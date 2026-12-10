@@ -858,6 +858,10 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_property_find(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out uint element);
 
+		/// <summary>The register the core names for a role (engine.h, issue 571); -1 when it names none.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_register_role(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string role, out int segment, out int baseRegister);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_property_at(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string domain, long address, out uint element, out int starts);
 
@@ -2844,6 +2848,10 @@ namespace Chimera.Emulation.Common.Engine
 		/// <summary>"Name" or "Name[3]": the property's index and the element, or -1.</summary>
 		public int PropertyFind(string name, out uint element)
 			=> E.ce_session_property_find(Live, name, out element);
+
+		/// <summary>The register the core names for a role (pc, sp, flags: engine.h, issue 571), or -1.</summary>
+		public int RegisterRole(string role)
+			=> E.ce_session_register_role(Live, role, out _, out _);
 
 		/// <summary>The property one of whose elements covers the address, or -1.</summary>
 		public int PropertyAt(string domain, long address, out uint element, out bool starts)

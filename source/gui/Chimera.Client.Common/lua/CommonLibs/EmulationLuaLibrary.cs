@@ -48,7 +48,7 @@ namespace Chimera.Client.Common
 
 		// TODO: what about 64 bit registers?
 		[LuaMethodExample("local inemuget = emu.getregister( emu.getregisters( )[ 0 ] );")]
-		[LuaMethod("getregister", "returns the value of a cpu register or flag specified by name. For a complete list of possible registers or flags for a given core, use getregisters")]
+		[LuaMethod("getregister", "returns the value of a cpu register or flag specified by name. For a complete list of possible registers or flags for a given core, use getregisters. On a core that names its registers' roles, pc, sp and flags read the program counter, the stack pointer and the flags whatever the core calls them")]
 		public int GetRegister(string name)
 			=> (int?) APIs.Emulation.GetRegister(name) ?? 0;
 

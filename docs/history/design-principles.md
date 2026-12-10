@@ -5338,3 +5338,55 @@ passed, 1 failed (`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the
 known Windows `work.journal` filesystem failure) and 2 skipped. The GUI
 test program was again not run to the end on this desktop (it blocks on
 its own dialogs there), so that half is not measured this round.
+
+## MCP: trace_memory and trace_cpu; registers' roles (2026-12-10, upstream 911d41f0, issue 571)
+
+Two new optional declarations any core may make (owner, 2026-11-12):
+`GetMemoryCallbackPc`, where the core keeps the address of the instruction
+making each reported access (`ce_session_memory_pc`), and
+`GetRegisterRoles`, naming its program counter, stack pointer and flags,
+with the segment and segment base registers on a segmented processor
+(`ce_session_register_role`). `registers` gains `roles` and `names` (an
+unknown name refused with the real ones), and Lua's `emu.getregister("pc")`
+works on such a core (resolved in `EmulationApi` through the role the core
+names, never by guessing a register's name).
+
+`trace_memory` watches an address, plays frames of the movie's own input
+aside, puts the machine back and lists each hit with the instruction that
+made it; `trace_cpu` gives the core's own trace the same way. The engine
+now counts who watches a place (`ce_session_watch_memory` counts its
+callers, so a script's watch survives a trace of the same place and vice
+versa), tells observers of every watched access beside the window's
+callback (`ce_session_add_memory_observer`), and holds the window's
+callbacks during frames played aside (`ce_session_hold_callbacks`, also
+used by try_input), so scripts neither lose their watches nor hear frames
+that are undone. Frames played aside read their input from the log the
+caller handed in: the window's session holds no movie of its own, so
+`ce_session_movie_log` is not it there. This fork's synth core had none of
+the guest side (no memory callbacks, registers or trace); it has gained
+upstream's, including the PC register and its role, rebuilt into the
+package. Its hook pointer lives in saved memory, so a state load puts
+back the value it had when the state was taken - before any watch was
+added - and `StateLoaded` sets it again from the invisible watch lists.
+One divergence found on the way: a memory callback registered from a
+`run_lua` chunk never fires in this window (its Lua function belongs to
+the chunk's finished coroutine: "cannot resume dead coroutine"), where
+upstream's is called from the main thread; the agent test registers its
+watch from a script file, as a person would.
+
+Not done, as upstream: disassemble, since no core offers a disassembler.
+
+Measured here: the engine builds for Linux and Windows and `test_mcp`
+passes; the witness is 127 ok and 1 failed (`E:core-working`, the known
+`/mnt/c` compile-cache timeout). The MCP legs pass in the window, the
+runner and the windowless server with the new checks: every write traced
+in RAM 0-15 over 30 frames was made by an instruction trace_cpu shows as a
+store; an instruction run is traced at its address; both put the machine
+back; a script does not hear the frames a trace plays and undoes, and its
+watch outlives the trace; registers names the program counter and reads
+only those asked for, a role among them; `emu.getregister('pc')` reads it.
+The C# solution builds, and the Client.Common tests are 719 in all: 716
+passed, 1 failed (`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the
+known Windows `work.journal` filesystem failure) and 2 skipped. The GUI
+test program was again not run to the end on this desktop (it blocks on
+its own dialogs there), so that half is not measured this round.

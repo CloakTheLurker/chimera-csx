@@ -5450,3 +5450,12 @@ full Client.Common suite is 725 tests: 722 passed, 1 failed (the known
 Windows `work.journal` filesystem failure), 2 skipped. The C# solution
 builds. Not tried: a recording session in the window on this desktop, and
 the QEMU core itself.
+
+## Capture Mouse with nothing bound says how to bind the mouse (2026-12-10, upstream 7ebe07f1, issue 757)
+
+"Nothing bound to mouse, not capturing cursor" said what was wrong but
+not what to do. It now reads "Nothing is bound to the mouse, so the
+cursor is not captured. Bind an analog control to the mouse in
+Config > Controllers > Analog Controls.", and stays on screen for ten
+seconds instead of the usual time, as it is longer. This fork's window
+carries its own texts, so there are no language tables to keep in step.

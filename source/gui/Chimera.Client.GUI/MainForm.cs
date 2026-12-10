@@ -2649,7 +2649,7 @@ namespace Chimera.Client.GUI
 		{
 			if (!InputManager.ActiveController.IsMouseBound)
 			{
-				AddOnScreenMessage("Nothing bound to mouse, not capturing cursor");
+				AddOnScreenMessage("Nothing is bound to the mouse, so the cursor is not captured. Bind an analog control to the mouse in Config > Controllers > Analog Controls.", duration: 10);
 				return;
 			}
 			Config.CaptureMouse = !Config.CaptureMouse;

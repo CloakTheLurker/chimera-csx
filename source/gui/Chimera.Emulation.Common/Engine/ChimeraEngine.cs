@@ -735,6 +735,10 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_mcp_condition_met(IntPtr session);
 
+		/// <summary>One search_steps step's filter on the agent's search (engine.h, issue 571).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_mcp_search_step(IntPtr session, int step, string argumentsJson, out IntPtr answerOut);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract ulong ce_mcp_log_total();
 

@@ -699,6 +699,52 @@ namespace Chimera.Client.Common
 			}
 		}
 
+		/// <summary>
+		/// search_steps (issue 571): each step's frame and the rest of the step as one
+		/// search_filter's arguments. False with why, naming the step that cannot be done.
+		/// The window seeks to each frame in turn and the engine filters there
+		/// (EngineMcp.SearchStep); the answer comes when the last step is done.
+		/// </summary>
+		public static bool SearchStepsPlan(ITasMovie movie, IMcpWindow? window, string argumentsJson,
+			out List<(int Frame, string FilterJson)> steps, out string why)
+		{
+			steps = [];
+			why = "";
+			if (window is null)
+			{
+				why = "TAStudio is not open, so the playback position cannot be moved.";
+				return false;
+			}
+			JObject arguments;
+			try
+			{
+				arguments = JObject.Parse(argumentsJson);
+			}
+			catch (JsonException)
+			{
+				why = "The arguments are not a JSON object.";
+				return false;
+			}
+			if (arguments["steps"] is not JArray { Count: >= 1 and <= 50 } list)
+			{
+				why = "'steps' must hold between 1 and 50 steps.";
+				return false;
+			}
+			var length = movie.InputLogLength;
+			for (var i = 0; i < list.Count; i++)
+			{
+				if (list[i] is not JObject step || !Number(step, "frame", 0, length, null, out var frame))
+				{
+					why = $"Step {i + 1}: 'frame' must be between 0 and the movie's length, {length}.";
+					return false;
+				}
+				var filter = (JObject) step.DeepClone();
+				filter.Remove("frame");
+				steps.Add((frame, filter.ToString(Formatting.None)));
+			}
+			return true;
+		}
+
 		/// <summary>The answer to a seek, once the window has stopped moving: where the machine is now, and the movie's length.</summary>
 		public static string SeekAnswer(IMcpWindow window, ITasMovie movie, int asked, out bool isError)
 		{

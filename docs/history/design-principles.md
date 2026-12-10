@@ -5215,3 +5215,46 @@ and hex addresses. The C# solution builds, and the Client.Common tests are
 `work.journal` filesystem failure) and 2 skipped. The GUI test program was
 not run to the end on this desktop: run directly it blocks on its own
 dialogs here, so the interface suite's GUI half is not measured this round.
+
+## MCP: the whole RAM search, and several rounds in one call (2026-12-10, upstream cc15df81, issue 571)
+
+The agent's RAM search offered sizes 1, 2 and 4, aligned addresses only, and
+two kinds of comparison; every round took three or four calls. Now it passes
+on what the engine's search (the RAM Search window's) does: misaligned
+addresses, ranges of the domain, comparing the address, the count of changes
+or the difference, "different by", the previous value as the original, the
+last search's, the last frame's or the one before the last change, and floats
+(the sizes stay 1, 2 and 4: upstream widened its search values to 8 bytes in
+6862ee93 with its 8-byte watches, which this window does not have, so there
+is no 8-byte size or double display here). `search_results` gives each
+candidate's difference and count of changes, where the candidates lie and
+the distance that most often separates them (a table's record size).
+`search_steps` runs several seek-and-filter rounds in one call, in the
+window as its moves are made and without a window in the engine.
+
+To count changes the search must see every frame: the engine now calls
+watchers after each frame the machine runs (`ce_session_add_frame_watch`),
+and the search is detailed. A detailed search compares the values the last
+frame saw, so a write or a state load between frames went unseen: before
+each filter or list it now catches up with the memory as it is
+(`ce_ramsearch_catch_up`), counting a value that differs as one change. A
+seek forward over kept states loads a state rather than running the frames,
+so those frames are not counted one by one; the tool's documentation says
+so. A step's frame in its answer is the frame this session can tell the
+machine is on (`machineFrame`): `ce_session_frame` lags a frontend's seek
+by one here.
+
+Measured here: the engine builds for Linux and Windows and `test_mcp`
+passes; the witness is 127 ok and 1 failed (`E:core-working`, the known
+`/mnt/c` compile-cache timeout). The MCP legs pass in the window, the runner
+and the windowless server with the new checks: a 2-byte search has 2048
+candidates and 4095 misaligned; two ranges give 24 bytes; four bytes written
+16 apart give a stride of 16 and one cluster; a float search at 4 bytes
+compares and at 2 is refused; search_steps to 20 then 30 leaves what
+comparing the reads leaves; "original" compares with the start; 12 frames
+played count each address's changes exactly. The C# solution builds, and
+the Client.Common tests are 719 in all: 716 passed, 1 failed
+(`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the known Windows
+`work.journal` filesystem failure) and 2 skipped. The GUI test program was
+again not run to the end on this desktop (it blocks on its own dialogs
+there), so that half is not measured this round.

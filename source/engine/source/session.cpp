@@ -986,6 +986,8 @@ struct ce_session
 	 * had still to say (resolved at the next capture, as loadedChanged is) */
 	int64_t loadedLow = -1;
 	bool loadedUnsaid = false;
+	/* ce_session_add_frame_watch: called after every frame the machine runs */
+	std::vector<std::pair<ce_frame_fn, void *>> frameWatches;
 
 	// ---- the optional guest ABI groups, probed once post-Init ----
 	// surfaces
@@ -1612,6 +1614,7 @@ void ce_session::afterFrame(bool rendered, int64_t known)
 	if (known >= 0) machineFrame = known;
 	else if (machineFrame >= 0) machineFrame++;
 	lastKept = -1;
+	for (size_t i = 0; i < frameWatches.size(); i++) frameWatches[i].first(frameWatches[i].second, this);
 	if (pictureTrace() && tracedSinceLoad < 8)
 	{
 		tracedSinceLoad++;
@@ -4614,6 +4617,21 @@ uint64_t ce_session_movie_changes(const ce_session *s)
 
 int64_t ce_session_frame(const ce_session *s) { return s->frame; }
 
+void ce_session_add_frame_watch(ce_session *s, ce_frame_fn fn, void *ctx)
+{
+	if (s == nullptr || fn == nullptr) return;
+	for (const auto &w : s->frameWatches)
+		if (w.first == fn && w.second == ctx) return;
+	s->frameWatches.emplace_back(fn, ctx);
+}
+
+void ce_session_remove_frame_watch(ce_session *s, ce_frame_fn fn, void *ctx)
+{
+	if (s == nullptr) return;
+	s->frameWatches.erase(std::remove_if(s->frameWatches.begin(), s->frameWatches.end(),
+		[&](const std::pair<ce_frame_fn, void *> &w) { return w.first == fn && w.second == ctx; }), s->frameWatches.end());
+}
+
 int64_t ce_session_take_loaded_low(ce_session *s)
 {
 	if (s == nullptr) return -1;
@@ -4630,6 +4648,12 @@ int64_t ce_session_take_loaded_low(ce_session *s)
 
 /* for the engine's own bookkeeping (mcp.cpp): not in engine.h */
 extern "C" uint64_t ce_session_serial(const ce_session *s) { return s != nullptr ? s->serial : 0; }
+
+/* for the engine's own bookkeeping (mcp.cpp): the frame this session can tell
+ * the machine is on, which is not ce_session_frame after a frontend's seek
+ * (the frontend drives a frame at a time and says where it is when it stores
+ * one); -1 when it cannot tell */
+extern "C" int64_t ce_session_machine_frame(const ce_session *s) { return s != nullptr ? s->machineFrame : -1; }
 
 const ce_movie_log *ce_session_movie_log(const ce_session *s) { return s->movie; }
 

@@ -188,6 +188,18 @@ namespace Chimera.Emulation.Common.Engine
 		/// <summary>Whether the condition is met on the frame the machine is on now. Asked after each frame played.</summary>
 		public static bool ConditionMet(IntPtr session) => ChimeraEngine.Instance.ce_mcp_condition_met(session) is 1;
 
+		/// <summary>
+		/// search_steps (issue 571): one search_filter on the agent's search with the step's
+		/// arguments, on the frame the machine is on now. True with that step's answer (a JSON
+		/// object with its frame); false with why, naming the step and the frame.
+		/// </summary>
+		public static bool SearchStep(IntPtr session, int step, string argumentsJson, out string answer)
+		{
+			var ok = ChimeraEngine.Instance.ce_mcp_search_step(session, step, argumentsJson, out var said) is 1;
+			answer = ChimeraEngine.PtrToStringUtf8(said) ?? "";
+			return ok;
+		}
+
 		/// <summary>One of the engine's freezes (issue 571): a memory freeze's domain index, or a property freeze's (-1 for a memory freeze).</summary>
 		public sealed record FreezeInfo(int Domain, long Address, int Size, bool BigEndian, ulong Value, int CompareKind, ulong Compare, int Property, uint Element, string Text);
 

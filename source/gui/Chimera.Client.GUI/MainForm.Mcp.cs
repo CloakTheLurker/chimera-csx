@@ -51,6 +51,13 @@ namespace Chimera.Client.GUI
 		private Queue<int>? _mcpPictures;
 
 		/// <summary>
+		/// search_steps (issue 571): the steps left to filter on (frame, filter arguments), the
+		/// answers of the steps done and how many there were, while the playback position moves
+		/// from step to step (<see cref="_mcpSeek"/>). Null when none is running.
+		/// </summary>
+		private (Queue<(int Frame, string FilterJson)> Steps, List<string> Answers, int Done)? _mcpSearchSteps;
+
+		/// <summary>
 		/// The engine's freeze count (ce_session_freeze_changes) as this window last read or wrote
 		/// it, and the session it belongs to (issue 571). While freezes are being read back or
 		/// written from the Cheats list, the list's own Changed events must not echo back.
@@ -389,6 +396,7 @@ namespace Chimera.Client.GUI
 						EngineMcp.Answer(session, seek.Id, "", isError: true);
 						_mcpSeek = null;
 						_mcpPictures = null;
+						_mcpSearchSteps = null;
 						return;
 					}
 					if (!seek.Until || !EngineMcp.ConditionMet(session)) return;
@@ -398,6 +406,33 @@ namespace Chimera.Client.GUI
 				if (window is null || !active || movie is not ITasMovie tasMovie)
 				{
 					EngineMcp.Answer(session, seek.Id, "The project was closed while the playback position was moving.", isError: true);
+				}
+				else if (_mcpSearchSteps is { } stepsState)
+				{
+					// on a step's frame: its filter there, then on to the next step (issue 571)
+					if (window.Frame != seek.Frame)
+					{
+						var interrupted = McpHostTools.SeekAnswer(window, tasMovie, seek.Frame, out _);
+						EngineMcp.Answer(session, seek.Id, $"Step {stepsState.Done + 1}: {interrupted}", isError: true);
+					}
+					else if (!EngineMcp.SearchStep(session, stepsState.Done + 1, stepsState.Steps.Peek().FilterJson, out var said))
+					{
+						EngineMcp.Answer(session, seek.Id, said, isError: true);
+					}
+					else
+					{
+						stepsState.Answers.Add(said);
+						stepsState.Steps.Dequeue();
+						stepsState.Done++;
+						_mcpSearchSteps = stepsState;
+						if (stepsState.Steps.Count > 0)
+						{
+							window.SeekTo(stepsState.Steps.Peek().Frame);
+							_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false);
+							return;
+						}
+						EngineMcp.Answer(session, seek.Id, "{\"steps\":[" + string.Join(",", stepsState.Answers) + "]}", isError: false);
+					}
 				}
 				else if (_mcpPictures is { } pictures)
 				{
@@ -434,6 +469,7 @@ namespace Chimera.Client.GUI
 				}
 				_mcpSeek = null;
 				_mcpPictures = null;
+				_mcpSearchSteps = null;
 			}
 			if (!EngineMcp.Pending) return;
 			McpChimera chimera = new(this);
@@ -465,6 +501,12 @@ namespace Chimera.Client.GUI
 					if (tool == "screenshot" && arguments.Contains("\"with_lua\""))
 					{
 						McpAnswerShownPicture(id);
+						continue;
+					}
+					// search_steps: seek, filter, seek, filter... answered when the last step is done (issue 571)
+					if (tool == "search_steps")
+					{
+						if (McpBeginSearchSteps(id, window, arguments)) return;
 						continue;
 					}
 					text = McpHostTools.Run(active ? movie as ITasMovie : null, window, tool, arguments, out isError, chimera);
@@ -637,6 +679,32 @@ namespace Chimera.Client.GUI
 				6 => Cheat.CompareType.LessThanOrEqual,
 				_ => Cheat.CompareType.None,
 			};
+
+		/// <summary>
+		/// search_steps (issue 571): the plan is read, the playback position starts to the first
+		/// step's frame, and the call is answered in <see cref="ServiceMcp"/> when the last step's
+		/// filter has run. True when begun; false when refused (already answered).
+		/// </summary>
+		private bool McpBeginSearchSteps(ulong id, IMcpWindow? window, string arguments)
+		{
+			var movie = MovieSession.Movie;
+			if (window is null || !movie.IsActive() || movie is not ITasMovie tasMovie)
+			{
+				EngineMcp.Answer(McpSession, id, window is null
+					? "TAStudio is not open, so the playback position cannot be moved."
+					: McpHostTools.NoMovie, isError: true);
+				return false;
+			}
+			if (!McpHostTools.SearchStepsPlan(tasMovie, window, arguments, out var steps, out var why))
+			{
+				EngineMcp.Answer(McpSession, id, why, isError: true);
+				return false;
+			}
+			_mcpSearchSteps = (new Queue<(int, string)>(steps), [], 0);
+			window.SeekTo(steps[0].Frame);
+			_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, false);
+			return true;
+		}
 
 		/// <summary>
 		/// run_lua with frames (issue 571): lets the machine play, rather than seek, up to the frame asked for -

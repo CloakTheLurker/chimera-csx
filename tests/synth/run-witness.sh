@@ -1037,7 +1037,7 @@ PYEOF
 		#     was corrupted in issue 759.
 		heard() { # name, then chimera-run's arguments -> "frames-run loads-heard"
 			hname="$1"; shift
-			crun_game "$epkg" "$here/roms/gridWalker.testrom" "$here/movies/gridWalker.win.txt" \
+			"$chimera_run" "$epkg" "$here/roms/gridWalker.testrom" "$here/movies/gridWalker.win.txt" \
 				--settings '{"countLoads":1}' --dump "Mailbox=$work/heard.$hname.bin" "$@" > "$work/heard.$hname.log" 2>&1
 			printf '%s %s' "$(od -A n -t u4 -j 8 -N 4 "$work/heard.$hname.bin" 2>/dev/null | tr -d ' ')" \
 				"$(od -A n -t u4 -j 24 -N 4 "$work/heard.$hname.bin" 2>/dev/null | tr -d ' ')"

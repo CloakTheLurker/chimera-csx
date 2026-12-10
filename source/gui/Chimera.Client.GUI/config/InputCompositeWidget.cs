@@ -19,11 +19,7 @@ namespace Chimera.Client.GUI
 			_dropdownMenu = new ContextMenuStrip();
 			_dropdownMenu.ItemClicked += DropdownMenu_ItemClicked;
 			_dropdownMenu.PreviewKeyDown += DropdownMenu_PreviewKeyDown;
-			foreach (var spec in InputWidget.SpecialBindings)
-			{
-				var tsi = new ToolStripMenuItem(spec.BindingName) { ToolTipText = spec.TooltipText };
-				_dropdownMenu.Items.Add(tsi);
-			}
+			RebuildSpecialMenu();
 
 			btnSpecial.ContextMenuStrip = _dropdownMenu;
 
@@ -70,6 +66,20 @@ namespace Chimera.Client.GUI
 
 		private readonly ContextMenuStrip _dropdownMenu;
 
+		/// <summary>Offer the wheel's bindings in the special menu (issue 757): a control's box yes, an autofire box or a hotkey box no.</summary>
+		public bool OfferWheelBindings { get; set; } = true;
+
+		private void RebuildSpecialMenu()
+		{
+			_dropdownMenu.Items.Clear();
+			foreach (var spec in InputWidget.SpecialBindings)
+			{
+				if (!OfferWheelBindings && (spec.BindingName == Controller.WheelUpName || spec.BindingName == Controller.WheelDownName)) continue;
+				var tsi = new ToolStripMenuItem(spec.BindingName) { ToolTipText = spec.TooltipText };
+				_dropdownMenu.Items.Add(tsi);
+			}
+		}
+
 		public bool AutoTab { get => widget.AutoTab; set => widget.AutoTab = value; }
 		public string WidgetName { get => widget.WidgetName; set => widget.WidgetName = value; }
 		public string Bindings { get => widget.Bindings; set => widget.Bindings = value; }
@@ -81,6 +91,7 @@ namespace Chimera.Client.GUI
 
 		private void BtnSpecial_Click(object sender, EventArgs e)
 		{
+			RebuildSpecialMenu();
 			_dropdownMenu.Show(MousePosition);
 		}
 

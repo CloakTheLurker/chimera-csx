@@ -109,6 +109,8 @@ namespace Chimera.Client.GUI
 						AutoTab = AutoTabCheckBox.Checked,
 						Width = iwWidth,
 						WidgetName = k,
+						// a hotkey is not a control's box: the wheel is not offered (issue 757)
+						OfferWheelBindings = false,
 					};
 
 					w.SetupTooltip(toolTip1, b.ToolTip);

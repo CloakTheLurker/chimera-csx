@@ -47,6 +47,9 @@ namespace Chimera.Client.GUI
 
 		private readonly IReadOnlyList<string> _effectiveModList;
 
+		/// <summary>Offer the wheel's bindings in the boxes' special menus (issue 757): a normal controls panel yes, an autofire one no.</summary>
+		public bool OfferWheelBindings { get; set; } = true;
+
 		public ControllerConfigPanel(IReadOnlyList<string> effectiveModList)
 		{
 			_effectiveModList = effectiveModList;
@@ -142,6 +145,7 @@ namespace Chimera.Client.GUI
 					Size = new Size(_inputSize, UIHelper.ScaleY(23)),
 					TabIndex = i,
 					AutoTab = _autoTab,
+					OfferWheelBindings = OfferWheelBindings,
 				};
 
 				iw.SetupTooltip(Tooltip, null);

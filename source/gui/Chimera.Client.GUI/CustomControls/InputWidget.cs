@@ -35,6 +35,8 @@ namespace Chimera.Client.GUI
 			new SpecialBindingInfo { BindingName = "WMouse R", TooltipText = "Binds the right mouse button" },
 			new SpecialBindingInfo { BindingName = "WMouse 1", TooltipText = "Binds the mouse auxiliary button 1" },
 			new SpecialBindingInfo { BindingName = "WMouse 2", TooltipText = "Binds the mouse auxiliary button 2" },
+			new SpecialBindingInfo { BindingName = "WMouse WheelUp", TooltipText = "Binds turning the mouse wheel up (away from you), a one-frame press per notch" },
+			new SpecialBindingInfo { BindingName = "WMouse WheelDown", TooltipText = "Binds turning the mouse wheel down (toward you), a one-frame press per notch" },
 		};
 
 		public InputWidget()

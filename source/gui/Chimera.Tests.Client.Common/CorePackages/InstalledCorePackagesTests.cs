@@ -359,7 +359,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		/// </summary>
 		private static HashSet<string> KeyAndMouseButtons()
 		{
-			HashSet<string> names = new(StringComparer.Ordinal) { "Shift", "Ctrl", "Alt", "WMouse L", "WMouse M", "WMouse R", "WMouse 1", "WMouse 2" };
+			HashSet<string> names = new(StringComparer.Ordinal) { "Shift", "Ctrl", "Alt", "WMouse L", "WMouse M", "WMouse R", "WMouse 1", "WMouse 2", "WMouse WheelUp", "WMouse WheelDown" };
 			foreach (Chimera.Input.DistinctKey k in Enum.GetValues(typeof(Chimera.Input.DistinctKey))) names.Add(DistinctKeyNameOverrides.GetName(k));
 			return names;
 		}

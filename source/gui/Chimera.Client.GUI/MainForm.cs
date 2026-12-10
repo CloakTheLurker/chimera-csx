@@ -317,7 +317,12 @@ namespace Chimera.Client.GUI
 				}
 			}
 			void MainForm_MouseMove(object sender, MouseEventArgs e) => AutohideCursor(hide: false, alwaysUpdate: false);
-			void MainForm_MouseWheel(object sender, MouseEventArgs e) => MouseWheelTracker += e.Delta;
+			void MainForm_MouseWheel(object sender, MouseEventArgs e)
+			{
+				MouseWheelTracker += e.Delta;
+				// a notch is a one-frame press of what the wheel is bound to (issue 757)
+				InputManager.ActiveController.QueueWheel(e.Delta);
+			}
 			MouseClick += MainForm_MouseClick;
 			MouseMove += MainForm_MouseMove;
 

@@ -5555,3 +5555,29 @@ and guest toolchain rebuild, the synth package rebuilds on the new
 toolchain (its sha1 changed), and the engine builds for Linux and
 Windows with `test_mcp` passing. The witness gate follows with the wheel
 port below in this round.
+
+## The mouse wheel can be bound, a notch a one-frame press (2026-12-10, upstream 8191cbaf, issue 757)
+
+`WMouse WheelUp` and `WMouse WheelDown`, for any core (owner, 2026-12-09):
+each notch turned over the picture presses what it is bound to for one
+frame, with a frame let go between two notches so a game that acts on a
+press sees each; at most 35 wait in each direction; a trackpad's small
+steps add up to notches. Recorded in the movie as a key's press, through
+the same latch recording uses. Offered in Controller Config's button and
+analog key boxes' special menu, not in autofire boxes or hotkey boxes: a
+notch is a press, not a held key to fire with. A wheel binding alone does
+not let Capture Mouse capture: capture is for the pointer's movement, and
+the wheel works over the picture without it. The two names are accepted
+by the package rules (the contract tests' sent-names set). The analog
+key boxes are bare InputWidgets here, with no special menu of their own,
+so a wheel binding there is typed as text - which the widget accepts and
+saves like any other name.
+
+Measured here: a new Client.Common test covers a notch pressing for one
+frame with a let-go between, two notches pressing on alternate frames,
+steps adding up to a notch, the 35 cap, and an analog key on the wheel
+pushing its axis full for that frame; with down-notches dropped the test
+fails, as it should. The full Client.Common suite is 729 tests: 726
+passed, 1 failed (the known Windows `work.journal` filesystem failure),
+2 skipped. The C# solution builds. Not tried: turning a real wheel over
+the picture in the window on this desktop.

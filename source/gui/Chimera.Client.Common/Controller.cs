@@ -140,26 +140,89 @@ namespace Chimera.Client.Common
 					value = finalHostController.AxisValue(v.Value) / 10000.0f;
 				}
 
-				// apply deadzone (and scale diminished range back up to -1..1)
-				var deadzone = v.Deadzone;
-				if (value < -deadzone) value += deadzone;
-				else if (value < deadzone) value = 0.0f;
-				else value -= deadzone;
-				value /= 1.0f - deadzone;
+				_axes[k] = AxisValueFromBind(v, k, value);
+			}
 
-				// scale by user-set multiplier (which is -2..2, therefore value is now in -2..2)
-				value *= v.Mult;
+			StepWheel();
+		}
 
-				// -1..1 -> -A..A (where A is the larger "side" of the range e.g. a range of 0..50, neutral=10 would give A=40, and thus a value in -40..40)
-				var range = _axisRanges[k]; // this was `GetValueOrPutNew`, but I really hope it was always found, since `new AxisSpec()` isn't valid --yoshi
-				if (range.IsReversed) value = -value;
-				value *= Math.Max(range.Neutral - range.Min, range.Max - range.Neutral);
+		/// <summary>The binding arithmetic for one axis value: dead zone, multiplier, the larger side of the range around the rest value, rounded and kept in range.</summary>
+		private int AxisValueFromBind(AnalogBind v, string k, float value)
+		{
+			// apply deadzone (and scale diminished range back up to -1..1)
+			var deadzone = v.Deadzone;
+			if (value < -deadzone) value += deadzone;
+			else if (value < deadzone) value = 0.0f;
+			else value -= deadzone;
+			value /= 1.0f - deadzone;
 
-				// shift the midpoint, so a value of 0 becomes range.Neutral (and, assuming >=1x multiplier, all values in range are reachable)
-				value += range.Neutral;
+			// scale by user-set multiplier (which is -2..2, therefore value is now in -2..2)
+			value *= v.Mult;
 
-				// finally, constrain to range
-				_axes[k] = ((int)Math.Round(value)).ConstrainWithin(range.Range);
+			// -1..1 -> -A..A (where A is the larger "side" of the range e.g. a range of 0..50, neutral=10 would give A=40, and thus a value in -40..40)
+			var range = _axisRanges[k]; // this was `GetValueOrPutNew`, but I really hope it was always found, since `new AxisSpec()` isn't valid --yoshi
+			if (range.IsReversed) value = -value;
+			value *= Math.Max(range.Neutral - range.Min, range.Max - range.Neutral);
+
+			// shift the midpoint, so a value of 0 becomes range.Neutral (and, assuming >=1x multiplier, all values in range are reachable)
+			value += range.Neutral;
+
+			// finally, constrain to range
+			return ((int)Math.Round(value)).ConstrainWithin(range.Range);
+		}
+
+		/// <summary>The mouse wheel's bound names (issue 757): a notch is a one-frame press of what either is bound to.</summary>
+		public const string WheelUpName = "WMouse WheelUp";
+		public const string WheelDownName = "WMouse WheelDown";
+		private const int WheelWaitingMax = 35;
+
+		private readonly object _wheelLock = new();
+		private int _wheelRest;
+		private int _wheelUpWaiting, _wheelDownWaiting;
+		private bool _wheelUpOn, _wheelDownOn;
+
+		/// <summary>
+		/// The wheel turned over the picture, in WinForms mouse-wheel units (120 a notch):
+		/// each whole notch waits to press what <see cref="WheelUpName"/> or
+		/// <see cref="WheelDownName"/> is bound to for one frame (issue 757). A trackpad's
+		/// small steps add up to notches; at most 35 wait in each direction.
+		/// </summary>
+		public void QueueWheel(int delta)
+		{
+			lock (_wheelLock)
+			{
+				_wheelRest += delta < -1200000 ? -1200000 : delta > 1200000 ? 1200000 : delta;
+				var notches = _wheelRest / 120;
+				_wheelRest -= notches * 120;
+				if (notches > 0) _wheelUpWaiting = Math.Min(_wheelUpWaiting + notches, WheelWaitingMax);
+				else if (notches < 0) _wheelDownWaiting = Math.Min(_wheelDownWaiting - notches, WheelWaitingMax);
+			}
+		}
+
+		/// <summary>One frame of the wheel (issue 757): a notch presses for this frame, and the next frame lets go, so a game that acts on a press sees each notch.</summary>
+		private void StepWheel()
+		{
+			StepWheelDirection(WheelUpName, ref _wheelUpWaiting, ref _wheelUpOn);
+			StepWheelDirection(WheelDownName, ref _wheelDownWaiting, ref _wheelDownOn);
+		}
+
+		private void StepWheelDirection(string name, ref int waiting, ref bool pressed)
+		{
+			lock (_wheelLock)
+			{
+				if (pressed) { pressed = false; return; }
+				if (waiting <= 0) return;
+				waiting--;
+				pressed = true;
+			}
+			foreach (var control in SearchBindings(name)) _buttons[control] = true;
+			foreach (var (axis, bind) in _axisBindings)
+			{
+				float value = 0;
+				if (bind.ButtonBindPositive == name) value = 1;
+				else if (bind.ButtonBindNegative == name) value = -1;
+				else continue;
+				_axes[axis] = AxisValueFromBind(bind, axis, value);
 			}
 		}
 

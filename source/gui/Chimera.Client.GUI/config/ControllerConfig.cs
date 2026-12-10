@@ -36,6 +36,9 @@ namespace Chimera.Client.GUI
 		private delegate Control PanelCreator<TBindValue>(Dictionary<string, TBindValue> settings, List<string> buttons, Size size);
 
 		private Control CreateNormalPanel(Dictionary<string, string> settings, List<string> buttons, Size size)
+			=> CreatePanel(settings, buttons, size, offerWheel: true);
+
+		private Control CreatePanel(Dictionary<string, string> settings, List<string> buttons, Size size, bool offerWheel)
 		{
 			ControllerConfigPanel cp = new(_config.ModifierKeysEffective)
 			{
@@ -44,10 +47,15 @@ namespace Chimera.Client.GUI
 				Tooltip = toolTip1,
 				// what the running game calls each control, beside its name
 				LabelOf = _emulator.ControllerDefinition.LabelFor,
+				OfferWheelBindings = offerWheel,
 			};
 			cp.LoadSettings(settings, checkBoxAutoTab.Checked, buttons, size.Width, size.Height);
 			return cp;
 		}
+
+		// an autofire box does not offer the wheel (issue 757): a notch is a press, not a held key to fire with
+		private Control CreateAutofirePanel(Dictionary<string, string> settings, List<string> buttons, Size size)
+			=> CreatePanel(settings, buttons, size, offerWheel: false);
 
 		private static Control CreateAnalogPanel(Dictionary<string, AnalogBind> settings, List<string> buttons, Size size)
 		{
@@ -207,7 +215,7 @@ namespace Chimera.Client.GUI
 				_emulator.ControllerDefinition.CategoryLabels,
 				autofire,
 				"",
-				CreateNormalPanel
+				CreateAutofirePanel
 			);
 			LoadToPanel(
 				AnalogControlsTab,

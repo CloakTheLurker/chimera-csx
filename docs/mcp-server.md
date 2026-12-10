@@ -155,7 +155,9 @@ Changes:
 
 | Tool | What it does |
 | --- | --- |
-| `seek` | Moves the playback position to a frame, back or forward, and answers when the machine is there. A frame past the movie's end is refused unless `extend` is true: then empty frames are added up to it first, as one step in the undo history. |
+| `seek` | Moves the playback position to a frame, back or forward, and answers when the machine is there. A frame past the movie's end is refused unless `extend` is true: then empty frames are added up to it first, as one step in the undo history, and the answer says the length before and after (issue 571). |
+| `try_input` | Plays some frames from where the machine is with input given in the call (input lines, or buttons and axes held), never written into the movie, reads the values asked for (after every frame if asked) and the picture, then puts the machine back exactly as it was: the movie, its length, its saved states and the playback position are not touched (issue 571). The engine runs the frames as a script's show_future does. |
+| `snapshot` / `restore` | Keeps the machine as it is, memory writes and all, by an id, and puts it back on that frame later, without changing the movie: the Lua Console's memorysavestate, for an agent (issue 571). In the window the snapshot is the machine's state with its counters; without one, the same through the engine. |
 | `advance_until` | Plays the movie forward until a memory value or a property meets a condition (equal, greater, changed, ...) and stops on that frame. With `length`, "changed" watches that many bytes and stops when any of them changes: the frame something starts to move, with no byte known yet (issue 571). It stops at the movie's end or after `max_frames` otherwise, and says which. Every frame in between is played, not skipped by a saved state, so it stops on the first frame to meet the condition and the frames it played are the frames that ran (2026-12-01). |
 | `diff_memory` | Goes to frame_a, then to frame_b, as `seek` does, and lists each run of bytes of a range that changed between them, what it was and what it became; up to 16 MiB, the first 200 runs. It leaves the machine on frame_b. |
 | `set_input` | Replaces the input from a frame on, one line a frame as `get_input` returns them, in printable ASCII. Past the movie's end it adds frames, starting at most 100000 frames past it. With `with_polled: true` (issue 709) its answer has `polled` for the lines written, as `get_input` gives it (`null` until the machine runs them with their new input), and `polled_before`, the same just before the edit, which shows the lines that went on lag frames (issues 691 and 709). |
@@ -177,7 +179,7 @@ Changes:
 | `lua_scripts` | The scripts in the Lua Console's list, the person's and the agent's: each one's file, whether it runs, is paused or is stopped, and the error it last stopped on. Window only. |
 | `close_tastudio` | Closes the project and its machine. Unsaved changes are lost only with `discard_unsaved`. Window only; without a window, `close`. |
 
-Each call that edits the input is one step in TAStudio's undo history, named "Agent: ...", so a person can undo an agent's edit as they undo their own.
+Each call that edits the input is one step in TAStudio's undo history, named "Agent: ...", so a person can undo an agent's edit as they undo their own. Every step that changes the movie's length says the length before and after, and that the project now has unsaved changes (issue 571).
 
 `advance_until` plays the movie's own input and never past its end, so it adds no frames. With `watch` it answers "on which frame does this value first become that" in one call instead of one call a frame.
 

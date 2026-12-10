@@ -5293,3 +5293,48 @@ tests are 719 in all: 716 passed, 1 failed
 next test in the class, and a rerun was at 716 again) and 2 skipped. The
 GUI test program was again not run to the end on this desktop (it blocks
 on its own dialogs there), so that half is not measured this round.
+
+## MCP: trying input without changing the movie (2026-12-10, upstream ab4ccfb2, issue 571)
+
+An agent testing a jump wrote presses into the movie and played past its
+end, leaving the person's project with frames nobody asked for, and
+load_branch to get back cut input it wanted. Now `try_input` plays frames
+with input given in the call and puts the machine back: the engine keeps
+the machine, runs the frames with its own frame advance (as a script's
+show_future does), reads the values asked for, and loads the machine back.
+The movie, its length, its saved states and the playback position are not
+touched, and the RAM search does not count those frames (`trying`).
+Entries are read with `ce_session_movie_entry_decode_wide`, this fork's
+byte-per-button form, and the answered frames are `machineFrame`, as
+search_steps' are. `snapshot` and `restore` keep and put back the machine
+by an id, as the Lua Console's memorysavestate does: in the window the
+snapshot is the machine's state bytes with its frame and lag counters
+(new `WaterboxCore.SaveSnapshot`/`LoadSnapshot`), kept per session; without
+a window the engine's states are kept by id, and a restore puts the session
+on the snapshot's frame directly (`ce_session_put_on_frame`, this fork's
+equivalent of upstream's `ce_session_movie_at` - capturing and seeking
+there instead would reload the movie's stored state for that frame and
+lose the snapshot's writes). Every step that changes the movie's length
+says the length before and after and that the project is unsaved; `seek`
+with `extend` reaches past the end by adding empty frames as one undoable
+step, threaded through the window's seek answer as `lengthBefore`.
+
+Not done, as upstream: try_input's "stay" (keeping the tried machine). A
+machine left on input the movie does not hold is not what the movie makes,
+and nothing would say so; press_buttons and seek do it in the movie, where
+it is seen.
+
+Measured here: the engine builds for Linux and Windows and `test_mcp`
+passes; the witness is 127 ok and 1 failed (`E:core-working`, the known
+`/mnt/c` compile-cache timeout). The MCP legs pass in the window, the
+runner and the windowless server with the new checks: the same try twice
+gives the same values and the machine, frame and movie are as before; held
+input differs from none; the movie's own six lines tried from frame 10
+give what seeking to 16 shows; a write kept by snapshot comes back with
+restore, on its frame; seek with extend adds three frames, says so, and
+one undo takes them back; insert_frames says the length before and after.
+The C# solution builds, and the Client.Common tests are 719 in all: 716
+passed, 1 failed (`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the
+known Windows `work.journal` filesystem failure) and 2 skipped. The GUI
+test program was again not run to the end on this desktop (it blocks on
+its own dialogs there), so that half is not measured this round.

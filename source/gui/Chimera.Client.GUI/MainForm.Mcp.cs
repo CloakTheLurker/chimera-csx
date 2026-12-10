@@ -23,13 +23,14 @@ namespace Chimera.Client.GUI
 
 		/// <summary>
 		/// A seek or an advance_until an agent asked for that is still on its way: the call to answer when
-		/// the playback position stops, where it began, where it is to stop at the latest, and whether it
-		/// also stops when the engine's condition is met.
+		/// the playback position stops, where it began, where it is to stop at the latest, whether it
+		/// also stops when the engine's condition is met, and the movie's length before a seek with
+		/// extend added frames (-1 when none were, issue 571).
 		/// </summary>
-		private (ulong Id, int Start, int Frame, bool Until)? _mcpSeek;
+		private (ulong Id, int Start, int Frame, bool Until, int LengthBefore)? _mcpSeek;
 
 		/// <summary>What the window was last asked to move to, by <see cref="McpWindow"/>.</summary>
-		private (int Start, int Frame, bool Until) _mcpAsked;
+		private (int Start, int Frame, bool Until, int LengthBefore) _mcpAsked;
 
 		/// <summary>
 		/// run_lua with frames (issue 571): the Lua Console the agent's code runs in, and the frame it started on,
@@ -65,6 +66,14 @@ namespace Chimera.Client.GUI
 		private (ulong Id, int FrameB, string Arguments, bool First)? _mcpDiff;
 
 		/// <summary>
+		/// snapshot's states, by id, with the frame and counters each was taken on (issue 571),
+		/// and whose session they belong to: another machine starts the list again.
+		/// </summary>
+		private readonly Dictionary<string, (byte[] Bytes, int Frame, int LagCount, bool IsLag)> _mcpSnapshots = [];
+		private int _mcpSnapshotCount;
+		private IntPtr _mcpSnapshotSession;
+
+		/// <summary>
 		/// The engine's freeze count (ce_session_freeze_changes) as this window last read or wrote
 		/// it, and the session it belongs to (issue 571). While freezes are being read back or
 		/// written from the Cheats list, the list's own Changed events must not echo back.
@@ -86,7 +95,13 @@ namespace Chimera.Client.GUI
 
 			public void SeekTo(int frame)
 			{
-				_main._mcpAsked = (Frame, frame, false);
+				_main._mcpAsked = (Frame, frame, false, -1);
+				_main.Tools.TAStudio.GoToFrame(frame);
+			}
+
+			public void SeekTo(int frame, int lengthBefore)
+			{
+				_main._mcpAsked = (Frame, frame, false, lengthBefore);
 				_main.Tools.TAStudio.GoToFrame(frame);
 			}
 
@@ -101,7 +116,7 @@ namespace Chimera.Client.GUI
 				// first frame to meet its condition. A frame that plays is also one whose
 				// read of the input the engine notes, which is what get_input's "polled"
 				// reports (issue 691).
-				_main._mcpAsked = (Frame, frame, true);
+				_main._mcpAsked = (Frame, frame, true, -1);
 				_main.Tools.TAStudio.GoToFrame(frame, skipLoadState: true);
 			}
 
@@ -431,7 +446,7 @@ namespace Chimera.Client.GUI
 					{
 						_mcpDiff = (diffState.Id, diffState.FrameB, diffState.Arguments, false);
 						window.SeekTo(diffState.FrameB);
-						_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false);
+						_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false, _mcpAsked.LengthBefore);
 						return;
 					}
 					else
@@ -460,7 +475,7 @@ namespace Chimera.Client.GUI
 						if (stepsState.Steps.Count > 0)
 						{
 							window.SeekTo(stepsState.Steps.Peek().Frame);
-							_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false);
+							_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false, _mcpAsked.LengthBefore);
 							return;
 						}
 						EngineMcp.Answer(session, seek.Id, "{\"steps\":[" + string.Join(",", stepsState.Answers) + "]}", isError: false);
@@ -484,7 +499,7 @@ namespace Chimera.Client.GUI
 						if (pictures.Count is not 0)
 						{
 							window.SeekTo(pictures.Peek());
-							_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false);
+							_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false, _mcpAsked.LengthBefore);
 							return;
 						}
 					}
@@ -496,7 +511,7 @@ namespace Chimera.Client.GUI
 				}
 				else
 				{
-					var arrived = McpHostTools.SeekAnswer(window, tasMovie, seek.Frame, out var interrupted);
+					var arrived = McpHostTools.SeekAnswer(window, tasMovie, seek.Frame, seek.LengthBefore, out var interrupted);
 					EngineMcp.Answer(session, seek.Id, arrived, interrupted);
 				}
 				_mcpSeek = null;
@@ -536,6 +551,17 @@ namespace Chimera.Client.GUI
 						McpAnswerShownPicture(id);
 						continue;
 					}
+					// snapshot and restore: the machine kept by an id, put back without the movie (issue 571)
+					if (tool == "snapshot")
+					{
+						McpDoSnapshot(id, window);
+						continue;
+					}
+					if (tool == "restore")
+					{
+						McpDoRestore(id, window, arguments);
+						continue;
+					}
 					// diff_memory: to frame_a, keep the range, to frame_b, answer what changed (issue 571)
 					if (tool == "diff_memory")
 					{
@@ -566,7 +592,7 @@ namespace Chimera.Client.GUI
 					else
 					{
 						// a seek or an advance_until has begun: answered above, on the pass where it stops
-						_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, _mcpAsked.Until);
+						_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, _mcpAsked.Until, _mcpAsked.LengthBefore);
 					}
 					return;
 				}
@@ -719,6 +745,98 @@ namespace Chimera.Client.GUI
 				_ => Cheat.CompareType.None,
 			};
 
+		/// <summary>Another machine than the snapshots were taken on starts their list again (issue 571).</summary>
+		private void McpSnapshotsForSession()
+		{
+			if (_mcpSnapshotSession != McpSession)
+			{
+				_mcpSnapshots.Clear();
+				_mcpSnapshotCount = 0;
+				_mcpSnapshotSession = McpSession;
+			}
+		}
+
+		/// <summary>snapshot (issue 571): the machine as it is now, in memory, by an id.</summary>
+		private void McpDoSnapshot(ulong id, IMcpWindow? window)
+		{
+			var movie = MovieSession.Movie;
+			if (window is null || !movie.IsActive() || movie is not ITasMovie)
+			{
+				EngineMcp.Answer(McpSession, id, window is null
+					? "TAStudio is not open, so no snapshot can be kept."
+					: McpHostTools.NoMovie, isError: true);
+				return;
+			}
+			if (Emulator is not WaterboxCore core)
+			{
+				EngineMcp.Answer(McpSession, id, McpHostTools.NoMovie, isError: true);
+				return;
+			}
+			McpSnapshotsForSession();
+			byte[] bytes;
+			try
+			{
+				bytes = core.SaveSnapshot(out var frame, out var lagCount, out var isLag);
+				var snapId = "s" + (++_mcpSnapshotCount);
+				_mcpSnapshots[snapId] = (bytes, frame, lagCount, isLag);
+				EngineMcp.Answer(McpSession, id, new JObject { ["id"] = snapId, ["frame"] = frame }.ToString(Formatting.None), isError: false);
+			}
+			catch (InvalidOperationException ex)
+			{
+				EngineMcp.Answer(McpSession, id, $"The machine could not be kept: {ex.Message}", isError: true);
+			}
+		}
+
+		/// <summary>restore (issue 571): the machine back as a snapshot kept it, on its frame, without changing the movie.</summary>
+		private void McpDoRestore(ulong id, IMcpWindow? window, string arguments)
+		{
+			var movie = MovieSession.Movie;
+			if (window is null || !movie.IsActive() || movie is not ITasMovie tasMovie)
+			{
+				EngineMcp.Answer(McpSession, id, window is null
+					? "TAStudio is not open, so no snapshot can be put back."
+					: McpHostTools.NoMovie, isError: true);
+				return;
+			}
+			if (Emulator is not WaterboxCore core)
+			{
+				EngineMcp.Answer(McpSession, id, McpHostTools.NoMovie, isError: true);
+				return;
+			}
+			McpSnapshotsForSession();
+			string? snapId = null;
+			try
+			{
+				snapId = JObject.Parse(arguments)["id"]?.Value<string>();
+			}
+			catch (JsonException)
+			{
+			}
+			if (snapId is null || !_mcpSnapshots.TryGetValue(snapId, out var snap))
+			{
+				EngineMcp.Answer(McpSession, id, "There is no snapshot with that id.", isError: true);
+				return;
+			}
+			if (snap.Frame > tasMovie.InputLogLength)
+			{
+				EngineMcp.Answer(McpSession, id, "The movie is shorter than the snapshot's frame now.", isError: true);
+				return;
+			}
+			if (!EmulatorPaused) PauseEmulator();
+			try
+			{
+				core.LoadSnapshot(snap.Bytes, snap.Frame, snap.LagCount, snap.IsLag);
+			}
+			catch (InvalidOperationException ex)
+			{
+				EngineMcp.Answer(McpSession, id, $"The snapshot could not be loaded: {ex.Message}", isError: true);
+				return;
+			}
+			// the counters say the snapshot's frame already, so this only stops any seek going on
+			Tools.TAStudio.GoToFrame(snap.Frame, skipLoadState: true);
+			EngineMcp.Answer(McpSession, id, new JObject { ["frame"] = snap.Frame }.ToString(Formatting.None), isError: false);
+		}
+
 		/// <summary>
 		/// diff_memory (issue 571): the playback position starts to frame_a; the call is
 		/// answered in <see cref="ServiceMcp"/> once frame_b's comparison is done. True when
@@ -741,7 +859,7 @@ namespace Chimera.Client.GUI
 			}
 			_mcpDiff = (id, frameB, arguments, true);
 			window.SeekTo(frameA);
-			_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, false);
+			_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, false, _mcpAsked.LengthBefore);
 			return true;
 		}
 
@@ -767,7 +885,7 @@ namespace Chimera.Client.GUI
 			}
 			_mcpSearchSteps = (new Queue<(int, string)>(steps), [], 0);
 			window.SeekTo(steps[0].Frame);
-			_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, false);
+			_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, false, _mcpAsked.LengthBefore);
 			return true;
 		}
 

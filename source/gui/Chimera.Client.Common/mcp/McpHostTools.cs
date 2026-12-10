@@ -24,6 +24,9 @@ namespace Chimera.Client.Common
 		/// <summary>Starts moving the playback position to a frame; it arrives some passes of the main loop later.</summary>
 		void SeekTo(int frame);
 
+		/// <summary>As <see cref="SeekTo(int)"/>, for a seek extend reached by adding frames: the movie's length before them, said in the answer (issue 571).</summary>
+		void SeekTo(int frame, int lengthBefore);
+
 		/// <summary>Saves a branch as the Branches box does and gives it a note. Its number, counted from 1.</summary>
 		int SaveBranch(string note);
 
@@ -775,11 +778,21 @@ namespace Chimera.Client.Common
 
 		/// <summary>The answer to a seek, once the window has stopped moving: where the machine is now, and the movie's length.</summary>
 		public static string SeekAnswer(IMcpWindow window, ITasMovie movie, int asked, out bool isError)
+			=> SeekAnswer(window, movie, asked, -1, out isError);
+
+		/// <summary>As <see cref="SeekAnswer(IMcpWindow, ITasMovie, int, out bool)"/>, with the length before a seek with extend added frames (issue 571).</summary>
+		public static string SeekAnswer(IMcpWindow window, ITasMovie movie, int asked, int lengthBefore, out bool isError)
 		{
 			isError = window.Frame != asked;
-			return isError
-				? $"The playback position stopped on frame {window.Frame}, not on frame {asked}: the seek was interrupted."
-				: new JObject { ["frame"] = window.Frame, ["movie_length"] = movie.InputLogLength }.ToString(Formatting.None);
+			if (isError) return $"The playback position stopped on frame {window.Frame}, not on frame {asked}: the seek was interrupted.";
+			var facts = new JObject { ["frame"] = window.Frame };
+			if (lengthBefore >= 0)
+			{
+				facts["movie_length_before"] = lengthBefore;
+				facts["unsaved_changes"] = true;
+			}
+			facts["movie_length"] = movie.InputLogLength;
+			return facts.ToString(Formatting.None);
 		}
 
 		/// <summary>
@@ -978,7 +991,7 @@ namespace Chimera.Client.Common
 					["unsaved_changes"] = true,
 				}.ToString(Formatting.None);
 			}
-			window.SeekTo(frame);
+			window.SeekTo(frame, frame > before ? before : -1);
 			// answered when the window has arrived: McpHostTools.SeekAnswer
 			return null;
 		}

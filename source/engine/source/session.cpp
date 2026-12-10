@@ -4655,6 +4655,22 @@ extern "C" uint64_t ce_session_serial(const ce_session *s) { return s != nullptr
  * one); -1 when it cannot tell */
 extern "C" int64_t ce_session_machine_frame(const ce_session *s) { return s != nullptr ? s->machineFrame : -1; }
 
+/* for the engine's own bookkeeping (mcp_local.cpp): the machine was just put
+ * on `frame` by loading a state (a snapshot's restore, issue 571), so the
+ * session counts it there without loading another: upstream's
+ * ce_session_movie_at, whose capture keeps the loaded state at that frame */
+extern "C" void ce_session_put_on_frame(ce_session *s, int64_t frame)
+{
+	if (s == nullptr) return;
+	s->editedFrom = -1;
+	s->frame = frame;
+	s->machineFrame = frame;
+	if (s->loadedUnsaid && (s->loadedLow < 0 || frame < s->loadedLow)) s->loadedLow = frame;
+	s->loadedUnsaid = false;
+	s->greenzoneCapture();
+	if (s->movieMode == 3 && s->frame < ce_session_movie_length(s)) s->movieMode = 1;
+}
+
 const ce_movie_log *ce_session_movie_log(const ce_session *s) { return s->movie; }
 
 int32_t ce_session_movie_entry_decode(

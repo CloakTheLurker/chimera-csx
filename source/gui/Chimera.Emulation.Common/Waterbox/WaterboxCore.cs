@@ -846,6 +846,32 @@ namespace Chimera.Emulation.Common.Waterbox
 			LoadStateBody(reader, movieState: false);
 		}
 
+		/// <summary>
+		/// The machine as it is now, in memory, with the counters it is on (issue 571):
+		/// an MCP snapshot. Unlike <see cref="SaveStateBinary"/> nothing is written out.
+		/// </summary>
+		public byte[] SaveSnapshot(out int frame, out int lagCount, out bool isLagFrame)
+		{
+			CheckDisposed();
+			var state = _session.SaveState(out var len);
+			var bytes = new byte[len];
+			Marshal.Copy(state, bytes, 0, len);
+			frame = Frame;
+			lagCount = LagCount;
+			isLagFrame = IsLagFrame;
+			return bytes;
+		}
+
+		/// <summary>Puts the machine back as <see cref="SaveSnapshot"/> kept it, counters and all (issue 571).</summary>
+		public void LoadSnapshot(byte[] data, int frame, int lagCount, bool isLagFrame)
+		{
+			CheckDisposed();
+			_session.LoadState(data, data.Length);
+			Frame = frame;
+			LagCount = lagCount;
+			IsLagFrame = isLagFrame;
+		}
+
 		// ---------------- IMovieStates ----------------
 		// A state the movie made, loaded without counting as a change of the
 		// machine (upstream e040f65d): a branch's own, a preview of the frames

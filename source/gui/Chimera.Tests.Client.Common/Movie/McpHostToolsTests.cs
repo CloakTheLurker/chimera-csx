@@ -89,6 +89,8 @@ namespace Chimera.Tests.Client.Common.Movie
 
 			public void SeekTo(int frame) => SoughtTo = frame;
 
+			public void SeekTo(int frame, int lengthBefore) => SoughtTo = frame;
+
 			public int SaveBranch(string note)
 			{
 				Notes.Add(note);

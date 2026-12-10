@@ -475,6 +475,7 @@ namespace Chimera.Client.GUI
 			InputManager.SyncControls(Emulator, MovieSession, Config);
 			CheatList = new CheatCollection(this);
 			CheatList.Changed += Tools.UpdateFreezeRelatedTools;
+			CheatList.Changed += SyncFreezesAfterCheatChange;
 			// the Movies folder is there from the first start, so it is clear where projects go
 			MovieService.EnsureMoviesFolder(Config.PathEntries);
 			RewireSound();
@@ -3570,6 +3571,9 @@ namespace Chimera.Client.GUI
 					{
 						CheatList.Clear();
 					}
+
+					// the new session's freeze list is empty: the Cheats list is put on it whole (issue 571)
+					SyncFreezesToEngine();
 
 					OnRomChanged();
 					DisplayManager.UpdateGlobals(Config, Emulator);

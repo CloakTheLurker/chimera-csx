@@ -1078,6 +1078,36 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_domain_hidden(IntPtr session, int index);
 
+		/// <summary>A frozen address (engine.h, issue 571): a value written before every frame. -1 when refused.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_freeze(IntPtr session, int domain, long address, int size, int bigEndian, ulong value, int compareKind, ulong compare);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_freeze_property(IntPtr session, int index, uint element, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_freeze_count(IntPtr session);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_session_unfreeze(IntPtr session, int index);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_session_unfreeze_all(IntPtr session);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_session_freeze_enable(IntPtr session, int index, int on);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_freeze_enabled(IntPtr session, int index);
+
+		/// <summary>What freeze <paramref name="index"/> holds; 0 when there is none (engine.h, issue 571).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_freeze_info(IntPtr session, int index, out int domain, out long address, out int size, out int bigEndian, out ulong value, out int compareKind, out ulong compare, out int property, out uint element, out IntPtr text);
+
+		/// <summary>Moves on with every change to the freezes (engine.h, issue 571).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract ulong ce_session_freeze_changes(IntPtr session);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract ulong ce_session_domain_ptr(IntPtr session, int index);
 

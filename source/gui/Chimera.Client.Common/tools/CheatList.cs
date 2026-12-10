@@ -115,6 +115,22 @@ namespace Chimera.Client.Common
 			Touched();
 		}
 
+		/// <summary>
+		/// Replaces the whole list at once, without the warning <see cref="AddRange"/> shows:
+		/// the window read the list back from the engine, whose freezes (an agent's, issue 571)
+		/// have no separators and are already the person's list mirrored.
+		/// </summary>
+		public void ReplaceWith(IReadOnlyList<Cheat> cheats)
+		{
+			_cheatList.Clear();
+			foreach (var cheat in cheats)
+			{
+				cheat.Changed += CheatChanged;
+				_cheatList.Add(cheat);
+			}
+			Touched();
+		}
+
 		public void DisableAll()
 		{
 			_cheatList.ForEach(c => c.Disable(false));

@@ -5164,3 +5164,54 @@ greets without a build stands for it), and a real window and `chimera-mcp` of
 different builds on a desktop (the engine test drives both sides, the window
 with a stand-in and the agent with a link). The dialog's new line has been
 seen by the test, not looked at on Windows.
+
+## An agent is told when its memory writes are undone; freezes; hex addresses (2026-12-10, upstream bea85f29, issue 571)
+
+The next engine chunk of upstream issue 571. An agent reverse engineering a
+game wrote a value, saw nothing change, and took it for the wrong address: a
+later seek back had loaded a state from before the write, and the movie
+replayed without it. Nothing said so.
+
+- The engine counts the lowest frame a state was loaded onto
+  (`ce_session_take_loaded_low`: seeks and rewinds going back, branches,
+  savestates), and the MCP server keeps the frames the agent wrote on. When
+  a load reaches back to one of them, the answer of that call carries a
+  second text: "the memory writes made on frames A-B were thrown away: the
+  machine was put back on frame L". A load onto a write's own frame counts,
+  since that frame's state was kept before the write. Loads before a write
+  are not held against it: they are taken when the write is made.
+  This fork has no frame for a caller-loaded state until the frontend next
+  captures one, so an unsaid load counts as that capture's frame, as the
+  changed-outside-the-movie frame already did (e040f65d's port).
+- This fork's engine had no freezes at all - the Cheats list lived in C# and
+  was poked each frame. The engine now has the list upstream has had since
+  2026-10-24 (`ce_session_freeze` and its neighbours, plus
+  `ce_session_freeze_info` and `ce_session_freeze_changes`), written before
+  every frame that runs, a seek's replay included, and the tools `freeze`,
+  `unfreeze` and `list_freezes` run on it with and without a window. The
+  window keeps its own Cheats list in step both ways: after an MCP call that
+  changed the engine's list the window reads it back (so the person sees the
+  agent's freezes), and when the person's list changes it is written into
+  the engine (so `list_freezes` shows the person's freezes, and a restart
+  puts the list back on the new machine). While both lists hold a freeze it
+  is written twice with the same value, by the engine and by the window's
+  pulse. Two limits of this fork's shape: a freeze here is on a memory
+  domain, not on a bus (the two are separate here, where upstream's
+  domains include buses), and an 8-byte freeze stays the engine's alone in
+  the window, no Cheats watch being wider than 4 bytes. A separator in the
+  person's list is not in the engine's, so a read-back drops it.
+- Every address a tool takes can also be hex text ("0x2E329"), and answers
+  that give an address add it in hex (`address_hex`).
+
+Measured here: the engine builds for Linux and Windows and `test_mcp`
+passes. The witness is 127 ok and 1 failed (`E:core-working`, the known
+`/mnt/c` compile-cache timeout), among the passes the MCP legs in the
+window, the runner and the windowless server, which now check the
+lost-write warning, a frozen byte held through going back, a condition
+listed as given, the window keeping the agent's freezes across a restart,
+and hex addresses. The C# solution builds, and the Client.Common tests are
+719 in all: 716 passed, 1 failed
+(`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the known Windows
+`work.journal` filesystem failure) and 2 skipped. The GUI test program was
+not run to the end on this desktop: run directly it blocks on its own
+dialogs here, so the interface suite's GUI half is not measured this round.

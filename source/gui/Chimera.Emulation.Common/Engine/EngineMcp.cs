@@ -188,6 +188,57 @@ namespace Chimera.Emulation.Common.Engine
 		/// <summary>Whether the condition is met on the frame the machine is on now. Asked after each frame played.</summary>
 		public static bool ConditionMet(IntPtr session) => ChimeraEngine.Instance.ce_mcp_condition_met(session) is 1;
 
+		/// <summary>One of the engine's freezes (issue 571): a memory freeze's domain index, or a property freeze's (-1 for a memory freeze).</summary>
+		public sealed record FreezeInfo(int Domain, long Address, int Size, bool BigEndian, ulong Value, int CompareKind, ulong Compare, int Property, uint Element, string Text);
+
+		/// <summary>How many freezes the engine holds on this session (issue 571).</summary>
+		public static int FreezeCount(IntPtr session) => ChimeraEngine.Instance.ce_session_freeze_count(session);
+
+		/// <summary>Whether freeze <paramref name="index"/> is on.</summary>
+		public static bool FreezeEnabled(IntPtr session, int index) => ChimeraEngine.Instance.ce_session_freeze_enabled(session, index) is 1;
+
+		/// <summary>Moves on with every change to the freezes, whoever made it (issue 571).</summary>
+		public static ulong FreezeChanges(IntPtr session) => ChimeraEngine.Instance.ce_session_freeze_changes(session);
+
+		/// <summary>What freeze <paramref name="index"/> holds, or null when there is none (issue 571).</summary>
+		public static FreezeInfo? FreezeAt(IntPtr session, int index)
+		{
+			if (ChimeraEngine.Instance.ce_session_freeze_info(session, index, out var domain, out var address, out var size, out var bigEndian, out var value, out var compareKind, out var compare, out var property, out var element, out var text) is 0)
+			{
+				return null;
+			}
+			return new(domain, address, size, bigEndian is not 0, value, compareKind, compare, property, element, ChimeraEngine.PtrToStringUtf8(text) ?? "");
+		}
+
+		/// <summary>Holds a memory value on the engine's list (issue 571); its index, or -1 when refused.</summary>
+		public static int Freeze(IntPtr session, int domain, long address, int size, bool bigEndian, ulong value, int compareKind, ulong compare)
+			=> ChimeraEngine.Instance.ce_session_freeze(session, domain, address, size, bigEndian ? 1 : 0, value, compareKind, compare);
+
+		/// <summary>Holds a property's text on the engine's list (issue 571); its index, or -1 when refused.</summary>
+		public static int FreezeProperty(IntPtr session, int property, uint element, string text)
+			=> ChimeraEngine.Instance.ce_session_freeze_property(session, property, element, text);
+
+		/// <summary>Lets go of every freeze on the engine's list (issue 571).</summary>
+		public static void UnfreezeAll(IntPtr session) => ChimeraEngine.Instance.ce_session_unfreeze_all(session);
+
+		/// <summary>Switches a freeze on the engine's list on or off (issue 571).</summary>
+		public static void FreezeEnable(IntPtr session, int index, bool on) => ChimeraEngine.Instance.ce_session_freeze_enable(session, index, on ? 1 : 0);
+
+		/// <summary>A memory domain's name on this session; "" for no such domain (issue 571).</summary>
+		public static string DomainName(IntPtr session, int domain)
+			=> ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_session_domain_name(session, domain)) ?? "";
+
+		/// <summary>How many memory domains this session has (issue 571).</summary>
+		public static int DomainCount(IntPtr session) => ChimeraEngine.Instance.ce_session_domain_count(session);
+
+		/// <summary>The session's game property table as JSON (issue 571).</summary>
+		public static string PropertyTable(IntPtr session)
+			=> ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_session_property_table(session)) ?? "";
+
+		/// <summary>"Name" or "Name[3]": the property's index and the element, or -1 (issue 571).</summary>
+		public static int PropertyFind(IntPtr session, string name, out uint element)
+			=> ChimeraEngine.Instance.ce_session_property_find(session, name, out element);
+
 		/// <summary>How many log lines were ever written; the engine keeps the last 5000.</summary>
 		public static ulong LogTotal => ChimeraEngine.Instance.ce_mcp_log_total();
 

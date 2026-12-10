@@ -2108,6 +2108,54 @@ CE_API uint64_t ce_session_greenzone_picture_bytes(const ce_session *s);
 /* Restores the nearest stored state at or before frame, then replays the
  * movie to frame. Needs the movie's entries up to frame. 0 on success. */
 CE_API int32_t ce_session_seek(ce_session *s, int64_t frame);
+/* The lowest frame the machine was put on by loading a state - a seek or a
+ * rewind going back, a branch, a savestate - since the last call, which
+ * starts the count again; -1 when none was loaded. Whatever was written into
+ * the machine on that frame or after it is gone (the MCP server warns an
+ * agent whose memory writes went so, issue 571). A state loaded with no frame
+ * said for it counts as the frame the session next captures. The machine's
+ * thread. */
+CE_API int64_t ce_session_take_loaded_low(ce_session *s);
+
+/* Frozen addresses (cheats): values the engine writes into the machine before
+ * every frame it runs - a frame advance, a movie advance, a seek's replay -
+ * for this session only. They are never saved, and never go into a movie, a
+ * project or a state: frozen values are for looking into a game, not for
+ * making a movie (the owner, 2026-10-24). A freeze changes the machine, so
+ * the states kept while one is on are of the machine with it.
+ * _freeze: bytes of a memory domain that can be written - size 1, 2, 4 or 8
+ * at address, value in the byte order asked (big_endian 1 or 0). With
+ * compare_kind other than 0 the value is written only when `compare OP now`
+ * holds, OP by kind: 1 ==, 2 !=, 3 >, 4 >=, 5 <, 6 <= (conditional cheats). A
+ * freeze already at that domain and address is replaced. Returns its index,
+ * or -1 (ce_session_last_error says why).
+ * _freeze_property: a game property's element, set from its text by the
+ * engine's rules before every frame; one already on that element is replaced.
+ * _unfreeze: by index (the later ones move down). _freeze_enable: a freeze
+ * switched off stays in the list and writes nothing; _freeze_enabled is 1 on,
+ * 0 off, -1 no such freeze. _frozen: the index of a freeze that is on and
+ * writes `address` of `domain`, else -1. The machine's thread. */
+CE_API int32_t ce_session_freeze(ce_session *s, int32_t domain, int64_t address, int32_t size, int32_t big_endian, uint64_t value,
+	int32_t compare_kind, uint64_t compare);
+CE_API int32_t ce_session_freeze_property(ce_session *s, int32_t index, uint32_t element, const char *text);
+CE_API int32_t ce_session_freeze_count(const ce_session *s);
+CE_API void ce_session_unfreeze(ce_session *s, int32_t index);
+CE_API void ce_session_unfreeze_all(ce_session *s);
+CE_API void ce_session_freeze_enable(ce_session *s, int32_t index, int32_t on);
+CE_API int32_t ce_session_freeze_enabled(const ce_session *s, int32_t index);
+CE_API int32_t ce_session_frozen(const ce_session *s, int32_t domain, int64_t address);
+/* What freeze `index` holds, for a list of them (the MCP server's
+ * list_freezes, issue 571): a memory freeze's domain (-1 for a property's),
+ * address, size, byte order, value and condition, or a property freeze's
+ * property index, element and text (valid until the freezes next change).
+ * Any pointer may be null. 1, or 0 for no such freeze. */
+CE_API int32_t ce_session_freeze_info(const ce_session *s, int32_t index, int32_t *domain, int64_t *address, int32_t *size,
+	int32_t *big_endian, uint64_t *value, int32_t *compare_kind, uint64_t *compare, int32_t *property, uint32_t *element,
+	const char **text);
+/* A count that moves on with every change to the freezes, whoever made it:
+ * a window that shows them reads them again when it moves (the MCP server's
+ * freeze and unfreeze change them on the machine's thread, issue 571). */
+CE_API uint64_t ce_session_freeze_changes(const ce_session *s);
 
 /* The history, kept between sessions. It is written to one file, streamed a
  * segment at a time - nothing about it is ever assembled in memory, which is

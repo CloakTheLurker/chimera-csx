@@ -50,6 +50,15 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		private Queue<int>? _mcpPictures;
 
+		/// <summary>
+		/// The engine's freeze count (ce_session_freeze_changes) as this window last read or wrote
+		/// it, and the session it belongs to (issue 571). While freezes are being read back or
+		/// written from the Cheats list, the list's own Changed events must not echo back.
+		/// </summary>
+		private ulong _mcpFreezeChanges;
+		private IntPtr _mcpFreezeSession;
+		private bool _mcpFreezesSyncing;
+
 		private IntPtr McpSession => Emulator is WaterboxCore core ? core.SessionHandle : IntPtr.Zero;
 
 		/// <summary>TAStudio as the MCP server's tools see it (<see cref="IMcpWindow"/>).</summary>
@@ -439,7 +448,15 @@ namespace Chimera.Client.GUI
 				var log = active && movie.GetLogEntries() is EngineStringLog entries ? entries.Engine.Handle : IntPtr.Zero;
 				var frame = Emulator.IsNull() ? -1 : Emulator.Frame;
 				EngineMcp.SetCoresFolders(CorePackageDiscovery.SearchPaths(Config));
-				if (!EngineMcp.Service(session, log, frame, McpHostStatus(), out var id, out var tool, out var arguments)) break;
+				// the agent's freeze and unfreeze change the engine's list: the Cheats window's
+				// is read back from it, so the person sees them and a restart keeps them (issue 571)
+				var frozeBefore = session != IntPtr.Zero ? EngineMcp.FreezeChanges(session) : 0;
+				var served = EngineMcp.Service(session, log, frame, McpHostStatus(), out var id, out var tool, out var arguments);
+				if (session != IntPtr.Zero && McpSession == session && EngineMcp.FreezeChanges(session) != frozeBefore)
+				{
+					ReadFreezesFromEngine(session);
+				}
+				if (!served) break;
 				string? text;
 				bool isError;
 				try
@@ -478,6 +495,148 @@ namespace Chimera.Client.GUI
 				if (!Emulator.IsNull() && Tools.Has<TAStudio>() && !isError && !tool.StartsWith("list_", StringComparison.Ordinal)) Tools.TAStudio.RefreshDialog();
 			}
 		}
+
+		/// <summary>
+		/// The Cheats list changed: the engine's list is made the same, so an agent's list_freezes
+		/// shows the person's freezes and a freeze the person switches off stops in the engine too
+		/// (issue 571). The engine applies its list before every frame; this window's Pulse applies
+		/// its own, so a freeze is written twice with the same value while both lists hold it.
+		/// </summary>
+		private void SyncFreezesAfterCheatChange(object sender, CheatCollection.CheatListEventArgs e) => SyncFreezesToEngine();
+
+		/// <summary>Writes the Cheats list into the engine's freezes on the running session (issue 571).</summary>
+		private void SyncFreezesToEngine()
+		{
+			if (_mcpFreezesSyncing) return;
+			var session = McpSession;
+			if (session == IntPtr.Zero || Emulator.IsNull()) return;
+			_mcpFreezesSyncing = true;
+			try
+			{
+				EngineMcp.UnfreezeAll(session);
+				foreach (var cheat in CheatList)
+				{
+					if (cheat.IsSeparator) continue;
+					int at;
+					if (cheat.IsPropertyFreeze)
+					{
+						var property = EngineMcp.PropertyFind(session, cheat.PropertyElementName, out var element);
+						if (property < 0) continue;
+						at = EngineMcp.FreezeProperty(session, property, element, cheat.ValueStr ?? "");
+					}
+					else
+					{
+						if (cheat.Domain is null || cheat.Address is null) continue;
+						var size = (int) cheat.Size;
+						if (size is < 1 or > 4) continue;
+						var domain = -1;
+						for (var d = 0; d < EngineMcp.DomainCount(session) && domain < 0; d++)
+						{
+							if (EngineMcp.DomainName(session, d) == cheat.Domain.Name) domain = d;
+						}
+						if (domain < 0) continue;
+						var (kind, compare) = FreezeCompareOf(cheat);
+						at = EngineMcp.Freeze(session, domain, cheat.Address.Value, size, cheat.BigEndian ?? false,
+							(ulong) (uint) (cheat.Value ?? 0), kind, compare);
+					}
+					if (at >= 0 && !cheat.Enabled) EngineMcp.FreezeEnable(session, at, false);
+				}
+				_mcpFreezeChanges = EngineMcp.FreezeChanges(session);
+				_mcpFreezeSession = session;
+			}
+			finally
+			{
+				_mcpFreezesSyncing = false;
+			}
+		}
+
+		/// <summary>
+		/// The engine's freezes, read back into the Cheats list (issue 571): an agent's freeze and
+		/// unfreeze changed them, and the person sees them in the Cheats window; a restart puts
+		/// this list back on the machine. A separator the person made is not in the engine's list,
+		/// so it goes; an 8-byte freeze has no watch here to hold it, so it stays the engine's alone.
+		/// </summary>
+		private void ReadFreezesFromEngine(IntPtr session)
+		{
+			if (_mcpFreezesSyncing || Emulator.IsNull()) return;
+			var domains = Emulator.AsMemoryDomains();
+			if (domains is null) return;
+			var properties = Emulator.ServiceProvider.GetService<IGameProperties>();
+			JArray? table = null;
+			try
+			{
+				table = JObject.Parse(EngineMcp.PropertyTable(session))["properties"] as JArray;
+			}
+			catch (JsonException)
+			{
+			}
+			var list = new List<Cheat>();
+			for (var i = 0; i < EngineMcp.FreezeCount(session); i++)
+			{
+				var info = EngineMcp.FreezeAt(session, i);
+				if (info is null) continue;
+				var enabled = EngineMcp.FreezeEnabled(session, i);
+				if (info.Property >= 0)
+				{
+					var name = table is not null && info.Property < table.Count ? table[info.Property]["name"]?.Value<string>() : null;
+					if (name is null) continue;
+					if (info.Element > 0) name += $"[{info.Element}]";
+					var watch = PropertyWatch.Find(properties, domains, name);
+					if (watch is null) continue;
+					list.Add(new Cheat(watch, info.Text, enabled));
+				}
+				else
+				{
+					if (info.Size is < 1 or > 4) continue;
+					var domain = domains[EngineMcp.DomainName(session, info.Domain)];
+					if (domain is null) continue;
+					var watch = Watch.GenerateWatch(domain, info.Address, (WatchSize) info.Size, WatchDisplayType.Unsigned, info.BigEndian);
+					int? compare = info.CompareKind is not 0 ? unchecked((int) info.Compare) : null;
+					list.Add(new Cheat(watch, unchecked((int) info.Value), compare, enabled, FreezeCompareType(info.CompareKind)));
+				}
+			}
+			_mcpFreezesSyncing = true;
+			try
+			{
+				CheatList.ReplaceWith(list);
+			}
+			finally
+			{
+				_mcpFreezesSyncing = false;
+			}
+			_mcpFreezeChanges = EngineMcp.FreezeChanges(session);
+			_mcpFreezeSession = session;
+		}
+
+		/// <summary>The engine's comparison kind for a Cheats freeze: "compare OP now" (engine.h, issue 571).</summary>
+		private static (int Kind, ulong Compare) FreezeCompareOf(Cheat cheat)
+		{
+			if (cheat.Compare is not { } compare) return (0, 0);
+			var kind = cheat.ComparisonType switch
+			{
+				Cheat.CompareType.Equal => 1,
+				Cheat.CompareType.NotEqual => 2,
+				Cheat.CompareType.GreaterThan => 3,
+				Cheat.CompareType.GreaterThanOrEqual => 4,
+				Cheat.CompareType.LessThan => 5,
+				Cheat.CompareType.LessThanOrEqual => 6,
+				_ => 1,
+			};
+			return (kind, (ulong) (uint) compare);
+		}
+
+		/// <summary>The Cheats comparison for an engine kind: "compare OP now" (engine.h, issue 571).</summary>
+		private static Cheat.CompareType FreezeCompareType(int kind)
+			=> kind switch
+			{
+				1 => Cheat.CompareType.Equal,
+				2 => Cheat.CompareType.NotEqual,
+				3 => Cheat.CompareType.GreaterThan,
+				4 => Cheat.CompareType.GreaterThanOrEqual,
+				5 => Cheat.CompareType.LessThan,
+				6 => Cheat.CompareType.LessThanOrEqual,
+				_ => Cheat.CompareType.None,
+			};
 
 		/// <summary>
 		/// run_lua with frames (issue 571): lets the machine play, rather than seek, up to the frame asked for -

@@ -38,6 +38,17 @@ namespace Chimera.Client.Common
 			Pulse();
 		}
 
+		/// <summary>
+		/// A freeze of a game property holding <paramref name="propertyValue"/> as text - the
+		/// value the engine's list holds (issue 571), which is not the property's value now.
+		/// </summary>
+		public Cheat(PropertyWatch watch, string propertyValue, bool enabled = true)
+		{
+			_enabled = enabled;
+			_watch = watch;
+			_propertyValue = propertyValue;
+		}
+
 		public Cheat(Cheat cheat)
 		{
 			if (cheat.IsSeparator)
@@ -76,6 +87,12 @@ namespace Chimera.Client.Common
 		public static Cheat Separator => new Cheat(SeparatorWatch.Instance, 0, null, false);
 
 		public bool IsSeparator => _watch.IsSeparator;
+
+		/// <summary>Whether this freeze holds a game property instead of memory (issue 571).</summary>
+		public bool IsPropertyFreeze => _watch is PropertyWatch;
+
+		/// <summary>The frozen property element's name ("Name" or "Name[3]"); "" for a memory freeze.</summary>
+		public string PropertyElementName => (_watch as PropertyWatch)?.Element.Name ?? "";
 
 		public bool Enabled => !IsSeparator && _enabled;
 

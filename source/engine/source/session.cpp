@@ -786,6 +786,25 @@ struct ce_session
 	void (*frameAdvance)(uint64_t) = nullptr;
 	/* frameAdvance under the watchdog (GuestWatchdog) */
 	void runFrame(uint64_t pad);
+	/* frozen addresses (ce_session_freeze): written before every frame */
+	struct Freeze
+	{
+		bool enabled = true;
+		int32_t domain = -1;
+		int64_t address = 0;
+		int32_t size = 1;
+		bool bigEndian = false;
+		uint64_t value = 0;
+		int32_t compareKind = 0;
+		uint64_t compare = 0;
+		/* a game property's element instead, set from text */
+		int32_t property = -1;
+		uint32_t element = 0;
+		std::string text;
+	};
+	std::vector<Freeze> freezes;
+	uint64_t freezeChanges = 0;   /* ce_session_freeze_changes */
+	void applyFreezes();
 	std::unique_ptr<struct GuestWatchdog> watchdog;
 	/* the next frame is the first after starting or a state load: it has the
 	 * start's time (GuestWatchdog) */
@@ -962,6 +981,11 @@ struct ce_session
 	 * machine on is known only when it next stores one: that frame is changed
 	 * too (upstream e040f65d's loadedChanged, resolved at the capture). */
 	bool loadedChanged = false;
+	/* ce_session_take_loaded_low: the lowest frame a state was loaded onto
+	 * since it was last asked (-1 none), and a load whose frame the caller
+	 * had still to say (resolved at the next capture, as loadedChanged is) */
+	int64_t loadedLow = -1;
+	bool loadedUnsaid = false;
 
 	// ---- the optional guest ABI groups, probed once post-Init ----
 	// surfaces
@@ -1619,6 +1643,8 @@ void ce_session::afterFrame(bool rendered, int64_t known)
  * from before the load. */
 void ce_session::afterLoad(int64_t landedOn)
 {
+	if (landedOn < 0) loadedUnsaid = true;
+	else if (loadedLow < 0 || landedOn < loadedLow) loadedLow = landedOn;
 	machineFrame = landedOn;
 	sinceLoad = 0;
 	firstFrame = true;
@@ -1704,6 +1730,7 @@ void ce_session::runFrame(uint64_t pad)
 		}
 	}
 	firstFrame = false;
+	applyFreezes();
 	t_framing = this;
 	frameAdvance(pad);
 	t_framing = nullptr;
@@ -3935,6 +3962,175 @@ int32_t ce_session_property_set_text(ce_session *s, int32_t index, uint32_t elem
 	return 0;
 }
 
+/* ---- frozen addresses ---- */
+
+static uint64_t freezeRead(const ce_session::Freeze &f, const uint8_t *at)
+{
+	uint64_t v = 0;
+	for (int32_t i = 0; i < f.size; i++) v |= uint64_t{at[f.bigEndian ? f.size - 1 - i : i]} << (8 * i);
+	return v;
+}
+
+void ce_session::applyFreezes()
+{
+	for (const Freeze &f : freezes)
+	{
+		if (!f.enabled) continue;
+		if (f.property >= 0)
+		{
+			std::string ignored;
+			placeProperty(f.property);
+			properties.writeText(f.property, f.element, f.text, ignored);
+			continue;
+		}
+		if (f.address < 0 || f.address + f.size > ce_session_domain_size(this, f.domain)) continue;
+		if (f.compareKind != 0)
+		{
+			uint8_t seen[8] = {};
+			if (ce_session_domain_read(this, f.domain, f.address, seen, f.size) != f.size) continue;
+			const uint64_t now = freezeRead(f, seen);
+			bool write = true;
+			switch (f.compareKind)
+			{
+			case 1: write = f.compare == now; break;
+			case 2: write = f.compare != now; break;
+			case 3: write = f.compare > now; break;
+			case 4: write = f.compare >= now; break;
+			case 5: write = f.compare < now; break;
+			case 6: write = f.compare <= now; break;
+			default: break;
+			}
+			if (!write) continue;
+		}
+		uint8_t bytes[8] = {};
+		for (int32_t i = 0; i < f.size; i++) bytes[f.bigEndian ? f.size - 1 - i : i] = static_cast<uint8_t>(f.value >> (8 * i));
+		ce_session_domain_write(this, f.domain, f.address, bytes, f.size);
+	}
+}
+
+int32_t ce_session_freeze(ce_session *s, int32_t domain, int64_t address, int32_t size, int32_t big_endian, uint64_t value,
+	int32_t compare_kind, uint64_t compare)
+{
+	s->error.clear();
+	if (domain < 0 || domain >= ce_session_domain_count(s))
+	{
+		s->error = "there is no memory domain " + std::to_string(domain);
+		return -1;
+	}
+	const char *name = ce_session_domain_name(s, domain);
+	if (ce_session_domain_writable(s, domain) == 0 || s->mdPtr(domain) == 0)
+	{
+		s->error = std::string("'") + (name != nullptr ? name : "the domain") + "' cannot be written.";
+		return -1;
+	}
+	if ((size != 1 && size != 2 && size != 4 && size != 8) || address < 0 || address + size > ce_session_domain_size(s, domain))
+	{
+		s->error = std::string("'") + (name != nullptr ? name : "the domain") + "' is " + std::to_string(ce_session_domain_size(s, domain))
+			+ " bytes; a " + std::to_string(size) + "-byte freeze at " + std::to_string(address) + " does not fit.";
+		return -1;
+	}
+	if (compare_kind < 0 || compare_kind > 6)
+	{
+		s->error = "there is no comparison kind " + std::to_string(compare_kind);
+		return -1;
+	}
+	ce_session::Freeze f;
+	f.domain = domain;
+	f.address = address;
+	f.size = size;
+	f.bigEndian = big_endian != 0;
+	f.value = size == 8 ? value : value & ((uint64_t{1} << (8 * size)) - 1);
+	f.compareKind = compare_kind;
+	f.compare = compare;
+	s->freezeChanges++;
+	for (size_t i = 0; i < s->freezes.size(); i++)
+		if (s->freezes[i].property < 0 && s->freezes[i].domain == domain && s->freezes[i].address == address)
+		{
+			s->freezes[i] = f;
+			return static_cast<int32_t>(i);
+		}
+	s->freezes.push_back(f);
+	return static_cast<int32_t>(s->freezes.size() - 1);
+}
+
+int32_t ce_session_freeze_property(ce_session *s, int32_t index, uint32_t element, const char *text)
+{
+	s->error.clear();
+	/* the text is checked once, by writing it now */
+	if (ce_session_property_set_text(s, index, element, text) != 0) return -1;
+	ce_session::Freeze f;
+	f.property = index;
+	f.element = element;
+	f.text = text != nullptr ? text : "";
+	s->freezeChanges++;
+	for (size_t i = 0; i < s->freezes.size(); i++)
+		if (s->freezes[i].property == index && s->freezes[i].element == element)
+		{
+			s->freezes[i] = f;
+			return static_cast<int32_t>(i);
+		}
+	s->freezes.push_back(f);
+	return static_cast<int32_t>(s->freezes.size() - 1);
+}
+
+int32_t ce_session_freeze_count(const ce_session *s) { return static_cast<int32_t>(s->freezes.size()); }
+
+void ce_session_unfreeze(ce_session *s, int32_t index)
+{
+	if (index >= 0 && static_cast<size_t>(index) < s->freezes.size()) s->freezes.erase(s->freezes.begin() + index);
+	s->freezeChanges++;
+}
+
+void ce_session_unfreeze_all(ce_session *s)
+{
+	s->freezes.clear();
+	s->freezeChanges++;
+}
+
+void ce_session_freeze_enable(ce_session *s, int32_t index, int32_t on)
+{
+	if (index >= 0 && static_cast<size_t>(index) < s->freezes.size()) s->freezes[static_cast<size_t>(index)].enabled = on != 0;
+	s->freezeChanges++;
+}
+
+int32_t ce_session_freeze_enabled(const ce_session *s, int32_t index)
+{
+	if (index < 0 || static_cast<size_t>(index) >= s->freezes.size()) return -1;
+	return s->freezes[static_cast<size_t>(index)].enabled ? 1 : 0;
+}
+
+int32_t ce_session_frozen(const ce_session *s, int32_t domain, int64_t address)
+{
+	for (size_t i = 0; i < s->freezes.size(); i++)
+	{
+		const ce_session::Freeze &f = s->freezes[i];
+		if (f.enabled && f.property < 0 && f.domain == domain && address >= f.address && address < f.address + f.size)
+			return static_cast<int32_t>(i);
+	}
+	return -1;
+}
+
+uint64_t ce_session_freeze_changes(const ce_session *s) { return s != nullptr ? s->freezeChanges : 0; }
+
+int32_t ce_session_freeze_info(const ce_session *s, int32_t index, int32_t *domain, int64_t *address, int32_t *size,
+	int32_t *big_endian, uint64_t *value, int32_t *compare_kind, uint64_t *compare, int32_t *property, uint32_t *element,
+	const char **text)
+{
+	if (s == nullptr || index < 0 || static_cast<size_t>(index) >= s->freezes.size()) return 0;
+	const ce_session::Freeze &f = s->freezes[static_cast<size_t>(index)];
+	if (domain != nullptr) *domain = f.property >= 0 ? -1 : f.domain;
+	if (address != nullptr) *address = f.address;
+	if (size != nullptr) *size = f.size;
+	if (big_endian != nullptr) *big_endian = f.bigEndian ? 1 : 0;
+	if (value != nullptr) *value = f.value;
+	if (compare_kind != nullptr) *compare_kind = f.compareKind;
+	if (compare != nullptr) *compare = f.compare;
+	if (property != nullptr) *property = f.property;
+	if (element != nullptr) *element = f.element;
+	if (text != nullptr) *text = f.text.c_str();
+	return 1;
+}
+
 uint64_t ce_session_domain_ptr(const ce_session *s, int32_t index)
 {
 	return domainIndexOk(s, index) ? static_cast<uint64_t>(s->mdPtr(index)) : 0;
@@ -4418,6 +4614,20 @@ uint64_t ce_session_movie_changes(const ce_session *s)
 
 int64_t ce_session_frame(const ce_session *s) { return s->frame; }
 
+int64_t ce_session_take_loaded_low(ce_session *s)
+{
+	if (s == nullptr) return -1;
+	int64_t low = s->loadedLow;
+	/* a state loaded with no frame said for it: the machine is where the
+	 * session counts it now (upstream's s->frame; here machineFrame, the
+	 * frame this session can tell the machine is on) */
+	const int64_t here = s->machineFrame >= 0 ? s->machineFrame : s->frame;
+	if (s->loadedUnsaid && (low < 0 || here < low)) low = here;
+	s->loadedLow = -1;
+	s->loadedUnsaid = false;
+	return low;
+}
+
 /* for the engine's own bookkeeping (mcp.cpp): not in engine.h */
 extern "C" uint64_t ce_session_serial(const ce_session *s) { return s != nullptr ? s->serial : 0; }
 
@@ -4599,6 +4809,13 @@ int32_t ce_session_greenzone_capture(
 	{
 		s->changedOutsideMovie();
 		s->loadedChanged = false;
+	}
+	/* a state loaded with no frame said for it counts as this capture's frame
+	 * (ce_session_take_loaded_low, issue 571) */
+	if (s->loadedUnsaid)
+	{
+		if (s->loadedLow < 0 || frame < s->loadedLow) s->loadedLow = frame;
+		s->loadedUnsaid = false;
 	}
 	s->lastKept = -1;
 	s->history.capture(frame, note, note_len);

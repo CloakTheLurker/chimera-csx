@@ -5522,3 +5522,19 @@ leg's two runs give "30 1" and "70 2" with the fix, and "70 1" with
 measured with the QEMU package, where CHIMERA_HISTORY_VERIFY named the
 wrong restore and malloc crashed). The engine builds for Linux and
 Windows and `test_mcp` passes.
+
+## A kept picture is copied into a block used before, and packs with room it keeps (2026-12-10, upstream dfe9d9ef and 4ef75138, issues 770 and 772)
+
+`keep()` copied each picture into a new vector, freed after packing;
+at 1080p that is an 8 MB block a frame, which on Windows comes from the
+system each time (measured upstream with fresh blocks: 7.5 ms a picture
+before, 1.3-1.7 ms after; the helper's packing room and zstd context
+were likewise made fresh each picture, 30-40 ms before against 23-33 ms
+after with fresh blocks). The helper now hands each copy back to a
+spare pool (at most three kept, freed with the pictures, cleared in
+`clear()`), and packs through a `Packer` that keeps its room and its
+zstd stream between pictures, copying the packed bytes out once. The
+picture kept is the same, bit for bit, packed at level 1 as before.
+Measured here: `test_kept_pictures` passes, counting the blocks made
+and the helper's room among them; the engine builds for Linux and
+Windows.

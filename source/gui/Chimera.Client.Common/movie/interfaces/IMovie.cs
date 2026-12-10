@@ -41,6 +41,16 @@ namespace Chimera.Client.Common
 		ControllerDefinition/*?*/ ActiveControllerInputs { get; set; }
 
 		/// <summary>
+		/// With <see cref="ActiveControllerInputs"/>, the hidden controls a held key or pad
+		/// may still press into a recording (issue 762): asked per control, so a binding
+		/// made while TAStudio is open counts at once. Null for none.
+		/// </summary>
+		System.Func<string, bool>/*?*/ PressableButtonInputs { get; set; }
+
+		/// <summary>As <see cref="PressableButtonInputs"/>, for analog controls.</summary>
+		System.Func<string, bool>/*?*/ PressableAxisInputs { get; set; }
+
+		/// <summary>
 		/// Gets the current movie mode
 		/// </summary>
 		MovieMode Mode { get; }

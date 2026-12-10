@@ -5420,3 +5420,33 @@ deficit, at least three frames). Not measured here: the GUI test program
 does not run to completion on this desktop, so the throttle's own tests
 were not run this round; upstream measured the same change at 19.5
 frames a second throttled against 16.8 before, matching unthrottled.
+
+## A key held while recording is recorded, even when its column is hidden (2026-12-10, upstream 5050e016, issue 762)
+
+With TAStudio's "Allow editing hidden columns" off, recording kept the
+movie's input for every hidden column, so a key bound to one did nothing:
+with most of a keyboard's columns hidden, letters and numbers typed
+nothing in recording mode while the arrows and Enter did. Decided by the
+owner upstream (2026-12-09): with the setting off, a key or gamepad
+button held while recording is still recorded whether its column is
+shown or not; a hidden column whose key is not held keeps what the frame
+had, and the columns shown are recorded as before. Analog controls
+follow the same rule. The setting's label drops "record".
+
+In this fork the rule lives where the hidden-column filter always lived:
+`MultitrackAdapter` gains pressable predicates (`IMovie.PressableButtonInputs`/
+`PressableAxisInputs`, asked of the host controller's bindings each frame
+through `Controller.IsBound`/`AxisIsBound`, so a binding made while
+TAStudio is open counts at once). A shown column takes the live value; a
+hidden pressable button takes live or movie (recorded only pressed); a
+hidden pressable axis takes the live value only off its rest; every other
+hidden control keeps the frame's. With the setting on, both predicates
+stay null and recording is as before.
+
+Measured here: a new Client.Common test of the adapter's rule (shown as
+before, hidden bound button pressed-only, hidden free button kept,
+hidden bound axis moved-only, and the old rule with no predicates). The
+full Client.Common suite is 725 tests: 722 passed, 1 failed (the known
+Windows `work.journal` filesystem failure), 2 skipped. The C# solution
+builds. Not tried: a recording session in the window on this desktop, and
+the QEMU core itself.

@@ -1089,7 +1089,7 @@
 			this.EditInvisibleColumnsCheckbox.Name = "EditInvisibleColumnsCheckbox";
 			this.EditInvisibleColumnsCheckbox.Size = new System.Drawing.Size(308, 17);
 			this.EditInvisibleColumnsCheckbox.TabIndex = 519;
-			this.EditInvisibleColumnsCheckbox.Text = "Allow editing hidden columns (with clear, record, paste, etc.)";
+			this.EditInvisibleColumnsCheckbox.Text = "Allow editing hidden columns (with clear, paste, etc.)";
 			this.toolTip1.SetToolTip(this.EditInvisibleColumnsCheckbox, resources.GetString("EditInvisibleColumnsCheckbox.ToolTip"));
 			this.EditInvisibleColumnsCheckbox.UseVisualStyleBackColor = true;
 			// 

@@ -1758,10 +1758,18 @@ namespace Chimera.Client.GUI
 			if (Settings.EditInvisibleColumns)
 			{
 				CurrentTasMovie.ActiveControllerInputs = null;
+				CurrentTasMovie.PressableButtonInputs = null;
+				CurrentTasMovie.PressableAxisInputs = null;
 			}
 			else
 			{
 				CurrentTasMovie.ActiveControllerInputs = _rollDefinitions[_activeInputRoll];
+				// a key or pad held while recording is recorded even on a hidden column
+				// (issue 762): asked of the bindings each frame, so a binding made
+				// while TAStudio is open counts at once
+				var host = InputManager.ActiveController;
+				CurrentTasMovie.PressableButtonInputs = host.IsBound;
+				CurrentTasMovie.PressableAxisInputs = host.AxisIsBound;
 			}
 		}
 

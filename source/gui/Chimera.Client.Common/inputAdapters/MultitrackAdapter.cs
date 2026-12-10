@@ -22,11 +22,20 @@ namespace Chimera.Client.Common
 
 		public ControllerDefinition Definition => BackingSource.Definition;
 
-		public MultitrackAdapter(IController active, IController backing, ControllerDefinition activeDefinition)
+		/// <summary>Hidden controls a held key or pad may still press (issue 762); null for none.</summary>
+		public System.Func<string, bool> PressableButtons { get; set; }
+
+		/// <summary>Hidden analog controls the person's own stick, key or mouse may still move (issue 762); null for none.</summary>
+		public System.Func<string, bool> PressableAxes { get; set; }
+
+		public MultitrackAdapter(IController active, IController backing, ControllerDefinition activeDefinition,
+			System.Func<string, bool> pressableButtons = null, System.Func<string, bool> pressableAxes = null)
 		{
 			ActiveSource = active;
 			BackingSource = backing;
 			ActiveDefinition = activeDefinition;
+			PressableButtons = pressableButtons;
+			PressableAxes = pressableAxes;
 		}
 
 		public bool IsPressed(string button)
@@ -34,6 +43,12 @@ namespace Chimera.Client.Common
 			if (ActiveDefinition.BoolButtons.Contains(button))
 			{
 				return ActiveSource.IsPressed(button);
+			}
+			else if (PressableButtons != null && PressableButtons(button))
+			{
+				// a hidden column's button is recorded only to press it (issue 762):
+				// held, or already pressed in the movie, it stays pressed
+				return ActiveSource.IsPressed(button) || BackingSource.IsPressed(button);
 			}
 			else
 			{
@@ -45,6 +60,14 @@ namespace Chimera.Client.Common
 			if (ActiveDefinition.Axes.ContainsKey(name))
 			{
 				return ActiveSource.AxisValue(name);
+			}
+			else if (PressableAxes != null && PressableAxes(name))
+			{
+				// a hidden analog control the person's stick, key or mouse moves is
+				// recorded; at rest it keeps what the frame had (issue 762)
+				var live = ActiveSource.AxisValue(name);
+				var neutral = BackingSource.Definition.Axes.TryGetValue(name, out var spec) ? spec.Neutral : 0;
+				return live != neutral ? live : BackingSource.AxisValue(name);
 			}
 			else
 			{

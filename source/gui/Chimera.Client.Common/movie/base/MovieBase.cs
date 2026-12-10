@@ -62,6 +62,10 @@ namespace Chimera.Client.Common
 			}
 		}
 
+		public virtual System.Func<string, bool>/*?*/ PressableButtonInputs { get; set; }
+
+		public virtual System.Func<string, bool>/*?*/ PressableAxisInputs { get; set; }
+
 		protected bool IsAttached() => Emulator != null;
 
 		public IEmulator Emulator { get; private set; }
@@ -106,7 +110,7 @@ namespace Chimera.Client.Common
 		{
 			if (ActiveControllerInputs != null)
 			{
-				source = new MultitrackAdapter(source, new MovieController(Session.MovieController.Definition, LogKey), ActiveControllerInputs);
+				source = new MultitrackAdapter(source, new MovieController(Session.MovieController.Definition, LogKey), ActiveControllerInputs, PressableButtonInputs, PressableAxisInputs);
 			}
 
 			Log.Add(LogEntryGenerator.GenerateLogEntry(source));
@@ -169,7 +173,7 @@ namespace Chimera.Client.Common
 		{
 			if (ActiveControllerInputs != null)
 			{
-				source = new MultitrackAdapter(source, GetInputState(frame) ?? DefaultValueController, ActiveControllerInputs);
+				source = new MultitrackAdapter(source, GetInputState(frame) ?? DefaultValueController, ActiveControllerInputs, PressableButtonInputs, PressableAxisInputs);
 			}
 
 			SetFrameAt(frame, LogEntryGenerator.GenerateLogEntry(source));

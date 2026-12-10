@@ -58,6 +58,16 @@ namespace Chimera.Client.Common
 
 		public bool this[string button] => IsPressed(button);
 
+		/// <summary>Whether anything is bound to this control (a button, or an axis's +/- keys): a hidden column a held key can still record into (issue 762).</summary>
+		public bool IsBound(string control)
+			=> (_bindings.TryGetValue(control, out var binds) && binds.Count > 0)
+				|| (_bindings.TryGetValue(control + "+", out var plus) && plus.Count > 0)
+				|| (_bindings.TryGetValue(control + "-", out var minus) && minus.Count > 0);
+
+		/// <summary>Whether an analog binding drives this axis (issue 762).</summary>
+		public bool AxisIsBound(string axis)
+			=> _axisBindings.ContainsKey(axis) || IsBound(axis);
+
 		// Looks for bindings which are activated by the supplied physical button.
 		public List<string> SearchBindings(string button)
 			=> _bindings.Where(b => b.Value.Contains(button)).Select(static b => b.Key).ToList();

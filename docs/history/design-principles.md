@@ -5538,3 +5538,20 @@ picture kept is the same, bit for bit, packed at level 1 as before.
 Measured here: `test_kept_pictures` passes, counting the blocks made
 and the helper's room among them; the engine builds for Linux and
 Windows.
+
+## miniBox moves to 2eb33d64 (2026-12-10, upstream 3ca31ba2, 3d487a46, 8bbae776 and the zip64 kit)
+
+The submodule moves from 469befb4 to 2eb33d64, eight commits: an aarch64
+guest's long double arithmetic leaves the x18 register alone (the libgcc
+step names what still uses it, check-wbx refuses an aarch64 image that
+touches it, and the signing test checks an image with none), a breakpoint
+in guest code ends the guest rather than Chimera - also on Windows on
+ARM, where brk arrives as an illegal instruction (#761) - and Export
+Save Data writes a file of any size, with zip64 past 4 GiB (#788). The
+zip64 writer is miniBox's kit window, which this window does not host, so
+nothing here writes with it; the bump is for the host and toolchain
+fixes every core built here benefits from. Measured here: miniBox's host
+and guest toolchain rebuild, the synth package rebuilds on the new
+toolchain (its sha1 changed), and the engine builds for Linux and
+Windows with `test_mcp` passing. The witness gate follows with the wheel
+port below in this round.

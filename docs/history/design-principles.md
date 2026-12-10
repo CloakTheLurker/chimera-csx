@@ -5390,3 +5390,18 @@ passed, 1 failed (`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the
 known Windows `work.journal` filesystem failure) and 2 skipped. The GUI
 test program was again not run to the end on this desktop (it blocks on
 its own dialogs there), so that half is not measured this round.
+
+## A Lua script's speed is not kept as the person's speed (2026-12-10, upstream bba97de3, issue 775)
+
+`client.speedmode(400)` set the person's speed, and the settings kept it,
+so the next session played at 400% with no script running. Now
+`Config.SpeedPercent` stays the person's own, the one the settings keep;
+a script's speed (`client.speedmode`, through
+`EmuClientApi.SpeedMode(percent, by)` to the window's
+`SetScriptSpeedPercent`) is in effect - driven in `SyncThrottle` and
+ticked in the speed menu - until the script that set it stops, when the
+file's disposables run `ClearScriptSpeed` and the person's own speed is
+back. A speed the person picks meanwhile (menu, hotkey) is theirs and
+ends the script's. Tested: a new Client.Common test runs a script that
+sets 400 and yields: the window's script speed is 400 while the config
+still says 100, and stopping the script clears it.

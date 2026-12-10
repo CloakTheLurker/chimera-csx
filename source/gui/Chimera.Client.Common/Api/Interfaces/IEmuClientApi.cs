@@ -117,7 +117,9 @@ namespace Chimera.Client.Common
 		/// </exception>
 		void ShowFuture(ShowFutureCallback/*?*/ preFrameCallback, ushort maxFrames);
 
-		void SpeedMode(int percent);
+		void SpeedMode(int percent, LuaFile by);
+
+		void ClearScriptSpeed(LuaFile by);
 
 		void TogglePause();
 

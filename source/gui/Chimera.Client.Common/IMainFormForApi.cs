@@ -6,6 +6,12 @@ namespace Chimera.Client.Common
 {
 	public interface IMainFormForApi
 	{
+		/// <remarks>only referenced from <see cref="EmuClientApi"/></remarks>
+		void SetScriptSpeedPercent(int percent, LuaFile by);
+
+		/// <remarks>only referenced from <see cref="EmuClientApi"/></remarks>
+		void ClearScriptSpeed(LuaFile by);
+
 		/// <remarks>only referenced from <see cref="ClientLuaLibrary"/></remarks>
 		CheatCollection CheatList { get; }
 

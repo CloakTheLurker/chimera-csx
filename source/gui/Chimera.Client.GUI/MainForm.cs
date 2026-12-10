@@ -2015,7 +2015,8 @@ namespace Chimera.Client.GUI
 			var fastForward = IsFastForwarding;
 			var turbo = IsTurboing;
 
-			int speedPercent = fastForward ? Config.SpeedPercentAlternate : Config.SpeedPercent;
+			// a Lua script's speed is in effect instead of the person's own (issue 775)
+			int speedPercent = fastForward ? Config.SpeedPercentAlternate : _scriptSpeedPercent ?? Config.SpeedPercent;
 
 			DisableSecondaryThrottling = Config.Unthrottled || turbo || fastForward;
 
@@ -2036,8 +2037,36 @@ namespace Chimera.Client.GUI
 			AddOnScreenMessage($"Alternate Speed: {value}%");
 		}
 
+		/// <summary>A Lua script's speed in effect (issue 775), and the script that set it; null for none. The settings always keep the person's own (<see cref="Config.SpeedPercent"/>).</summary>
+		private int? _scriptSpeedPercent;
+		private LuaFile? _scriptSpeedBy;
+
+		/// <summary>
+		/// client.speedmode (issue 775): a script's speed, in effect until that script stops
+		/// (<see cref="ClearScriptSpeed"/>) and never kept as the person's own.
+		/// </summary>
+		public void SetScriptSpeedPercent(int percent, LuaFile by)
+		{
+			_scriptSpeedPercent = percent;
+			_scriptSpeedBy = by;
+			SyncThrottle();
+			AddOnScreenMessage($"Speed: {percent}%");
+		}
+
+		/// <summary>The script that set the speed in effect stopped (issue 775): the person's own speed is back.</summary>
+		public void ClearScriptSpeed(LuaFile by)
+		{
+			if (_scriptSpeedBy != by) return;
+			_scriptSpeedPercent = null;
+			_scriptSpeedBy = null;
+			SyncThrottle();
+		}
+
 		private void SetSpeedPercent(int value)
 		{
+			// a speed the person picks is their own, and ends a script's (issue 775)
+			_scriptSpeedPercent = null;
+			_scriptSpeedBy = null;
 			Config.SpeedPercent = value;
 			SyncThrottle();
 			AddOnScreenMessage($"Speed: {value}%");

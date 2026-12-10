@@ -16,13 +16,21 @@ namespace Chimera.Tests.Client.Common.lua
 
 		public List<string> loggedMessages = new();
 
+		/// <summary>The fake main window the libraries were built against (its script speed, issue 775).</summary>
+		public FakeMainFormForApi MainApi { get; private set; }
+
+		/// <summary>The config the libraries were built against.</summary>
+		public Config Config { get; private set; }
+
 		private FakeEmulator emulator = new();
 
 		public LuaTestContext()
 		{
 			Action<string> print = loggedMessages.Add;
 			FakeMainFormForApi mainApi = new();
+			MainApi = mainApi;
 			Config config = new();
+			Config = config;
 
 			ApiContainer apiContainer = ApiManager.RestartLua(
 				emulator.ServiceProvider,

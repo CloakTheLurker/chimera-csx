@@ -379,17 +379,19 @@ namespace Chimera.Client.GUI
 			AudioThrottleMenuItem.Checked = Config.SoundThrottle;
 			VsyncEnabledMenuItem.Checked = Config.VSync;
 
-			Speed100MenuItem.Checked = Config.SpeedPercent == 100;
+			// the speed in effect, a Lua script's included, is the one ticked (issue 775)
+			var shownSpeedPercent = _scriptSpeedPercent ?? Config.SpeedPercent;
+			Speed100MenuItem.Checked = shownSpeedPercent == 100;
 			Speed100MenuItem.Image = (Config.SpeedPercentAlternate == 100) ? Properties.Resources.FastForward : null;
-			Speed150MenuItem.Checked = Config.SpeedPercent == 150;
+			Speed150MenuItem.Checked = shownSpeedPercent == 150;
 			Speed150MenuItem.Image = (Config.SpeedPercentAlternate == 150) ? Properties.Resources.FastForward : null;
-			Speed400MenuItem.Checked = Config.SpeedPercent == 400;
+			Speed400MenuItem.Checked = shownSpeedPercent == 400;
 			Speed400MenuItem.Image = (Config.SpeedPercentAlternate == 400) ? Properties.Resources.FastForward : null;
-			Speed200MenuItem.Checked = Config.SpeedPercent == 200;
+			Speed200MenuItem.Checked = shownSpeedPercent == 200;
 			Speed200MenuItem.Image = (Config.SpeedPercentAlternate == 200) ? Properties.Resources.FastForward : null;
-			Speed75MenuItem.Checked = Config.SpeedPercent == 75;
+			Speed75MenuItem.Checked = shownSpeedPercent == 75;
 			Speed75MenuItem.Image = (Config.SpeedPercentAlternate == 75) ? Properties.Resources.FastForward : null;
-			Speed50MenuItem.Checked = Config.SpeedPercent == 50;
+			Speed50MenuItem.Checked = shownSpeedPercent == 50;
 			Speed50MenuItem.Image = (Config.SpeedPercentAlternate == 50) ? Properties.Resources.FastForward : null;
 
 			Speed50MenuItem.Enabled =

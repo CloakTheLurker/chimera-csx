@@ -6,6 +6,25 @@ namespace Chimera.Tests.Client.Common
 {
 	internal class FakeMainFormForApi : IMainFormForApi
 	{
+		/// <summary>A Lua script's speed in effect (issue 775), and the script that set it.</summary>
+		public int? ScriptSpeedPercent;
+		public LuaFile ScriptSpeedBy;
+
+		public void SetScriptSpeedPercent(int percent, LuaFile by)
+		{
+			ScriptSpeedPercent = percent;
+			ScriptSpeedBy = by;
+		}
+
+		public void ClearScriptSpeed(LuaFile by)
+		{
+			if (ScriptSpeedBy == by)
+			{
+				ScriptSpeedPercent = null;
+				ScriptSpeedBy = null;
+			}
+		}
+
 		public CheatCollection CheatList => throw new NotImplementedException();
 
 		public Point DesktopLocation => throw new NotImplementedException();

@@ -178,11 +178,15 @@ namespace Chimera.Client.Common
 			_mainForm.PreFutureFrameCallback = preFrameCallback;
 		}
 
-		public void SpeedMode(int percent)
+		public void SpeedMode(int percent, LuaFile by)
 		{
-			if (percent is > 0 and <= 6400) _mainForm.ClickSpeedItem(percent);
+			// a Lua script's speed is the script's, not the person's: in effect until that
+			// script stops, and never kept in the settings (issue 775)
+			if (percent is > 0 and <= 6400) _mainForm.SetScriptSpeedPercent(percent, by);
 			else _logCallback("Invalid speed value");
 		}
+
+		public void ClearScriptSpeed(LuaFile by) => _mainForm.ClearScriptSpeed(by);
 
 		public void TogglePause() => _mainForm.TogglePause();
 

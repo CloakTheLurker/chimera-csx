@@ -336,9 +336,20 @@ namespace Chimera.Client.Common
 		}
 
 		[LuaMethodExample("client.speedmode( 75 );")]
-		[LuaMethod("speedmode", "Sets the speed of the emulator (in terms of percent)")]
+		[LuaMethod("speedmode", "Sets the speed of the emulator (in terms of percent) for as long as this script runs; the person's own speed is back when it stops, and a script's speed is never kept in the settings")]
 		public void SpeedMode(int percent)
-			=> APIs.EmuClient.SpeedMode(percent);
+		{
+			// a script's speed (issue 775): in effect until this script stops, and never
+			// kept as the person's own; the file's disposables run when it stops
+			var by = _luaLibsImpl.CurrentFile;
+			APIs.EmuClient.SpeedMode(percent, by);
+			if (percent is > 0 and <= 6400 && by is not null) by.AddDisposable(new ScriptSpeedCleanup(APIs.EmuClient, by));
+		}
+
+		private sealed class ScriptSpeedCleanup(IEmuClientApi api, LuaFile by) : IDisposable
+		{
+			public void Dispose() => api.ClearScriptSpeed(by);
+		}
 
 		[LuaMethodExample("local curSpeed = client.getconfig().SpeedPercent")]
 		[LuaMethod("getconfig", "gets the current config settings object")]

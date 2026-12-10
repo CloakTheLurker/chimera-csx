@@ -125,6 +125,7 @@ namespace Chimera.Client.GUI
 			BindMarkersCheckbox.Checked = _settings.GeneralClientSettings.BindMarkersToInput;
 			AutopauseCheckbox.Checked = _settings.GeneralClientSettings.AutoPause;
 			BranchDoubleClickCheckbox.Checked = _settings.GeneralClientSettings.LoadBranchOnDoubleClick;
+			KeepPlayingAfterBranchLoadCheckbox.Checked = _settings.GeneralClientSettings.KeepPlayingAfterBranchLoad;
 			_branchScreenshotNum.Value = ScreenshotForm.BranchPreviewSideFor(_settings.GeneralClientSettings.BranchScreenshotSide);
 			OldBranchesCheckbox.Checked = _settings.GeneralClientSettings.OldControlSchemeForBranches;
 			IncludeFrameNumberCheckbox.Checked = _settings.GeneralClientSettings.CopyIncludesFrameNo;
@@ -516,6 +517,7 @@ namespace Chimera.Client.GUI
 			_settings.GeneralClientSettings.BindMarkersToInput = BindMarkersCheckbox.Checked;
 			_settings.GeneralClientSettings.AutoPause = AutopauseCheckbox.Checked;
 			_settings.GeneralClientSettings.LoadBranchOnDoubleClick = BranchDoubleClickCheckbox.Checked;
+			_settings.GeneralClientSettings.KeepPlayingAfterBranchLoad = KeepPlayingAfterBranchLoadCheckbox.Checked;
 			_settings.GeneralClientSettings.BranchScreenshotSide = (int)_branchScreenshotNum.Value;
 			_settings.GeneralClientSettings.OldControlSchemeForBranches = OldBranchesCheckbox.Checked;
 			_settings.GeneralClientSettings.CopyIncludesFrameNo = IncludeFrameNumberCheckbox.Checked;

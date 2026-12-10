@@ -135,6 +135,7 @@ namespace Chimera.Client.GUI
 				EditInvisibleColumns = true;
 				OldControlSchemeForBranches = false;
 				LoadBranchOnDoubleClick = true;
+				KeepPlayingAfterBranchLoad = false;
 				BranchScreenshotSide = ScreenshotForm.BranchPreviewSide;
 				CopyIncludesFrameNo = false;
 				AutoadjustInput = false;
@@ -173,6 +174,8 @@ namespace Chimera.Client.GUI
 			public bool BackupPerFileSave { get; set; }
 			public bool OldControlSchemeForBranches { get; set; }
 			public bool LoadBranchOnDoubleClick { get; set; }
+			/// <summary>Keep playing after loading a branch (issue 786), off at first: a person's load made while the game plays leaves it playing from the branch's frame.</summary>
+			public bool KeepPlayingAfterBranchLoad { get; set; }
 			public bool DenoteStatesWithIcons { get; set; }
 			public bool DenoteStatesWithBGColor { get; set; }
 			public bool DenoteMarkersWithIcons { get; set; }
@@ -1861,9 +1864,20 @@ namespace Chimera.Client.GUI
 
 		public void LoadBranch(TasBranch branch)
 		{
+			// Keep playing after loading a branch (issue 786): a person's load made while
+			// the game plays by itself - not on its way somewhere - leaves it playing from
+			// the branch's frame; every other load pauses, and runs no frame while made.
+			var playOn = BranchLoadByPerson && Settings.KeepPlayingAfterBranchLoad && !MainForm.EmulatorPaused && SeekingTo == -1;
+			BranchLoadByPerson = false;
+			if (!playOn) MainForm.PauseEmulator();
 			if (Settings.OldControlSchemeForBranches && !TasPlaybackBox.RecordingMode)
 			{
 				GoToFrame(branch.Frame);
+				if (playOn && SeekingTo != -1)
+				{
+					_branchAwaitingState = branch;
+					_playOnAfterBranchLoad = true;
+				}
 				return;
 			}
 
@@ -1880,7 +1894,7 @@ namespace Chimera.Client.GUI
 				ForgetInputReadsFrom(Emulator, branch.Frame);
 				ReplayToBranchFrame(branch,
 					"This branch has no saved state beside the project; replaying to its frame instead.",
-					$"No saved state for this branch: replaying to frame {branch.Frame}.");
+					$"No saved state for this branch: replaying to frame {branch.Frame}.", playOn);
 				return;
 			}
 
@@ -1907,7 +1921,7 @@ namespace Chimera.Client.GUI
 				branch.StateFile = null;
 				ReplayToBranchFrame(branch,
 					$"This branch's saved state could not be loaded, so it replays to its frame instead. {ex.Message}",
-					$"Branch state refused: replaying to frame {branch.Frame}.");
+					$"Branch state refused: replaying to frame {branch.Frame}.", playOn);
 				return;
 			}
 
@@ -1924,6 +1938,7 @@ namespace Chimera.Client.GUI
 			}
 
 			StopSeeking();
+			if (playOn && Emulator.Frame == branch.Frame) MainForm.UnpauseEmulator();
 			RefreshDialog();
 		}
 
@@ -1932,7 +1947,7 @@ namespace Chimera.Client.GUI
 		/// frame the way the greenzone reaches any frame, from the nearest state at
 		/// or before it. The branch did load, so a script watching for that is told.
 		/// </summary>
-		private void ReplayToBranchFrame(TasBranch branch, string onScreen, string status)
+		private void ReplayToBranchFrame(TasBranch branch, string onScreen, string status, bool playOn = false)
 		{
 			MainForm.AddOnScreenMessage(onScreen);
 			MessageStatusLabel.Text = status;
@@ -1947,10 +1962,12 @@ namespace Chimera.Client.GUI
 			if (Emulator.Frame == branch.Frame)
 			{
 				BookMarkControl.SaveStateAfterReplay(branch);
+				if (playOn) MainForm.UnpauseEmulator();
 			}
 			else if (SeekingTo != -1)
 			{
 				_branchAwaitingState = branch;
+				_playOnAfterBranchLoad = playOn;
 			}
 			BranchLoadedCallback?.Invoke(CurrentTasMovie.Branches.IndexOf(branch));
 			RefreshDialog();

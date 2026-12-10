@@ -81,6 +81,7 @@
 			this.tabPage3 = new System.Windows.Forms.TabPage();
 			this.OldBranchesCheckbox = new System.Windows.Forms.CheckBox();
 			this.BranchDoubleClickCheckbox = new System.Windows.Forms.CheckBox();
+			this.KeepPlayingAfterBranchLoadCheckbox = new System.Windows.Forms.CheckBox();
 			this.FastRewindNum = new System.Windows.Forms.NumericUpDown();
 			this.label8 = new System.Windows.Forms.Label();
 			this.RewindNum = new System.Windows.Forms.NumericUpDown();
@@ -772,6 +773,7 @@
 			this.tabPage3.Controls.Add(this.StatesForMarkersCheckbox);
 			this.tabPage3.Controls.Add(this.OldBranchesCheckbox);
 			this.tabPage3.Controls.Add(this.BranchDoubleClickCheckbox);
+			this.tabPage3.Controls.Add(this.KeepPlayingAfterBranchLoadCheckbox);
 			this.tabPage3.Controls.Add(this.FastRewindNum);
 			this.tabPage3.Controls.Add(this.label8);
 			this.tabPage3.Controls.Add(this.RewindNum);
@@ -795,7 +797,7 @@
 			// OldBranchesCheckbox
 			// 
 			this.OldBranchesCheckbox.AutoSize = true;
-			this.OldBranchesCheckbox.Location = new System.Drawing.Point(12, 177);
+			this.OldBranchesCheckbox.Location = new System.Drawing.Point(12, 200);
 			this.OldBranchesCheckbox.Name = "OldBranchesCheckbox";
 			this.OldBranchesCheckbox.Size = new System.Drawing.Size(179, 17);
 			this.OldBranchesCheckbox.TabIndex = 518;
@@ -812,6 +814,16 @@
 			this.BranchDoubleClickCheckbox.TabIndex = 517;
 			this.BranchDoubleClickCheckbox.Text = "Load branch by double clicking";
 			this.BranchDoubleClickCheckbox.UseVisualStyleBackColor = true;
+			// 
+			// KeepPlayingAfterBranchLoadCheckbox
+			// 
+			this.KeepPlayingAfterBranchLoadCheckbox.AutoSize = true;
+			this.KeepPlayingAfterBranchLoadCheckbox.Location = new System.Drawing.Point(12, 177);
+			this.KeepPlayingAfterBranchLoadCheckbox.Name = "KeepPlayingAfterBranchLoadCheckbox";
+			this.KeepPlayingAfterBranchLoadCheckbox.Size = new System.Drawing.Size(220, 17);
+			this.KeepPlayingAfterBranchLoadCheckbox.TabIndex = 519;
+			this.KeepPlayingAfterBranchLoadCheckbox.Text = "Keep playing after loading a branch";
+			this.KeepPlayingAfterBranchLoadCheckbox.UseVisualStyleBackColor = true;
 			// 
 			// FastRewindNum
 			// 
@@ -958,7 +970,7 @@
 			// StatesForMarkersCheckbox
 			// 
 			this.StatesForMarkersCheckbox.AutoSize = true;
-			this.StatesForMarkersCheckbox.Location = new System.Drawing.Point(12, 200);
+			this.StatesForMarkersCheckbox.Location = new System.Drawing.Point(12, 223);
 			this.StatesForMarkersCheckbox.Name = "StatesForMarkersCheckbox";
 			this.StatesForMarkersCheckbox.Size = new System.Drawing.Size(171, 17);
 			this.StatesForMarkersCheckbox.TabIndex = 518;
@@ -1211,6 +1223,7 @@
 		private System.Windows.Forms.Button SetDefaultStateSettingsButton;
 		private System.Windows.Forms.Label label10;
 		private System.Windows.Forms.CheckBox BranchDoubleClickCheckbox;
+		private System.Windows.Forms.CheckBox KeepPlayingAfterBranchLoadCheckbox;
 		private System.Windows.Forms.Label DefaultManagerSettingsAppliedLabel;
 		private System.Windows.Forms.Label label11;
 		private System.Windows.Forms.Label label12;

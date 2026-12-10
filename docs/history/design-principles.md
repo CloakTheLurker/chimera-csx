@@ -5459,3 +5459,22 @@ cursor is not captured. Bind an analog control to the mouse in
 Config > Controllers > Analog Controls.", and stays on screen for ten
 seconds instead of the usual time, as it is longer. This fork's window
 carries its own texts, so there are no language tables to keep in step.
+
+## Keep playing after loading a branch (2026-12-10, upstream e98e072f, issue 786)
+
+TAStudio Settings (Misc) gains "Keep playing after loading a branch",
+off at first and kept in the person's TAStudio settings. Off, a branch
+load pauses, as upstream's does; on, a person's load (the Load button,
+the menu, a double click, a hotkey, Undo Branch Load) made while the
+game plays by itself leaves it playing from the branch's frame, also
+after a replay to it, and a cancelled replay puts it back playing when
+it was. One loaded while paused stays paused. A script's load (Lua
+`tastudio.loadbranch`, MCP `load_branch`) pauses either way: the
+branches box marks a person's load (`ask`, set before the load) and
+Undo Branch Load marks its own. This fork's loads did not pause before
+this change - a state load ran no frame and a seek kept the playing
+state - so with the option off a person's load now pauses where it did
+not before, matching upstream's behaviour; the option restores the
+playing load for those who want it. Not tried: a person's load in the
+window on this desktop (the GUI tests do not run to the end here); the
+C# solution builds.

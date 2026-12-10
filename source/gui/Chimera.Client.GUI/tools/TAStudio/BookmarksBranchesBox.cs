@@ -443,6 +443,9 @@ namespace Chimera.Client.GUI
 
 			if (!BranchView.AnyRowsSelected) return false; // why'd we do all that then
 
+			// the person's own load (the menu, a double click, a hotkey: ask) may keep
+			// playing after it (issue 786); a script's or the MCP server's never does
+			Tastudio.BranchLoadByPerson = ask;
 			var success = LoadSelectedBranch();
 			return success;
 		}
@@ -591,6 +594,7 @@ namespace Chimera.Client.GUI
 		{
 			if (_branchUndo == BranchUndo.Load)
 			{
+				Tastudio.BranchLoadByPerson = true;
 				Tastudio.LoadBranch(_backupBranch);
 				Tastudio.MainForm.AddOnScreenMessage("Branch Load canceled");
 			}

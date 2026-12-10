@@ -178,6 +178,12 @@ namespace Chimera.Client.GUI
 				{
 					BookMarkControl.SaveStateAfterReplay(reached);
 				}
+				if (_playOnAfterBranchLoad)
+				{
+					// landed on the branch's frame playing (issue 786); short of it, paused
+					_playOnAfterBranchLoad = false;
+					if (reached is not null && Emulator.Frame == reached.Frame) MainForm.UnpauseEmulator();
+				}
 				// and what waited for the machine to catch up with an edit - a
 				// branch - is taken now, on the frame the movie makes (upstream
 				// baf4b474)

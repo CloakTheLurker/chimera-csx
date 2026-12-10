@@ -102,6 +102,16 @@ namespace Chimera.Client.GUI
 		private TasBranch _branchAwaitingState;
 
 		/// <summary>
+		/// Set by the branches box around a person's load (issue 786): with "Keep playing
+		/// after loading a branch" and the machine playing, the load leaves it playing.
+		/// A script's or the MCP server's load never sets it.
+		/// </summary>
+		internal bool BranchLoadByPerson;
+
+		/// <summary>A replayed branch load that plays on when it lands (issue 786), until it lands or is stopped.</summary>
+		private bool _playOnAfterBranchLoad;
+
+		/// <summary>
 		/// What waits for the replay that catches the machine up with an edit
 		/// (upstream baf4b474): a branch is taken when the machine is on the frame
 		/// its movie makes again, and this runs then. A seek that stops short, or
@@ -120,7 +130,14 @@ namespace Chimera.Client.GUI
 			// a seek that ends here did not reach what it was replaying for, or
 			// was cancelled: no branch state is written for a stopped replay, and
 			// nothing that waited on the machine catching up runs
+			var cancelledBranch = _branchAwaitingState;
 			_branchAwaitingState = null;
+			if (_playOnAfterBranchLoad && cancelledBranch is not null)
+			{
+				// cancelled, it is back playing when it was (issue 786)
+				_playOnAfterBranchLoad = false;
+				MainForm.UnpauseEmulator();
+			}
 			_whenCaughtUp = null;
 			_shouldMoveGreenArrow = true;
 			if (SeekingTo == -1) return;

@@ -350,7 +350,12 @@ namespace Chimera.Tests.Client.GUI
 
 				form.RefreshNow();
 				Assert.AreEqual(EngineMcp.ServerState.Connected, EngineMcp.State);
-				Assert.AreEqual("Started. Connected: ui test agent 7.", form.StateText);
+				// the connected chimera-mcp's path and build, which it says when it greets the window,
+				// and no warning: it is this build's (issue 571)
+				Assert.AreEqual($"Started. Connected: ui test agent 7 ({EngineMcp.ClientProgram}, build {EngineMcp.ClientBuild}).",
+					form.StateText);
+				Assert.IsTrue(EngineMcp.SameBuild);
+				Assert.AreEqual(Path.GetFullPath(program!), Path.GetFullPath(EngineMcp.ClientProgram));
 				StringAssert.Contains(form.LogText, "the agent's program is ui test agent 7");
 				StringAssert.Contains(form.LogText, "status {}");
 				StringAssert.Contains(form.LogText, "list_markers {}  ->  REFUSED: " + McpHostTools.NoMovie);

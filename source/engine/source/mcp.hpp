@@ -96,7 +96,15 @@ const char *mcpToolGroup(const std::string &name);
  * does not know (issue 732). chimera-mcp sets it before its first line, and
  * `greet` reaches the window once, at that line, so that the first tools/list
  * already holds the window's own list. */
-void mcpSetWindowListing(std::function<std::string()> tools, std::function<void()> greet = nullptr);
+void mcpSetWindowListing(std::function<std::string()> tools, std::function<std::string()> greet = nullptr);
+
+/* What chimera-mcp and the running Chimera say of each other (issue 571): a
+ * sentence for the agent when their builds differ, naming the tools one has
+ * and the other does not and the chimera-mcp to point at; "" when they match.
+ * otherTools is nullptr when the other side did not list its tools (a build
+ * from before 2026-11-12); program is the window's own chimera-mcp, or "". */
+std::string mcpBuildMismatch(bool fromWindow, const std::string &otherBuild, const std::vector<std::string> *otherTools,
+	const std::string &program);
 
 /* What a tool call ends with: the MCP "content" array as JSON text, and
  * whether it is an error. */
@@ -238,6 +246,11 @@ public:
 
 	/* The name the running Chimera shows in Tools > MCP Server... */
 	void setClient(const std::string &nameAndVersion);
+	/* where this program is, which the window shows (issue 571) */
+	void setProgramPath(const std::string &path) { programPath = path; }
+	/* The warning for a window of another build, as its answers carry it;
+	 * "" when the builds match or none was reached */
+	std::string mismatchNote();
 	/* `cancelled`, when given and set while the call waits, ends the wait at
 	 * once and tells Chimera, which then does not run the call, or stops it
 	 * where it is when it moves the machine (issue 693) */
@@ -301,6 +314,9 @@ private:
 	 * what they were before them (issue 732) */
 	std::string windowDefinitions;
 	bool toolsChanged = false;
+	/* this program's own path, and the warning for a window of another build
+	 * (issue 571) */
+	std::string programPath, mismatch;
 	/* onToolsChanged's, under a lock of its own, which is held while it runs */
 	std::mutex toolsNotifyLock;
 	std::function<void()> toolsNotify;

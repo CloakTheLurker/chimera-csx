@@ -19,6 +19,8 @@ Built so far:
 
 - `chimera-mcp` is in the Linux and Windows release bundles, in `dll/`, where the dialog's set-up command points.
 
+- `chimera-mcp` and the window say their builds to each other when they connect, and an agent whose `chimera-mcp` is another build's is told so in every answer, with the tools each side lacks and the `chimera-mcp` to point at (2026-11-12, issue 571).
+
 - The windowless mode: `chimera-mcp --cores <dir> --work <dir>` opens a machine of its own, with `list_cores`, `describe_core`, `open_game`, `open_project`, `save_project`, `export_movie` and `close`, and every tool above.
 
 Everything in this document is built. What the windowless mode does not do is said in its section below.
@@ -61,12 +63,24 @@ A user sets it up once in their agent. The dialog shows the line to copy, for ex
 claude mcp add chimera -- /path/to/chimera/dll/chimera-mcp
 ```
 
+### After an update
+
+A Chimera copied over an older one keeps the agent's set-up naming the `chimera-mcp` of the copy, and its tools are compiled into it: an old one does not offer the tools added since, whatever window it reaches. An agent once spent a session working round tools it did not know were there (issue 571). So the two programs say their builds to each other when they connect (2026-11-12):
+
+- `chimera-mcp` sends its build, the names of its tools and where it is when it greets the window; the window answers with its own build, its tools, and the path of its own `chimera-mcp`.
+- When the builds differ, every answer the agent gets ends with a warning: both builds, the tools one side has and the other does not, and the `chimera-mcp` to point the set-up at. A `chimera-mcp` from before 2026-11-12 says no build; the window then adds the warning itself, so even an old one is told. The warning is in the instructions `chimera-mcp` gives at `initialize` too, before the agent's first call.
+- `server_info` reports `chimera_mcp_build` ("older" for one from before 2026-11-12) and `chimera_mcp_up_to_date`.
+- `chimera-mcp --version` prints its own build, with the number of tools it offers, without a window running.
+- Tools > MCP Server... says where the connected `chimera-mcp` is and its build, and when that is not this Chimera's build, to set the agent up with the command shown.
+
+After an update, run the set-up line again (with `claude mcp remove chimera` first for Claude Code) and restart the agent's program.
+
 ## Tools > MCP Server...
 
 One dialog, usable at any time while Chimera runs:
 
 - **Start / Stop.** The server always starts stopped when Chimera starts; its state is never remembered. Stopping it ends any call in progress with an error to the agent.
-- **State.** Stopped, waiting for an agent, or connected, with the name and version the agent's program gives.
+- **State.** Stopped, waiting for an agent, or connected, with the name and version the agent's program gives, where its `chimera-mcp` is and its build, and when that build is not this Chimera's.
 - **Allow the agent to make changes.** A tick box, remembered and applied every time the server is started (user-decided, 2026-10-22, issue 355; it was off at every start, and an agent's run stopped at its first change until someone ticked it again). Unticked, the agent can only look. Ticked, it may edit input, move the playback position, write memory, and save and close the project.
 - **Choose Tools...** A list of the tools this window runs, in the areas of Chimera they belong to, with a tick box for each: what the agent may use. Remembered and applied every time the server is started, as the tick above is (issue 732; see below).
 - **The log.** One line per call: time, tool, arguments (shortened), result or error, how long it took. It can be saved to a file.

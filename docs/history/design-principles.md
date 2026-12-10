@@ -5109,3 +5109,58 @@ repository `ToolAssisted-run/chimera-core-mgba`), and the README's table gains
 its line beside Gearboy. The roster is 81 cores. Nothing else was fetched,
 built or run for it: the row is copied from upstream's, and the contract test
 that holds a row to its package checks it when that package is installed.
+
+## chimera-mcp and the window say their builds (2026-12-09, upstream 49361067 and 1c17c46a, issue 571)
+
+An agent's program starts `chimera-mcp`, and the tools it offers are compiled
+into it: an old one does not offer the tools added since, whatever window it
+reaches. An agent once spent a session working round tools it did not know
+were there. The owner decided upstream (2026-11-12, issue 571) that the two
+programs say their builds to each other when they connect.
+
+- `chimera-mcp` sends its build, the names of its tools and where the program
+  is when it greets the window; the window answers with its own build, its
+  tools, its whole tool definitions (which `chimera-mcp` lists while it is
+  connected, issue 732) and the path of its own `chimera-mcp`.
+- When the builds differ, every answer the agent gets ends with a warning
+  naming both builds, the tools one side has and the other does not, and the
+  window's own `chimera-mcp` to point the set-up at. The warning is also in
+  the instructions `initialize` gives, so it reaches the agent before its
+  first call. A `chimera-mcp` from before 2026-11-12 says no build; the window
+  then adds the warning itself, so an old program is told too.
+- `server_info` reports `chimera_mcp_build` ("older" for one from before
+  2026-11-12) and `chimera_mcp_up_to_date`; `chimera-mcp --version` prints its
+  build and how many tools it offers, with no window running.
+- Tools > MCP Server... says where the connected `chimera-mcp` is and its
+  build, and when that is not this Chimera's build, to set the agent up with
+  the command shown.
+
+This fork's window is the C# one. The engine exports what it needs
+(`ce_mcp_client_build`, `ce_mcp_client_program`, `ce_mcp_client_same_build`,
+`ce_mcp_program`); `MainForm` names its own `chimera-mcp`, the set-up line's
+path, once the window is shown; `McpServerForm`'s state line reads the rest;
+and `MainForm.Mcp.cs` fills the two `server_info` fields.
+
+Measured on this machine: the engine's tests are 33, 29 passed. The four that
+did not are this checkout's `/mnt/c` share: `engine_media` and
+`engine_state_history` need ext4 (`engine_state_history` passes when its
+binary is run directly), and `engine_sha1` and `engine_ram_search` time out at
+the suite's 30 s limit (`engine_ram_search` passes with
+`--timeout-multiplier 20`). The witness is 127 passed and 1 failed,
+`E:core-working`, the known `/mnt/c` compile-cache path. The interface tests
+are 1382, 0 failed and 25 skipped, among them the window's state line with the
+real `chimera-mcp` of this build. The Windows cross-build compiles with no
+errors, and the C# solution builds with no errors (its native postbuild script
+needs Visual Studio, which this machine does not have, so the build ran with
+`-p:OS=Unix` to skip it).
+
+The new engine tests are `theBuilds` and `theListing`. Each part was broken on
+purpose once: the window's warning for an old `chimera-mcp`, and then
+`chimera-mcp`'s reading of the window's build and tools, were removed in turn,
+and the test was seen to fail both times; restored, no marker remains.
+
+Not tried: a real `chimera-mcp` from before 2026-11-12 (a pipe client that
+greets without a build stands for it), and a real window and `chimera-mcp` of
+different builds on a desktop (the engine test drives both sides, the window
+with a stand-in and the agent with a link). The dialog's new line has been
+seen by the test, not looked at on Windows.

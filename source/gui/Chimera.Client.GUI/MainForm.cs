@@ -703,7 +703,9 @@ namespace Chimera.Client.GUI
 
 			Shown += (_, _) =>
 			{
-				// the MCP server, when the command line asked for it
+				// where this build's chimera-mcp is, for an agent whose own is another build's
+				// (issue 571), then the MCP server, when the command line asked for it
+				NameMcpProgram();
 				if (_argParser.mcpServer) StartMcpServerFromCommandLine();
 				//start Lua Console if requested in the command line arguments
 				if (_argParser.luaConsole)

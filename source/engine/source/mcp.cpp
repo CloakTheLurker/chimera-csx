@@ -563,7 +563,7 @@ static cJSON *toolDefinition(const McpTool &tool)
 namespace
 {
 std::function<std::string()> g_windowTools;
-std::function<void()> g_greetWindow;
+std::function<std::string()> g_greetWindow;
 
 /* a tool the connected window lists, which this program may not know */
 bool windowOffers(const char *name)
@@ -583,7 +583,7 @@ bool windowOffers(const char *name)
 }
 } // namespace
 
-void mcpSetWindowListing(std::function<std::string()> tools, std::function<void()> greet)
+void mcpSetWindowListing(std::function<std::string()> tools, std::function<std::string()> greet)
 {
 	g_windowTools = std::move(tools);
 	g_greetWindow = std::move(greet);
@@ -598,6 +598,39 @@ std::string mcpTextContent(const std::string &text)
 	cJSON_AddItemToArray(content, item);
 	std::string out = printJson(content);
 	cJSON_Delete(content);
+	return out;
+}
+
+/* A chimera-mcp and a Chimera of different builds (issue 571): the tools one
+ * offers and the other does not are most of what an agent loses, and an agent
+ * that is not told spends a session working round tools that are there in the
+ * window it reaches. Plain words, because an agent reads them. */
+std::string mcpBuildMismatch(bool fromWindow, const std::string &otherBuild, const std::vector<std::string> *otherTools,
+	const std::string &program)
+{
+	if (!otherBuild.empty() && otherBuild == CE_BUILD_COMMIT) return "";
+	std::vector<std::string> mine;
+	for (const McpTool &tool : kTools) if (!tool.local) mine.emplace_back(tool.name);
+	const std::string windowBuild = fromWindow ? CE_BUILD_COMMIT : otherBuild.empty() ? "older than 2026-11-12" : otherBuild;
+	const std::string mcpBuild = fromWindow ? (otherBuild.empty() ? "older than 2026-11-12" : otherBuild) : CE_BUILD_COMMIT;
+	std::string out = "WARNING: this chimera-mcp (build " + mcpBuild + ") is not from the same build as the Chimera it works with "
+		"(build " + windowBuild + "), so some of its tools may be missing or work differently. ";
+	if (otherTools != nullptr)
+	{
+		const std::vector<std::string> &windowTools = fromWindow ? mine : *otherTools, &mcpTools = fromWindow ? *otherTools : mine;
+		std::string missing, gone;
+		for (const std::string &tool : windowTools)
+			if (std::find(mcpTools.begin(), mcpTools.end(), tool) == mcpTools.end()) missing += (missing.empty() ? "" : ", ") + tool;
+		for (const std::string &tool : mcpTools)
+			if (std::find(windowTools.begin(), windowTools.end(), tool) == windowTools.end()) gone += (gone.empty() ? "" : ", ") + tool;
+		if (!missing.empty()) out += "Chimera has tools this chimera-mcp does not offer: " + missing + ". ";
+		if (!gone.empty()) out += "This chimera-mcp offers tools Chimera does not have: " + gone + ". ";
+	}
+	else if (fromWindow)
+		out += "It is older than this Chimera, so it does not offer the tools added since. ";
+	out += "Ask the person to point the agent's MCP set-up at the chimera-mcp of the Chimera they run";
+	out += program.empty() ? " (in its bin folder; Tools > MCP Server... shows the line), then restart the agent's program."
+						   : ": " + program + " (Tools > MCP Server... shows the line), then restart the agent's program.";
 	return out;
 }
 
@@ -748,12 +781,14 @@ std::string mcpHandleLine(const std::string &line, const McpExecutor &execute, s
 		cJSON_AddStringToObject(server, "title", "Chimera");
 		cJSON_AddStringToObject(server, "version", CE_BUILD_COMMIT);
 		cJSON_AddItemToObject(result, "serverInfo", server);
-		cJSON_AddStringToObject(result, "instructions", g_local ? kLocalInstructions : kInstructions);
 		/* the window's own list, brought in now so that the agent's first
 		 * tools/list already holds only what a person lets it use (issue
 		 * 732); no window being there is not said here, as the list is this
-		 * program's own then and a call says how to start one */
-		if (g_greetWindow) g_greetWindow();
+		 * program's own then and a call says how to start one. A window of
+		 * another build is said before the agent's first call (issue 571). */
+		const std::string note = g_greetWindow ? g_greetWindow() : std::string();
+		cJSON_AddStringToObject(result, "instructions",
+			(std::string(g_local ? kLocalInstructions : kInstructions) + (note.empty() ? "" : "\n\n" + note)).c_str());
 		out = rpcReply(id, result);
 	}
 	else if (method == "ping")
@@ -900,6 +935,12 @@ std::string McpLink::windowTools()
 	return windowDefinitions;
 }
 
+std::string McpLink::mismatchNote()
+{
+	std::lock_guard<std::mutex> hold(lock);
+	return mismatch;
+}
+
 bool McpLink::greetNow(std::string &error)
 {
 	std::unique_lock<std::mutex> hold(lock);
@@ -1011,6 +1052,13 @@ bool McpLink::greetWindow(std::string &error)
 	std::string line;
 	cJSON *hello = cJSON_CreateObject();
 	cJSON_AddStringToObject(hello, "hello", client.empty() ? "an agent" : client.c_str());
+	/* which build this is, its tools, and where it is: so the window can tell
+	 * an agent whose chimera-mcp is another build's (issue 571) */
+	cJSON_AddStringToObject(hello, "build", CE_BUILD_COMMIT);
+	if (!programPath.empty()) cJSON_AddStringToObject(hello, "path", programPath.c_str());
+	cJSON *names = cJSON_CreateArray();
+	for (const McpTool &tool : kTools) if (!tool.local) cJSON_AddItemToArray(names, cJSON_CreateString(tool.name));
+	cJSON_AddItemToObject(hello, "tools", names);
 	/* A greeting that cannot be sent went to a server's end that was just
 	 * being closed, to be opened again, as the last client had left: the pipe
 	 * is opened afresh and it is sent on that. It is never sent again once it
@@ -1058,6 +1106,20 @@ bool McpLink::greetWindow(std::string &error)
 	cJSON *reply = cJSON_ParseWithLength(answer.data(), answer.size());
 	const cJSON *definitions = reply != nullptr ? cJSON_GetObjectItemCaseSensitive(reply, "definitions") : nullptr;
 	if (cJSON_IsArray(definitions)) takeDefinitions(printJson(const_cast<cJSON *>(definitions)));
+	/* and the window's build, its tools and its own chimera-mcp: an agent
+	 * whose chimera-mcp is another build's is told so in every answer, which
+	 * is what would have saved issue 571's session (2026-11-12) */
+	const cJSON *build = reply != nullptr ? cJSON_GetObjectItemCaseSensitive(reply, "build") : nullptr;
+	const cJSON *tools = reply != nullptr ? cJSON_GetObjectItemCaseSensitive(reply, "tools") : nullptr;
+	std::vector<std::string> theirs;
+	if (cJSON_IsArray(tools))
+	{
+		const cJSON *tool = nullptr;
+		cJSON_ArrayForEach(tool, tools) if (cJSON_IsString(tool)) theirs.emplace_back(tool->valuestring);
+	}
+	const cJSON *windowProgram = reply != nullptr ? cJSON_GetObjectItemCaseSensitive(reply, "program") : nullptr;
+	mismatch = mcpBuildMismatch(false, cJSON_IsString(build) ? build->valuestring : "",
+		cJSON_IsArray(tools) ? &theirs : nullptr, cJSON_IsString(windowProgram) ? windowProgram->valuestring : "");
 	cJSON_Delete(reply);
 	return true;
 }
@@ -1135,6 +1197,7 @@ void McpLink::dropPipe(std::unique_lock<std::mutex> &hold)
 	/* no window is reached any more: its list is not one to go by */
 	windowDefinitions.clear();
 	toolsChanged = false;
+	mismatch.clear();
 	changed.notify_all();
 }
 
@@ -1157,6 +1220,15 @@ void McpLink::takeAnswer(const std::string &line)
 		cJSON *content = cJSON_GetObjectItemCaseSensitive(reply, "content");
 		if (content != nullptr)
 		{
+			/* a window of another build says so at the end of every answer
+			 * (issue 571) */
+			if (!mismatch.empty() && cJSON_IsArray(content))
+			{
+				cJSON *note = cJSON_CreateObject();
+				cJSON_AddStringToObject(note, "type", "text");
+				cJSON_AddStringToObject(note, "text", mismatch.c_str());
+				cJSON_AddItemToArray(const_cast<cJSON *>(content), note);
+			}
 			w.result.content = printJson(content);
 			w.result.isError = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(reply, "isError"));
 			w.done = true;
@@ -1495,6 +1567,10 @@ struct Service
 	std::string endpoint;
 	int state = CE_MCP_STOPPED;
 	std::string client;
+	/* the connected chimera-mcp's build and where it is ("" when it did not
+	 * say: a build from before 2026-11-12), the warning every answer then
+	 * carries ("" when none), and this Chimera's own chimera-mcp (issue 571) */
+	std::string clientBuild, clientProgram, mismatch, program;
 	std::deque<WaitingCall> waiting;   /* read by the thread, run by the caller of ce_mcp_service */
 	/* lines for the thread to send, and an answer's log line, written once
 	 * the answer has gone whole (2026-12-05) */
@@ -1624,7 +1700,17 @@ void finish(Service &sv, const WaitingCall &call, const McpResult &result)
 	cJSON *reply = cJSON_CreateObject();
 	cJSON_AddNumberToObject(reply, "id", static_cast<double>(call.id));
 	cJSON *content = cJSON_Parse(result.content.c_str());
-	cJSON_AddItemToObject(reply, "content", content != nullptr ? content : cJSON_CreateArray());
+	if (content == nullptr) content = cJSON_CreateArray();
+	/* a chimera-mcp of another build is told at the end of every answer
+	 * (issue 571) */
+	if (!sv.mismatch.empty() && cJSON_IsArray(content))
+	{
+		cJSON *note = cJSON_CreateObject();
+		cJSON_AddStringToObject(note, "type", "text");
+		cJSON_AddStringToObject(note, "text", sv.mismatch.c_str());
+		cJSON_AddItemToArray(content, note);
+	}
+	cJSON_AddItemToObject(reply, "content", content);
 	cJSON_AddBoolToObject(reply, "isError", result.isError);
 	const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
 		std::chrono::steady_clock::now() - call.at).count();
@@ -1711,6 +1797,9 @@ void clientGone(Service &sv, const std::string &how)
 	sv.shots.clear();
 	addLog(sv, sv.client + " " + how);
 	sv.client.clear();
+	sv.clientBuild.clear();
+	sv.clientProgram.clear();
+	sv.mismatch.clear();
 }
 
 void pipeThread(Service *sv)
@@ -1757,11 +1846,31 @@ void pipeThread(Service *sv)
 					sv->shots.clear();
 					sv->client = hello->valuestring;
 					sv->greeted = true;
+					/* A chimera-mcp that names its build compares it with this
+					 * one's itself and warns the agent; one that does not is
+					 * from before that, and the warning is added here (issue
+					 * 571: an agent spent a session working round tools that
+					 * its chimera-mcp was too old to offer). */
+					const cJSON *clientBuild = cJSON_GetObjectItemCaseSensitive(message, "build");
+					const cJSON *clientPath = cJSON_GetObjectItemCaseSensitive(message, "path");
+					sv->clientBuild = cJSON_IsString(clientBuild) ? clientBuild->valuestring : "";
+					sv->clientProgram = cJSON_IsString(clientPath) ? clientPath->valuestring : "";
+					sv->mismatch = cJSON_IsString(clientBuild) ? "" : mcpBuildMismatch(true, "", nullptr, sv->program);
 					addLog(*sv, "the agent's program is " + sv->client);
+					if (!sv->mismatch.empty()) addLog(*sv, "its chimera-mcp is older than this Chimera: every answer says so");
+					else if (sv->clientBuild != CE_BUILD_COMMIT)
+						addLog(*sv, "its chimera-mcp is build " + sv->clientBuild + ", this Chimera " + CE_BUILD_COMMIT);
 					/* with the tools a person lets an agent use, which is how
-					 * chimera-mcp lists them (issue 732) */
+					 * chimera-mcp lists them (issue 732), and this window's
+					 * build and own chimera-mcp (issue 571) */
 					cJSON *greeting = cJSON_CreateObject();
 					cJSON_AddStringToObject(greeting, "hello", "chimera");
+					cJSON_AddStringToObject(greeting, "build", CE_BUILD_COMMIT);
+					cJSON *toolNames = cJSON_CreateArray();
+					for (const McpTool &offered : kTools)
+						if (!offered.local) cJSON_AddItemToArray(toolNames, cJSON_CreateString(offered.name));
+					cJSON_AddItemToObject(greeting, "tools", toolNames);
+					if (!sv->program.empty()) cJSON_AddStringToObject(greeting, "program", sv->program.c_str());
 					/* the greeting's id as it came, "" for none or for one that
 					 * is not an id: always there, so that a client can tell this
 					 * window from one that knows no ids. It is kept nowhere and
@@ -3588,6 +3697,38 @@ const char *ce_mcp_client(void)
 	std::lock_guard<std::mutex> hold(sv.lock);
 	*held = sv.client;
 	return held->c_str();
+}
+
+const char *ce_mcp_client_build(void)
+{
+	static thread_local chimera::ThreadString held;
+	Service &sv = service();
+	std::lock_guard<std::mutex> hold(sv.lock);
+	*held = sv.client.empty() ? "" : sv.clientBuild.empty() ? "older" : sv.clientBuild;
+	return held->c_str();
+}
+
+const char *ce_mcp_client_program(void)
+{
+	static thread_local chimera::ThreadString held;
+	Service &sv = service();
+	std::lock_guard<std::mutex> hold(sv.lock);
+	*held = sv.clientProgram;
+	return held->c_str();
+}
+
+int32_t ce_mcp_client_same_build(void)
+{
+	Service &sv = service();
+	std::lock_guard<std::mutex> hold(sv.lock);
+	return !sv.client.empty() && sv.clientBuild == CE_BUILD_COMMIT ? 1 : 0;
+}
+
+void ce_mcp_program(const char *path)
+{
+	Service &sv = service();
+	std::lock_guard<std::mutex> hold(sv.lock);
+	sv.program = path != nullptr ? path : "";
 }
 
 const char *ce_mcp_endpoint(void)

@@ -674,6 +674,22 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_mcp_client();
 
+		/// <summary>The connected chimera-mcp's build; "older" for one from before 2026-11-12 (issue 571).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_mcp_client_build();
+
+		/// <summary>Where the connected chimera-mcp says it is, "" when it did not say.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_mcp_client_program();
+
+		/// <summary>1 when the connected chimera-mcp is this Chimera's build.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_mcp_client_same_build();
+
+		/// <summary>Where this Chimera's own chimera-mcp is, named to an agent of another build.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_mcp_program(string? path);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_mcp_endpoint();
 

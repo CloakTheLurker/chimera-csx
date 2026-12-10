@@ -237,6 +237,10 @@ namespace Chimera.Client.GUI
 			{
 				engine = new() { ["text"] = ChimeraEngine.BuildInfo };
 			}
+			// the connected chimera-mcp's build beside this one's: "older" is one from before
+			// 2026-11-12, which does not say (issue 571)
+			var commit = engine["commit"]?.Value<string>() ?? "";
+			var mcpBuild = EngineMcp.ClientBuild;
 			return new JObject
 			{
 				["chimera"] = VersionInfo.GetBuildName(),
@@ -253,6 +257,8 @@ namespace Chimera.Client.GUI
 					["lua"] = Config.PathEntries.LuaAbsolutePath(),
 				},
 				["mcp_name"] = EngineMcp.Endpoint,
+				["chimera_mcp_build"] = mcpBuild,
+				["chimera_mcp_up_to_date"] = commit.Length > 0 && mcpBuild == commit,
 			};
 		}
 
@@ -275,6 +281,12 @@ namespace Chimera.Client.GUI
 				_mcpForm.Activate();
 			}
 		}
+
+		/// <summary>
+		/// Names this Chimera's own chimera-mcp, the path in the set-up line of Tools &gt; MCP Server...,
+		/// to an agent whose chimera-mcp is from another build (issue 571).
+		/// </summary>
+		private static void NameMcpProgram() => EngineMcp.SetProgram(McpServerForm.ProgramPath);
 
 		/// <summary>--mcp-server: the same as pressing Start in Tools &gt; MCP Server..., for a run nobody clicks in.</summary>
 		private void StartMcpServerFromCommandLine()

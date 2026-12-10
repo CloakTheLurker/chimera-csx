@@ -270,13 +270,28 @@ namespace Chimera.Client.GUI
 			ServerToggled?.Invoke();
 		}
 
+		/// <summary>
+		/// What the window says of the connected agent: its program and build, and to set it up again when
+		/// that is not this Chimera's build (issue 571).
+		/// </summary>
+		private static string ConnectedText()
+		{
+			var text = $"Started. Connected: {EngineMcp.Client}.";
+			var program = EngineMcp.ClientProgram;
+			if (program.Length is 0) return text;
+			text = $"Started. Connected: {EngineMcp.Client} ({program}, build {EngineMcp.ClientBuild}).";
+			return EngineMcp.SameBuild
+				? text
+				: text + " That is not this Chimera's build: set the agent up with the command below, then restart the agent's program.";
+		}
+
 		/// <summary>Brings the window up to date with the engine: the state, the tick box, new log lines.</summary>
 		public void RefreshNow()
 		{
 			var state = EngineMcp.State;
 			var stateText = state switch
 			{
-				EngineMcp.ServerState.Connected => $"Started. Connected: {EngineMcp.Client}.",
+				EngineMcp.ServerState.Connected => ConnectedText(),
 				EngineMcp.ServerState.Waiting => "Started. No agent is connected.",
 				_ => _startError.Length is 0 ? "Stopped." : $"Not started: {_startError}.",
 			};

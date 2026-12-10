@@ -45,6 +45,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -60,6 +61,15 @@
 
 int main(int argc, char **argv)
 {
+	if (argc > 1 && std::strcmp(argv[1], "--version") == 0)
+	{
+		/* the build, and how many tools it offers with a window */
+		size_t count = 0, window = 0;
+		const chimera::McpTool *tools = chimera::mcpTools(count);
+		for (size_t i = 0; i < count; i++) window += tools[i].local ? 0 : 1;
+		std::printf("chimera-mcp %s: %zu tools with a window\n", CE_BUILD_COMMIT, window);
+		return 0;
+	}
 	if (argc > 1 && std::strcmp(argv[1], "--tools") == 0)
 	{
 		size_t count = 0;
@@ -91,7 +101,8 @@ int main(int argc, char **argv)
 			"                              and works on the project open in a running Chimera)\n"
 			"       chimera-mcp --cores <dir> --work <dir> [--files <dir>]... [--gpu] [--history <MiB>]\n"
 			"                              (no window: opens a machine of its own; writes only inside --work)\n"
-			"       chimera-mcp --tools    (print the tools)\n");
+			"       chimera-mcp --tools    (print the tools)\n"
+			"       chimera-mcp --version  (print the build)\n");
 		return 2;
 	}
 
@@ -119,6 +130,12 @@ int main(int argc, char **argv)
 	if (protocol == nullptr) protocol = stdout;
 
 	chimera::McpLink link;
+	{
+		/* where this program is, as the window shows it (issue 571) */
+		std::error_code ec;
+		const std::filesystem::path self = std::filesystem::absolute(argv[0], ec);
+		if (!ec) link.setProgramPath(self.lexically_normal().string());
+	}
 	/* Without a window the machine is this process's own. It lives on one
 	 * thread of its own: a core's code runs on the thread that started it,
 	 * and calls now come on threads of their own (issue 693). One call at a
@@ -171,6 +188,8 @@ int main(int argc, char **argv)
 				link.greetNow(error);
 				/* nothing has been listed yet: there is no change to tell of */
 				link.takeToolsChanged();
+				/* what the window should say of this program against its own */
+				return link.mismatchNote();
 			});
 	}
 	const chimera::McpRunner run = [&](const std::string &tool, const std::string &arguments, const std::atomic<bool> &cancelled)

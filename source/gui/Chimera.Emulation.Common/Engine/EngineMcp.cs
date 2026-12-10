@@ -40,6 +40,24 @@ namespace Chimera.Emulation.Common.Engine
 		/// <summary>The name and version the agent's program gave; "" when none is connected.</summary>
 		public static string Client => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_client()) ?? "";
 
+		/// <summary>
+		/// The build of the chimera-mcp the agent started: "" when none is connected, "older" for one
+		/// from before 2026-11-12, which does not say (issue 571).
+		/// </summary>
+		public static string ClientBuild => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_client_build()) ?? "";
+
+		/// <summary>Where the connected chimera-mcp says it is; "" when it did not say.</summary>
+		public static string ClientProgram => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_client_program()) ?? "";
+
+		/// <summary>Whether the connected chimera-mcp is this Chimera's build.</summary>
+		public static bool SameBuild => ChimeraEngine.Instance.ce_mcp_client_same_build() is not 0;
+
+		/// <summary>
+		/// Where this Chimera's own chimera-mcp is (Tools &gt; MCP Server... shows the same path): named
+		/// to an agent whose chimera-mcp is from another build (issue 571).
+		/// </summary>
+		public static void SetProgram(string? path) => ChimeraEngine.Instance.ce_mcp_program(path);
+
 		/// <summary>The pipe's name (Windows) or folder (Linux).</summary>
 		public static string Endpoint => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_endpoint()) ?? "";
 

@@ -739,6 +739,10 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_mcp_search_step(IntPtr session, int step, string argumentsJson, out IntPtr answerOut);
 
+		/// <summary>diff_memory's two phases on the engine (engine.h, issue 571).</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_mcp_diff_memory(IntPtr session, int phase, string argumentsJson, out IntPtr answerOut);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract ulong ce_mcp_log_total();
 

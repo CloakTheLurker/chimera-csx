@@ -200,6 +200,18 @@ namespace Chimera.Emulation.Common.Engine
 			return ok;
 		}
 
+		/// <summary>
+		/// diff_memory (issue 571): phase 0 on frame_a keeps the range the arguments name,
+		/// phase 1 on frame_b answers the bytes that changed. True with the answer's text;
+		/// false with why.
+		/// </summary>
+		public static bool DiffMemory(IntPtr session, int phase, string argumentsJson, out string answer)
+		{
+			var ok = ChimeraEngine.Instance.ce_mcp_diff_memory(session, phase, argumentsJson, out var said) is 1;
+			answer = ChimeraEngine.PtrToStringUtf8(said) ?? "";
+			return ok;
+		}
+
 		/// <summary>One of the engine's freezes (issue 571): a memory freeze's domain index, or a property freeze's (-1 for a memory freeze).</summary>
 		public sealed record FreezeInfo(int Domain, long Address, int Size, bool BigEndian, ulong Value, int CompareKind, ulong Compare, int Property, uint Element, string Text);
 

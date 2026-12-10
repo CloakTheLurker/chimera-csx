@@ -5258,3 +5258,38 @@ the Client.Common tests are 719 in all: 716 passed, 1 failed
 `work.journal` filesystem failure) and 2 skipped. The GUI test program was
 again not run to the end on this desktop (it blocks on its own dialogs
 there), so that half is not measured this round.
+
+## MCP: smaller things an agent asked for (2026-12-10, upstream ed50f989, issue 571)
+
+From the request's list of small, frequent costs: `status` leaves the
+controls' names out unless `controls` is asked for (they are in `controls`,
+and status is the call an agent makes most); `screenshot` takes a `region`
+to crop and `pixels` to answer colours as #RRGGBB, with `image` false
+sending no picture; `advance_until` with `length` stops on the first frame
+any byte of a range changes; and `diff_memory` goes to two frames and lists
+the runs of bytes that changed between them (read_memory stops at 4096
+bytes). In the window `diff_memory` moves the machine as `search_steps`
+does, and the engine reads the bytes (`ce_mcp_diff_memory`). A diff's
+answered frames are the frame this session can tell the machine is on, for
+the reason search_steps' are (cc15df81's port).
+
+Not done, as upstream: `inputs_read`, which controls a game read. A core
+says that it read its input (its input poll callback), not which control,
+so Chimera cannot tell; it would need a new declaration from the cores.
+
+Measured here: the engine builds for Linux and Windows and `test_mcp`
+passes; the witness is 127 ok and 1 failed (`E:core-working`, the known
+`/mnt/c` compile-cache timeout). The MCP legs pass in the window, the
+runner and the windowless server with the new checks: a crop is those
+pixels of the whole picture, three pixels' colours are theirs and no
+picture is sent, a region past the edge is refused; the diff of RAM
+between frames 10 and 30 is exactly what two reads differ in, leaving the
+machine on frame 30; `advance_until` with length 4096 stops on the first
+frame RAM changes, and a range with an op but "changed" is refused; status
+has no names unless asked. The C# solution builds, and the Client.Common
+tests are 719 in all: 716 passed, 1 failed
+(`AHistoryFromASessionThatDidNotFinishIsNotTrusted`, the known Windows
+`work.journal` filesystem failure; one run also charged its cleanup to the
+next test in the class, and a rerun was at 716 again) and 2 skipped. The
+GUI test program was again not run to the end on this desktop (it blocks
+on its own dialogs there), so that half is not measured this round.

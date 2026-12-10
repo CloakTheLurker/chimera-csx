@@ -2416,6 +2416,11 @@ CE_API void ce_mcp_answer(ce_session *s, uint64_t id, const char *text, int32_t 
  * and the frame (valid until the next call on this thread). The machine's
  * thread. */
 CE_API int32_t ce_mcp_search_step(ce_session *s, int32_t step, const char *arguments_json, const char **answer_out);
+/* diff_memory in the frontend (issue 571): phase 0 on frame_a keeps the range
+ * the arguments name, phase 1 on frame_b answers the bytes that changed. 1
+ * done, 0 refused; answer_out the answer's text or why (valid until the next
+ * call on this thread). The machine's thread. */
+CE_API int32_t ce_mcp_diff_memory(ce_session *s, int32_t phase, const char *arguments_json, const char **answer_out);
 /* 1 when the agent's program cancelled a call the frontend is running (issue
  * 693): it no longer waits for the answer. A call that moves the machine
  * (seek, advance_until, capture_series, run_lua's frames) asks between frames

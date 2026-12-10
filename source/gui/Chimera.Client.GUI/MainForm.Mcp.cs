@@ -58,6 +58,13 @@ namespace Chimera.Client.GUI
 		private (Queue<(int Frame, string FilterJson)> Steps, List<string> Answers, int Done)? _mcpSearchSteps;
 
 		/// <summary>
+		/// diff_memory (issue 571): the call, frame_b and its arguments, and whether frame_a
+		/// is done, while the playback position moves between them (<see cref="_mcpSeek"/>).
+		/// Null when none is running.
+		/// </summary>
+		private (ulong Id, int FrameB, string Arguments, bool First)? _mcpDiff;
+
+		/// <summary>
 		/// The engine's freeze count (ce_session_freeze_changes) as this window last read or wrote
 		/// it, and the session it belongs to (issue 571). While freezes are being read back or
 		/// written from the Cheats list, the list's own Changed events must not echo back.
@@ -397,6 +404,7 @@ namespace Chimera.Client.GUI
 						_mcpSeek = null;
 						_mcpPictures = null;
 						_mcpSearchSteps = null;
+						_mcpDiff = null;
 						return;
 					}
 					if (!seek.Until || !EngineMcp.ConditionMet(session)) return;
@@ -406,6 +414,30 @@ namespace Chimera.Client.GUI
 				if (window is null || !active || movie is not ITasMovie tasMovie)
 				{
 					EngineMcp.Answer(session, seek.Id, "The project was closed while the playback position was moving.", isError: true);
+				}
+				else if (_mcpDiff is { } diffState)
+				{
+					// frame_a: the range kept; frame_b: what changed in it (issue 571)
+					if (window.Frame != seek.Frame)
+					{
+						var interrupted = McpHostTools.SeekAnswer(window, tasMovie, seek.Frame, out _);
+						EngineMcp.Answer(session, seek.Id, interrupted, isError: true);
+					}
+					else if (!EngineMcp.DiffMemory(session, diffState.First ? 0 : 1, diffState.Arguments, out var said))
+					{
+						EngineMcp.Answer(session, seek.Id, said, isError: true);
+					}
+					else if (diffState.First)
+					{
+						_mcpDiff = (diffState.Id, diffState.FrameB, diffState.Arguments, false);
+						window.SeekTo(diffState.FrameB);
+						_mcpSeek = (seek.Id, _mcpAsked.Start, _mcpAsked.Frame, false);
+						return;
+					}
+					else
+					{
+						EngineMcp.Answer(session, seek.Id, said, isError: false);
+					}
 				}
 				else if (_mcpSearchSteps is { } stepsState)
 				{
@@ -470,6 +502,7 @@ namespace Chimera.Client.GUI
 				_mcpSeek = null;
 				_mcpPictures = null;
 				_mcpSearchSteps = null;
+				_mcpDiff = null;
 			}
 			if (!EngineMcp.Pending) return;
 			McpChimera chimera = new(this);
@@ -501,6 +534,12 @@ namespace Chimera.Client.GUI
 					if (tool == "screenshot" && arguments.Contains("\"with_lua\""))
 					{
 						McpAnswerShownPicture(id);
+						continue;
+					}
+					// diff_memory: to frame_a, keep the range, to frame_b, answer what changed (issue 571)
+					if (tool == "diff_memory")
+					{
+						if (McpBeginDiffMemory(id, window, arguments)) return;
 						continue;
 					}
 					// search_steps: seek, filter, seek, filter... answered when the last step is done (issue 571)
@@ -679,6 +718,32 @@ namespace Chimera.Client.GUI
 				6 => Cheat.CompareType.LessThanOrEqual,
 				_ => Cheat.CompareType.None,
 			};
+
+		/// <summary>
+		/// diff_memory (issue 571): the playback position starts to frame_a; the call is
+		/// answered in <see cref="ServiceMcp"/> once frame_b's comparison is done. True when
+		/// begun; false when refused (already answered).
+		/// </summary>
+		private bool McpBeginDiffMemory(ulong id, IMcpWindow? window, string arguments)
+		{
+			var movie = MovieSession.Movie;
+			if (window is null || !movie.IsActive() || movie is not ITasMovie tasMovie)
+			{
+				EngineMcp.Answer(McpSession, id, window is null
+					? "TAStudio is not open, so the playback position cannot be moved."
+					: McpHostTools.NoMovie, isError: true);
+				return false;
+			}
+			if (!McpHostTools.DiffMemoryFrames(tasMovie, arguments, out var frameA, out var frameB, out var why))
+			{
+				EngineMcp.Answer(McpSession, id, why, isError: true);
+				return false;
+			}
+			_mcpDiff = (id, frameB, arguments, true);
+			window.SeekTo(frameA);
+			_mcpSeek = (id, _mcpAsked.Start, _mcpAsked.Frame, false);
+			return true;
+		}
 
 		/// <summary>
 		/// search_steps (issue 571): the plan is read, the playback position starts to the first

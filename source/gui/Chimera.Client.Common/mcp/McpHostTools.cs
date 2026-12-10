@@ -745,6 +745,34 @@ namespace Chimera.Client.Common
 			return true;
 		}
 
+		/// <summary>
+		/// diff_memory (issue 571): frame_a and frame_b, each between 0 and the movie's
+		/// length. False with why. The window seeks to frame_a, the engine keeps the
+		/// range (EngineMcp.DiffMemory phase 0), then to frame_b where it answers.
+		/// </summary>
+		public static bool DiffMemoryFrames(ITasMovie movie, string argumentsJson, out int frameA, out int frameB, out string why)
+		{
+			frameA = frameB = 0;
+			why = "";
+			JObject arguments;
+			try
+			{
+				arguments = JObject.Parse(argumentsJson);
+			}
+			catch (JsonException)
+			{
+				why = "The arguments are not a JSON object.";
+				return false;
+			}
+			var length = movie.InputLogLength;
+			if (!Number(arguments, "frame_a", 0, length, null, out frameA) || !Number(arguments, "frame_b", 0, length, null, out frameB))
+			{
+				why = $"'frame_a' and 'frame_b' must be between 0 and the movie's length, {length}.";
+				return false;
+			}
+			return true;
+		}
+
 		/// <summary>The answer to a seek, once the window has stopped moving: where the machine is now, and the movie's length.</summary>
 		public static string SeekAnswer(IMcpWindow window, ITasMovie movie, int asked, out bool isError)
 		{

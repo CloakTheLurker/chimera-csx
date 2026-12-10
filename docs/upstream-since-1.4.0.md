@@ -781,3 +781,167 @@ asks "Start Chimera again?" and exits 64. Not here: 80d37d8a, the test of the
 Qt window's view model. Not proved: the Yes clicked in a window, a real core
 linked low, a real graphics card for #650, and macOS. No package was fetched,
 and this batch changed neither the roster nor the cores sets.
+
+## The eleventh batch: upstream after the tenth (2026-12-10)
+
+Upstream main is efc71ad9 (2026-12-10), 54 commits after 80d37d8a, where the
+tenth batch's table stops: 40 changes and 14 merges. Main was not rebased.
+Upstream's roster is unchanged at 81, the same as this fork's, and no commit
+here touches `official-cores.json` or the README's table. This fork's
+miniBox submodule is at 469befb4; the batch moves it to 2eb33d64, eight
+commits: five around an aarch64 long double leaving the x18 register alone,
+two making a guest breakpoint stop the core rather than Chimera (#761), and
+the zip64 Export Save Data (#788). Nothing was ported, built or run for this
+reading, and no package was fetched.
+
+### The short answer
+
+- **Engine candidates: three.** 2504693e (#759) marks the history epoch where
+  a restore lands, before the core is told of it, so what a core writes on
+  hearing of a restore (QEMU frees and allocates its heap) is in the delta
+  of the frames after it; without it a later restore through those deltas
+  builds a machine that never existed, and QEMU's malloc crashes. This
+  fork's `greenzoneLoaded` does not mark it either, so the fault is
+  reachable here. dfe9d9ef (#770) and 4ef75138 (#772) are kept-pictures
+  performance (a reused block, packing buffer kept); this fork's
+  `kept_pictures.hpp` is identical to upstream's parent, and its test is
+  here. 5c277e1c's engine half (a core window's file written as `.part`
+  until its answer has no error, #788) has no consumer here - core windows
+  do not exist in this window - and its zip64 half is the miniBox kit's
+  Export Save Data window, which this window likewise ignores; both ride
+  on the submodule bump below.
+- **The submodule: one bump.** 469befb4 to 2eb33d64, eight commits. The
+  breakpoint and x18 fixes are host and guest-toolchain fixes any core
+  built here benefits from; the zip64 kit window is ignored here. Previous
+  bumps landed with the feature that needed the guest side; this one would
+  be on its own merits, at the owner's word.
+- **An MCP batch candidate: one large commit.** 30941b34 (#731, owner
+  decided 2026-12-09) adds `get_pixels` (the frame's raw pixels as base64
+  or in a shared-memory block, carried on seek/status/advance_until/
+  load_branch answers with `follow`), a window `draw` tool over the
+  picture, controls by name with analog values in `set_input`/`try_input`
+  and axis ranges from `controls`, and `ce_mcp_on_call` so a sleeping
+  frontend wakes when a call comes in. The engine parts port as the other
+  MCP batches did; `draw` is C# window work beside Lua's canvas; the wake
+  is one export and a `BeginInvoke` in this window's loop. It is the only
+  new-tool batch here, and it is the owner's to take.
+- **Window candidates, each small in C#.** bba97de3 (#775: `client.speedmode`
+  sets the person's persisted speed here too, through
+  `ClickSpeedItem` into `Config.SpeedPercent`); d994e18d (#768: the clock
+  throttle resets its timetable to now when more than the catch-up behind,
+  the same lines in this fork's `Throttle.cs`); 5050e016 (#762: with
+  "allow editing hidden columns" off, a held key on a hidden column is not
+  recorded here either); e98e072f (#786: a "keep playing after loading a
+  branch" TAStudio setting, off first); 67142c14 (#766: branch screenshots
+  can keep the window's picture with its OSD, which this fork's branch
+  screenshots and `CaptureLua` make a small C# change); 7ebe07f1 (#757:
+  Capture Mouse with nothing bound says how to bind it). 8191cbaf (#757,
+  the mouse wheel bound as a one-frame press) is bigger: Controller
+  Config's boxes, wheel over the picture, presses recorded, and the two
+  binding names accepted by the package rules - a batch of its own.
+- **Portable docs: two.** 7f746ea1 (#748) says a stick's Y axis is negative
+  pushed up in `docs/porting-a-core.md` and `docs/new-core.md`, both of
+  which this fork has. 3b435e3e (#774) only measures status calls during
+  playback; its note belongs in `docs/mcp-server.md` if taken.
+- **Already here: one.** c4e8c7f1 (#739's follow-up, no estimated time
+  until a replay speed is measured): this fork's long-seek question
+  already gives no time, there being no measured-speed export here.
+- **Skip: the rest.** The Qt window and its tests (the menu batch #755,
+  #756, #767, the tooltip and stacking fixes, dialog width #764, shared
+  key combinations #754's Qt half and its design record, the picture
+  lock/copy and performance-core commits #771, #773, #776, whose C#
+  counterparts are different code), the view-model tests (320dc395,
+  8a24ee10, efc71ad9), and the Windows-dialog focus fix 60a8004b (#747),
+  whose WinForms counterparts take focus as dialogs open. 3e6763d6's
+  performance-core affinity is Qt/`main.cpp` work with no C# counterpart
+  taken here. 5a3dda76 is upstream's CI script, which this fork does not
+  have; 32b9fb0f is its macOS release job's meson install, for the next
+  time this fork's workflows are touched.
+
+### The forty commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| efc71ad9 | fix(tests): a save is seen as done only when the file can be read again | skip (Qt view-model test) |
+| 32b9fb0f | ci(macos): the Intel jobs get meson from pipx and keep the runner's tools | skip for now (this fork's workflows differ; macOS note) |
+| 5c277e1c | fix(engine): Export Save Data writes a file of any size, and a failed one leaves no file (#788) | engine half has no consumer here (core windows); zip64 rides the miniBox bump |
+| 8a24ee10 | fix(tests): the crash tests copy the recovery folder only when no write is in progress | skip (Qt view-model test) |
+| e98e072f | feat(tastudio): an option keeps the game playing after a branch loads (#786) | portable (a TAStudio setting) |
+| 779c32a5 | test(mcp): the agent test opens get_pixels' block as each system does (#731) | with 30941b34 if taken |
+| 8bbae776 | build(minibox): Windows on ARM's breakpoint is reported as one (#761) | in (the submodule bump) |
+| 30941b34 | feat(mcp): a program of its own gets the picture as pixels, draws over it and sets analog controls (#731) | MCP candidate (owner's) |
+| 4ef75138 | perf(engine): the kept-pictures helper packs with room it keeps (#772) | portable (engine) |
+| f8258d43 | perf(ui): the window draws from the picture's own pixels, not a copy (#776) | skip (Qt view model) |
+| 49dcbf93 | perf(ui): the window's picture is made outside the lock it is read with (#771) | skip (Qt view model) |
+| dfe9d9ef | perf(engine): a kept picture is copied into a block used before (#770) | portable (engine) |
+| c4e8c7f1 | fix(ui): a branch's load says no time until a replay speed is measured (#739) | already here (no time is given) |
+| 3d487a46 | build(minibox): a core's breakpoint stops the core, not Chimera (#761) | in (the submodule bump) |
+| 7f746ea1 | docs(cores): a stick's Y axis is negative pushed up, said where a core binds it (#748) | portable (docs) |
+| d15480e2 | fix(ui): the render thread's cores variable is declared for the Windows build too (#773) | skip (Qt) |
+| 3ca31ba2 | build(minibox): an aarch64 core's long double code leaves x18 alone | in (the submodule bump) |
+| 4e23d40e | fix(ui): the render thread's asked cores is kept outside main (#773) | skip (Qt) |
+| 320dc395 | test(vm): a branch load's frame is waited for, not read once | skip (test) |
+| 3b435e3e | docs(mcp): status calls during playback were measured to cost no frames (#774) | docs only |
+| 3e6763d6 | feat(ui): Chimera's busy threads run on the processor's performance cores (#773) | skip (Qt main) |
+| bba97de3 | fix(ui): a Lua script's speed is not kept as the person's speed (#775) | portable (C#) |
+| fcaa154c | test(qt): the menu choices test hands each click to the row's own window (#767) | skip (Qt test) |
+| 5a3dda76 | ci: Qt's folder is made before aqt unpacks into it, so two unpacks don't race | skip (no such script here) |
+| 9630bb79 | test(qt): the menu choices test clicks a row as a person does, and checks it acted (#767) | skip (Qt test) |
+| 67142c14 | feat(tastudio): branch screenshots can show the OSD (#766) | portable (C#) |
+| 16e4f6a6 | docs(design): the owner accepted the throttle's four-frame catch-up (#768) | with d994e18d if taken |
+| d994e18d | fix(ui): the clock throttle costs a machine that cannot keep up nothing (#768) | portable (C#) |
+| 3c782e27 | fix(qt): a menu's choice clicked while it is ticked stays ticked (#767) | skip (Qt) |
+| 262f3291 | fix(qt): a dialog that says one thing is as wide as its text, in the middle of its window (#764) | skip (Qt) |
+| 5050e016 | fix(ui): a key held while recording is recorded, even when its column is hidden (#762) | portable (C#) |
+| 8191cbaf | feat(ui): the mouse wheel can be bound, a notch a one-frame press (#757) | portable, larger (C# and the package rules) |
+| 7ebe07f1 | fix(ui): Capture Mouse with nothing bound says how to bind the mouse (#757) | portable (text) |
+| 2504693e | fix(engine): what a core writes when told of a restore is kept with the frames after it (#759) | engine candidate |
+| eb194dfa | docs(design): the owner decided the rule for shared key combinations (#754) | skip (Qt record) |
+| 6818383c | fix(qt): a menu opens in front of the window it was opened from, every time (#755) | skip (Qt) |
+| f1ad2264 | fix(qt): a tooltip over a menu's row shows whole, beside the row (#756) | skip (Qt) |
+| 7bbbb4e7 | fix(ui): a key combination goes to the window in front, then to the main window (#754) | skip (Qt shortcut owners) |
+| 4026205e | fix(tests): the menu prompts test is defined on Linux only | skip (test) |
+| 60a8004b | fix(ui): a window opened from a menu has its box ready to type in (#747) | skip (Qt focus) |
+
+### What the larger commits change
+
+- **2504693e, a restore's writes (#759).** `StateHistory::landed` opens the
+  epoch where a restore lands, called first in `greenzoneLoaded`, before
+  the core is told anything; a delta is still taken only on the stretch's
+  last frame. The synth core's `StateLoaded` can count the loads it hears
+  of on a page no frame writes (`countLoads`, through its Mailbox), and a
+  new witness leg `E:state-loaded` holds the fix. This fork's
+  `greenzoneLoaded` (session.cpp) tells the core first and marks no epoch
+  there; its history opens the epoch at the next advance, as upstream's
+  did. Porting is `landed()` in the history, one call in
+  `greenzoneLoaded`, the synth setting and the leg.
+- **30941b34, pixels for a program of its own (#731).** `get_pixels` reads
+  the frame's pixels engine-side (`mcp_pixels.cpp`), as base64 text or
+  into a named shared-memory block with a 64-byte header, and with
+  `follow` every answer that lands on a frame carries the picture.
+  `draw` draws over the window's picture with the Lua gui code. Input by
+  name with analog values reaches `set_input`/`try_input` (and
+  `set_buttons` refuses an out-of-range axis), and `controls` gains each
+  axis's range, from `sessionAxisRange` over the package's declared axes
+  (this fork's AxisSpec has the same min/max). `ce_mcp_on_call` wakes a
+  sleeping frontend when a call comes in. Each part has a C# counterpart
+  here except the wake's `BeginInvoke`; the shared-memory block is
+  Windows named mapping here, POSIX shm there.
+- **5c277e1c, Export Save Data (#788).** The zip64 writing is miniBox's
+  kit window, ignored here; the engine's `.part` move is
+  `ce_session_window_file`, whose only caller here would be a core window,
+  which this window does not host. Nothing in this fork calls it today.
+- **The kept-pictures pair (#770, #772).** One reused block for a kept
+  picture's copy, and packing through a buffer kept open; both in
+  `kept_pictures.hpp` with their tests, identical here to upstream's
+  parent.
+
+### Not proved
+
+This was a reading of the 40 commits against this fork's files on
+2026-12-10; nothing was ported, built or run for it, and no package was
+fetched. The numbers in the larger commits are upstream's measurements on
+their machines (the QEMU project at 500 MHz, the #731 speeds, the zip64
+sizes). Which of the candidates are taken, and whether the miniBox bump
+and the #731 batch are the owner's, are decisions for the owner; the
+roster is unchanged either way.

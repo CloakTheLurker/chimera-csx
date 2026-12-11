@@ -2,12 +2,15 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.IO;
 using System.Linq;
 
 using Chimera.Client.Common;
 using Chimera.Common;
+using Chimera.Display;
 using Chimera.Emulation.Common;
 using Chimera.Emulation.Common.Engine;
 using Chimera.Emulation.Common.Waterbox;
@@ -72,6 +75,21 @@ namespace Chimera.Client.GUI
 		private readonly Dictionary<string, (byte[] Bytes, int Frame, int LagCount, bool IsLag)> _mcpSnapshots = [];
 		private int _mcpSnapshotCount;
 		private IntPtr _mcpSnapshotSession;
+
+		/// <summary>
+		/// draw (issue 731): what an agent has drawn over the picture, as prepared shapes. The kept ones stay
+		/// until cleared; the frame ones go when the machine is on another frame, as a script's drawing does.
+		/// Display only: nothing drawn is part of the machine, the movie or the game's picture.
+		/// </summary>
+		// a font for draw's text: a fresh one each time, because the renderer disposes the fonts
+		// it is handed when it clears its draw list (ImGui2DRenderer.ClearGCHandles), as GuiApi assumes
+		private static Font AgentFont(int size) => new(FontFamily.GenericMonospace, Math.Max(size, 1), FontStyle.Regular, GraphicsUnit.Pixel);
+		// the format draw's text is drawn with: a null format is refused by the drawing library (<see cref="IGuiApi"/> pixel text passes its own)
+		private static readonly StringFormat McpAgentTextFormat = new(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces };
+		private readonly List<JObject> _mcpAgentKept = [];
+		private readonly List<JObject> _mcpAgentFrame = [];
+		private long _mcpAgentFrameAt = -1;
+		private IntPtr _mcpAgentSession;
 
 		/// <summary>
 		/// The engine's freeze count (ce_session_freeze_changes) as this window last read or wrote
@@ -574,6 +592,12 @@ namespace Chimera.Client.GUI
 						if (McpBeginSearchSteps(id, window, arguments)) return;
 						continue;
 					}
+					// draw: shapes over the picture, display only (issue 731)
+					if (tool == "draw")
+					{
+						McpDoDraw(id, arguments);
+						continue;
+					}
 					text = McpHostTools.Run(active ? movie as ITasMovie : null, window, tool, arguments, out isError, chimera);
 				}
 				catch (Exception ex)
@@ -756,6 +780,194 @@ namespace Chimera.Client.GUI
 			}
 		}
 
+		/// <summary>
+		/// draw (issue 731): the shapes the engine checked (a prepared step: shapes, keep, clear, frame),
+		/// kept until cleared or for the frame they were drawn on. The most kept at once is 10000 in each
+		/// list; a program that keeps a shape every frame loses its oldest.
+		/// </summary>
+		private void McpDoDraw(ulong id, string argumentsJson)
+		{
+			const int mostKept = 10000;
+			JObject step;
+			try
+			{
+				step = JObject.Parse(argumentsJson);
+			}
+			catch (JsonException)
+			{
+				EngineMcp.Answer(McpSession, id, "The arguments are not a JSON object.", isError: true);
+				return;
+			}
+			if (McpSession != _mcpAgentSession)
+			{
+				_mcpAgentSession = McpSession;
+				_mcpAgentKept.Clear();
+				_mcpAgentFrame.Clear();
+				_mcpAgentFrameAt = -1;
+			}
+			if (step["clear"] is { Type: JTokenType.Boolean } clearFlag && (bool) clearFlag!)
+			{
+				_mcpAgentKept.Clear();
+				_mcpAgentFrame.Clear();
+				// shapes already queued on the surface would still be drawn once: clear it (scripts redraw next pass)
+				DisplayManager.ClearApiSurfaces();
+			}
+			var frame = step["frame"] is { Type: JTokenType.Integer } at ? (long) at! : -1;
+			// shapes of a frame the machine has left are gone
+			if (frame != _mcpAgentFrameAt) _mcpAgentFrame.Clear();
+			_mcpAgentFrameAt = frame;
+			var keep = step["keep"] is { Type: JTokenType.Boolean } keepFlag && (bool) keepFlag!;
+			var drawn = 0;
+			if (step["shapes"] is JArray shapes)
+			{
+				foreach (var shape in shapes.OfType<JObject>())
+				{
+					(keep ? _mcpAgentKept : _mcpAgentFrame).Add(shape);
+					drawn++;
+				}
+			}
+			var dropped = 0;
+			foreach (var part in new[] { _mcpAgentKept, _mcpAgentFrame })
+			{
+				if (part.Count <= mostKept) continue;
+				dropped += part.Count - mostKept;
+				part.RemoveRange(0, part.Count - mostKept);
+			}
+			ApplyMcpAgentShapes();
+			var answer = new JObject
+			{
+				["drawn"] = drawn,
+				["kept"] = _mcpAgentKept.Count,
+				["this_frame"] = _mcpAgentFrame.Count,
+				["frame"] = frame,
+			};
+			if (dropped > 0) answer["dropped_oldest"] = dropped;
+			EngineMcp.Answer(McpSession, id, answer.ToString(Formatting.None), isError: false);
+		}
+
+		/// <summary>
+		/// Puts what an agent drew on the picture (issue 731), over what Lua scripts draw, on the core's
+		/// surface: called at each render, and when shapes are added, so a paused machine shows them at once.
+		/// Shapes for a frame the machine has left are dropped first, as a script's are.
+		/// </summary>
+		private void ApplyMcpAgentShapes()
+		{
+			if (_mcpAgentKept.Count is 0 && _mcpAgentFrame.Count is 0) return;
+			// what was drawn goes with the server (issue 731)
+			if (EngineMcp.State is EngineMcp.ServerState.Stopped)
+			{
+				_mcpAgentKept.Clear();
+				_mcpAgentFrame.Clear();
+				DisplayManager.ClearApiSurfaces();
+				return;
+			}
+			if (Emulator.IsNull()) return;
+			// another machine: what was drawn on the last one's picture goes
+			if (McpSession != _mcpAgentSession)
+			{
+				_mcpAgentSession = McpSession;
+				_mcpAgentKept.Clear();
+				_mcpAgentFrame.Clear();
+				_mcpAgentFrameAt = -1;
+				return;
+			}
+			var now = (long) Emulator.Frame;
+			if (_mcpAgentFrame.Count > 0 && now != _mcpAgentFrameAt) _mcpAgentFrame.Clear();
+			if (_mcpAgentKept.Count is 0 && _mcpAgentFrame.Count is 0) return;
+			I2DRenderer renderer;
+			try
+			{
+				renderer = DisplayManager.GetApi2DRenderer(DisplaySurfaceID.EmuCore);
+			}
+			catch (Exception)
+			{
+				return;
+			}
+			foreach (var shape in _mcpAgentKept) DrawAgentShape(renderer, shape);
+			foreach (var shape in _mcpAgentFrame) DrawAgentShape(renderer, shape);
+		}
+
+		private static int AgentInt(JObject shape, string name)
+			=> shape[name] is { Type: JTokenType.Float or JTokenType.Integer } v ? (int) Math.Round((double) v!) : 0;
+
+		private static Color? AgentColor(JObject shape, string name)
+		{
+			if (shape[name] is not { Type: JTokenType.String } s || (string) s! is not { Length: 9 } text) return null;
+			try
+			{
+				var value = Convert.ToUInt32(text.Substring(1), 16);
+				return Color.FromArgb((int) (value >> 24), (int) (value >> 16) & 0xFF, (int) (value >> 8) & 0xFF, (int) value & 0xFF);
+			}
+			catch (Exception)
+			{
+				return null;
+			}
+		}
+
+		private void DrawAgentShape(I2DRenderer renderer, JObject shape)
+		{
+			try
+			{
+				var x = AgentInt(shape, "x");
+				var y = AgentInt(shape, "y");
+				switch ((string?) shape["k"])
+				{
+					case "line":
+						if (AgentColor(shape, "line") is { } lineColor)
+							renderer.DrawLine(lineColor, x, y, AgentInt(shape, "x2"), AgentInt(shape, "y2"));
+						break;
+					case "rect":
+					{
+						var w = Math.Max(AgentInt(shape, "w"), 0);
+						var h = Math.Max(AgentInt(shape, "h"), 0);
+						// filled whole, then the outline over it: an inset fill (GuiApi's) fills nothing of a 1x1 pixel
+						if (AgentColor(shape, "fill") is { } fill) renderer.FillRectangle(fill, x, y, w, h);
+						if (AgentColor(shape, "line") is { } stroke) renderer.DrawRectangle(stroke, x, y, w + 1, h + 1);
+						break;
+					}
+					case "ellipse":
+					{
+						var w = Math.Max(AgentInt(shape, "w"), 0);
+						var h = Math.Max(AgentInt(shape, "h"), 0);
+						if (AgentColor(shape, "fill") is { } fill) renderer.FillEllipse(fill, x, y, w, h);
+						if (AgentColor(shape, "line") is { } stroke) renderer.DrawEllipse(stroke, x, y, w + 1, h + 1);
+						break;
+					}
+					case "text":
+					{
+						var text = (string?) shape["text"] ?? "";
+						var size = shape["size"] is { Type: JTokenType.Integer } s ? (int) (long) s! : 12;
+						var fore = AgentColor(shape, "color") ?? Color.White;
+						var back = AgentColor(shape, "back");
+						if (back is { } backColor)
+						{
+							using var bmp = new Bitmap(1, 1);
+							using var g = Graphics.FromImage(bmp);
+							using var measure = AgentFont(size);
+							var measured = g.MeasureString(text, measure).ToSize();
+							renderer.FillRectangle(backColor, x, y, measured.Width + 2, measured.Height);
+						}
+						if (shape["outline"] is { Type: JTokenType.Boolean } outline && (bool) outline!)
+						{
+							var edge = back ?? Color.Black;
+							for (var dx = -1; dx <= 1; dx++)
+								for (var dy = -1; dy <= 1; dy++)
+								{
+									if (dx is 0 && dy is 0) continue;
+									renderer.DrawString(text, AgentFont(size), edge, x + dx, y + dy, McpAgentTextFormat, TextRenderingHint.SingleBitPerPixelGridFit);
+								}
+						}
+						renderer.DrawString(text, AgentFont(size), fore, x, y, McpAgentTextFormat, TextRenderingHint.SingleBitPerPixelGridFit);
+						break;
+					}
+				}
+			}
+			catch (Exception)
+			{
+				// one shape that cannot be drawn does not stop the rest
+			}
+		}
+
 		/// <summary>snapshot (issue 571): the machine as it is now, in memory, by an id.</summary>
 		private void McpDoSnapshot(ulong id, IMcpWindow? window)
 		{
@@ -909,7 +1121,9 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		private void McpAnswerShownPicture(ulong id)
 		{
-			if (HeadlessMode.Enabled || Emulator.IsNull() || _presentationPanel.Control.IsDisposed)
+			// no HeadlessMode check: a --headless run here still shows its window (it only suppresses
+			// dialogs), so its picture can be captured; without a window there is no MainForm to ask
+			if (Emulator.IsNull() || _presentationPanel.Control.IsDisposed)
 			{
 				EngineMcp.AnswerPicture(id, null, "{}");
 				return;

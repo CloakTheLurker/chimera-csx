@@ -120,9 +120,11 @@ Looking:
 | Tool | What it does |
 | --- | --- |
 | `status` | Core, game, frame, movie length, picture size, frame rate, whether changes are allowed, whether the core has stopped, and with `controls` the names of the controls plugged in (left out unless asked since issue 571: the call an agent makes most is shorter without them). In the window also: the project's file and whether it is saved, whether the machine is paused, the speed measured, the project's files with their paths, and each firmware file in use with its path and where it was found (the project's own, a file chosen for the core before, or the Firmware folder). |
-| `controls` | The machine's buttons and axes by name, with each axis's rest value. |
+| `controls` | The machine's buttons and axes by name, with each axis's rest value and range (`min` and `max`, as its package declares them; issue 731). |
 | `get_input` | The movie's input over a range of frames. With `with_polled: true` (issue 709; off when left out, and the answer is then as it was before issue 691) it also has `polled`, one value for each line (issue 691): `false` for a frame the core called a lag frame, `true` for one it did not, `null` not known. What a lag frame is, is the core's to say. Most cores mean the game did not read its input there, so input written there changes nothing; some mean a frame that drew no new picture, and a setting of the core may choose (Dolphin's Lag frames setting is "picture" unless changed, and its "controller" marks almost no frame). Chimera passes on what the core says. The engine notes it for every frame of the movie it runs, a seek's replay too, and forgets it from an edited frame on. So `null` means the frame has not run in this session since its input, or an earlier frame's, last changed, or that the core cannot say. A project opened on the saved states of an earlier run starts with `null`, and a seek may load a saved state instead of running the frames; `advance_until` from before them runs them. With and without a window. |
 | `screenshot` | The picture of the current frame as a PNG, optionally scaled down, with whether it is blank: its commonest colour and how much of it that colour covers (one colour over 99% or more is blank). `region` crops it first; `pixels` answers the colours of the pixels named, as #RRGGBB, and with `image` false no picture is sent (issue 571). With `layers` `with_lua` the window answers it: the picture as the person sees it, with the padding a script asked for and everything Lua draws, at the game's own pixels, and the padding on each side said. With no window shown it is refused. |
+| `get_pixels` | The current frame's raw pixels, every pixel four bytes (red, green, blue, alpha, or blue first with `format` `bgra`), as base64 text or written into a named block of shared memory (issue 731; see "A program of your own" below). `region` crops it. With `follow` true, every answer that lands on a frame also carries the picture. |
+| `draw` | Draws text, lines, rectangles, boxes, ellipses and pixels over the picture, with a colour as `"#RRGGBB"`, `"#AARRGGBB"`, a number or `""` for none; gone on the next frame unless `keep`, and `clear` takes it all away (issue 731). Display only: it is in no picture `get_pixels` or `screenshot` gives, but it is in `screenshot` with `layers` `with_lua`. Window only. |
 | `list_memory` | The memory domains and address buses, with sizes. |
 | `read_memory` | Bytes or typed values at an address. |
 | `registers` | The CPU registers, where the core gives them, with the roles the core names (`pc`, `sp`, `flags`, and a segment and its base on a segmented processor). `names` reads only those asked for, a role among them; an unknown name is refused with the names the core has (issue 571). |
@@ -162,7 +164,7 @@ Changes:
 | `trace_cpu` | The core's own trace of the instructions it runs, played aside and put back the same way; lines holding `filter` only when asked, up to `max_lines` (issue 571). |
 | `advance_until` | Plays the movie forward until a memory value or a property meets a condition (equal, greater, changed, ...) and stops on that frame. With `length`, "changed" watches that many bytes and stops when any of them changes: the frame something starts to move, with no byte known yet (issue 571). It stops at the movie's end or after `max_frames` otherwise, and says which. Every frame in between is played, not skipped by a saved state, so it stops on the first frame to meet the condition and the frames it played are the frames that ran (2026-12-01). |
 | `diff_memory` | Goes to frame_a, then to frame_b, as `seek` does, and lists each run of bytes of a range that changed between them, what it was and what it became; up to 16 MiB, the first 200 runs. It leaves the machine on frame_b. |
-| `set_input` | Replaces the input from a frame on, one line a frame as `get_input` returns them, in printable ASCII. Past the movie's end it adds frames, starting at most 100000 frames past it. With `with_polled: true` (issue 709) its answer has `polled` for the lines written, as `get_input` gives it (`null` until the machine runs them with their new input), and `polled_before`, the same just before the edit, which shows the lines that went on lag frames (issues 691 and 709). |
+| `set_input` | Replaces the input from a frame on, one line a frame as `get_input` returns them, in printable ASCII. Or `inputs`: each frame's controls by name (`buttons`, and analog `axes` with their values), every control not named released or at rest; a value outside an axis's range is refused (issue 731). Past the movie's end it adds frames, starting at most 100000 frames past it. With `with_polled: true` (issue 709) its answer has `polled` for the lines written, as `get_input` gives it (`null` until the machine runs them with their new input), and `polled_before`, the same just before the edit, which shows the lines that went on lag frames (issues 691 and 709). |
 | `set_buttons` | Presses or releases buttons, and sets axes, by name over a range of frames. Controls not named keep what they had. Like `set_input` it starts at most 100000 frames past the movie's end. A movie made with an older package may not have a column for a control (its LogKey does not name it): without a window the control is added to the movie, a column on every line; with the window the call is refused and says which control. |
 | `press_buttons` | Presses buttons on a schedule: each press its buttons, its frame (or so many frames from the frame the machine is on) and how long it is held. All of it is written into the input as one step; buttons not named keep what they had. |
 | `capture_series` | Plays the movie and takes a picture on each of `count` frames, `every` frames (or seconds of the machine's own time) apart. Past the movie's end empty frames are added first, one step. Each picture says whether it is blank; with `folder` each is also written there as a PNG at its own size, and a file already there stops the series before it starts. |
@@ -220,6 +222,300 @@ The same will be done for finding firmware in the user's Firmware folder when th
 - **Editing the past behaves as it does by hand.** Changing input before the current frame drops the saved states after it, as any TAStudio edit does.
 - **Errors are the engine's own words.** A core that stopped, a refused write, a frame that does not exist are tool errors with the engine's text.
 
+## A program of your own (issue 731)
+
+The server is not only for AI agents. Any program that starts
+`chimera-mcp` and writes the same lines can drive Chimera: a bot that
+searches for a route, a learning program, a tool with windows of its own.
+Issue 731 asked for what BizHawk's external tools have for that: the picture
+fast enough to look at every frame, drawing over it, and every analog
+control. The owner decided on 2026-12-09 that the MCP server gives these,
+not a new way to load code into Chimera (a plugin). Such a program is always
+a program of its own, in its own process; Chimera never runs it.
+
+### The picture as pixels
+
+`get_pixels` answers the frame the machine is on as raw pixels: `width`,
+`height`, `stride` (the bytes of a row), `format` and `frame`. Each pixel is
+four bytes, red, green, blue and alpha (`format` `bgra`: blue, green, red,
+alpha), rows from the top, alpha always 255. `region` gives a part only.
+Two ways:
+
+- `transport` `base64` (the usual): the pixels are in the answer, as base64
+  text in `data`. Simple, and it works anywhere a program can read the
+  answers, but every pixel travels as text through two pipes.
+- `transport` `shared_memory`: the pixels are written into a block of shared
+  memory on the same computer, and the answer says where: `name`, `size`,
+  `offset` (where the rows start) and `sequence`. Only those few numbers
+  travel. The block is made once, for the largest picture the core declares,
+  and kept until the server stops (without a window, until `chimera-mcp`
+  ends); a picture larger than it gets a new block under a new name, so a
+  program reopens the block when the name changes. It is the computer's
+  own: a file under `/dev/shm` on Linux, a named mapping on Windows, POSIX
+  shared memory on macOS, open to the same user only. As with the pipe,
+  nothing here is a network.
+
+The block starts with 64 bytes that say what is in it, every number
+little-endian:
+
+| Offset | Size | What |
+| --- | --- | --- |
+| 0 | 8 | `CHIMPIX1` |
+| 8 | 4 | the header's size, 64: where the rows start |
+| 12 | 4 | the block's size |
+| 16 | 8 | the sequence: odd while a picture is being written, even once it is whole, 2 more each time |
+| 24 | 8 | the frame the picture is of |
+| 32 | 4 each | width, height, stride |
+| 44 | 4 | `RGBA` or `BGRA` |
+| 48 | 4 | the bytes of the picture |
+
+A picture is written only while a call is being answered, so a program that
+reads after the answer has it whole: the header's sequence is the answer's.
+A program that reads at other times reads the sequence, the rows and the
+sequence again, and keeps the rows only when both are the same even number.
+
+**One call a frame.** `get_pixels` with `follow` true also says: from now
+on, every answer that lands the machine on a frame - `status`, `seek`,
+`advance_until`, `load_branch` - writes the picture as this call asked and
+carries its facts as `pixels`, as `watch` makes them carry values. So a
+`seek` one frame on is the step and the look in one call. `follow` false
+ends it, and so does stopping the server.
+
+On Linux and macOS a block's name outlives the program that made it until
+it is removed. Chimera removes it when the server stops and when Chimera or
+`chimera-mcp` ends, but one that is killed leaves it behind (in `/dev/shm`
+on Linux) until the computer restarts.
+
+### Drawing over the picture
+
+`draw` puts the program's own text, lines, rectangles, boxes (by two
+corners), ellipses and pixels over the picture in the window, in the
+machine's pixels as a Lua script's `gui` drawing is, drawn on the same
+surface by the same renderer, over what scripts draw. Colours are `"#RRGGBB"`, `"#AARRGGBB"`, a
+number `0xAARRGGBB` as Lua's, or `""` for none. What is drawn goes when the
+machine moves to another frame, as a script's does, unless it is drawn with
+`keep`; `clear` takes everything away, and so does stopping the server. At most 10000 shapes are kept of
+each kind; past that the oldest go, and the answer says how many.
+
+It is for the person watching only. Nothing drawn is part of the machine,
+the movie or the game's picture: `get_pixels` and `screenshot` do not have
+it; `screenshot` with `layers` `with_lua` does, as it has a script's drawing. With no window
+(`chimera-mcp --cores`) there is nothing to draw on, and `draw` is not
+offered. A graph of the program's own is a list of lines; a picture of its
+own is not offered yet (Lua's `gui.drawImage` takes a file).
+
+### Every control, frame by frame
+
+`set_input` takes `inputs`, one object a frame, in place of the movie's
+lines: `{"buttons": ["P1 A"], "axes": {"P1 X": -64, "P1 Trigger": 200}}`.
+Every control not named is released, or at rest. Analog controls are
+whatever the core's package declares as axes - sticks, triggers, a mouse's
+movement, paddles - by the names `controls` gives, which also gives each
+one's rest value and range. A value outside the range is refused and the
+range said. `try_input` takes the same `inputs` (the last one held for the
+frames after it), and `set_buttons` sets axes over a range of frames as it
+always did, now checked the same way.
+
+### Threads
+
+Nothing is needed in Chimera for a program's worker threads: the program is
+its own process and runs as many threads as it likes. What it must keep in
+order is its own conversation with `chimera-mcp`: one line out, one line
+back, as in the example. Calls may be sent from several threads at once
+(`chimera-mcp` runs each on a thread of its own, see "A slow call does not
+hold up the others"), but the machine runs one call at a time between two
+frames, so a second call only waits for the first.
+
+### An example: a bot's loop
+
+In Python, the program starts `chimera-mcp`, asks for the picture through
+shared memory with every step, and then, frame after frame, reads pixels,
+decides, writes the frame's input and steps on. It works on the project
+open in the window, whose server must be started with "Allow the agent to
+make changes" ticked (`set_input` and `seek` change the movie). Without a
+window, give `chimera-mcp` `--cores`, `--work` and `--files`, call
+`open_game` first, and leave out `draw`.
+
+```python
+import json, subprocess
+from multiprocessing import shared_memory
+
+chimera = subprocess.Popen(["/path/to/chimera/dll/chimera-mcp"], stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE, text=True, bufsize=1)
+sent = 0
+
+
+def send(method, params):
+    global sent
+    sent += 1
+    chimera.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent, "method": method, "params": params}) + "\n")
+    chimera.stdin.flush()
+    return json.loads(chimera.stdout.readline())["result"]
+
+
+def call(tool, **arguments):
+    result = send("tools/call", {"name": tool, "arguments": arguments})
+    text = result["content"][0]["text"]
+    if result["isError"]:
+        raise RuntimeError(text)
+    return json.loads(text)
+
+
+send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "my bot", "version": "1"}})
+frame = call("status")["frame"]
+shot = call("get_pixels", transport="shared_memory", follow=True)
+block = shared_memory.SharedMemory(name=shot["name"])  # Python 3.13 and later: add track=False
+while frame < 10000:
+    if shot["name"] != block.name:  # a larger picture got a new block
+        block = shared_memory.SharedMemory(name=shot["name"])
+    at = shot["offset"] + 50 * shot["stride"] + 100 * 4  # the pixel at x 100, y 50
+    red, green, blue = block.buf[at], block.buf[at + 1], block.buf[at + 2]
+    right = green > 128  # the bot's decision
+    call("set_input", frame=frame, inputs=[{"buttons": ["P1 Right"] if right else [], "axes": {}}])
+    call("draw", shapes=[{"kind": "text", "x": 2, "y": 2, "text": "right" if right else "wait", "color": "#FFFF00"}])
+    shot = call("seek", frame=frame + 1)["pixels"]
+    frame += 1
+```
+
+Before Python 3.13, on Linux and macOS, Python's `SharedMemory` removes a
+block it opened when the program ends, as if it had made it, and Chimera's
+next picture then has nowhere to go. Call
+`multiprocessing.resource_tracker.unregister(block._name, "shared_memory")`
+after opening it, or use 3.13's `track=False`. Without Python, the block is
+`/dev/shm/<name>` on Linux, opened with `shm_open("/<name>")` on macOS,
+and `OpenFileMapping` of `<name>` on Windows.
+
+### How fast
+
+Measured on 2026-12-09 on jaffanator01 (Ubuntu 24.04 in a container, no
+graphics card in use: Dolphin drew with its software renderer) with a
+Python client like the one above, in steps a second; each line is 300
+steps (Dolphin 60):
+
+| Picture | Where | `get_pixels` base64 | `get_pixels` shared memory | `seek` a frame on with the picture, base64 | the same, shared memory | `set_input` and `seek`, shared memory | `seek` alone |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 128x120 (synthetic core) | no window | 327 | 872 | 352 | 1167 | 1401 | 1566 |
+| 256x224 (Snes9x) | no window | 121 | 966 | 95 | 303 | 230 | 313 |
+| 640x448 (Dolphin, GameCube) | no window | 26 | 345 | 21 | 74 | 57 | 8 to 47 |
+| 128x120 (synthetic core) | window | 148 | 205 | 115 | 80 | 46 | 55 |
+| 256x224 (Snes9x) | window | 69 | 199 | 51 | 65 | 41 | 48 |
+| 640x480 (Dolphin) | window | 14 | 192 | 12 | 65 | 40 | 50 |
+
+So with shared memory the picture costs about what the step costs without
+it: without a window a bot runs about as fast as the core does, and in the
+window at 40 to 65 frames a second, whatever the picture's size. Base64
+falls with the picture's size (26 a second at 640x448). The window was
+shown offscreen, drawn by a software renderer; on a desktop with a
+graphics card it was not measured. Runs differ by up to a third from one
+to the next (the machine is shared), and Dolphin's own speed varied the
+most. A picture of 1920x1080 was not measured: no core here drew one
+without a graphics card.
+
+The engine also wakes the window when a call comes in (`ce_mcp_on_call`),
+instead of the window looking sixty times a second; upstream's window then
+gave 205 `get_pixels` a second through shared memory where it had given 62,
+and 46 bot steps where it had given 21. This window looks on every pass of
+its run loop either way, so the wake is registered here but that gain was
+not measured in this window.
+
+### What it still cannot do that BizHawk's external tools can
+
+BizHawk loads an external tool into its own process, as a .NET library with
+a window inside BizHawk, and calls it every frame (ApiHawk). Chimera does
+not load anyone's code (owner, 2026-12-09), so:
+
+- The program asks and Chimera answers; Chimera does not call the program
+  on every frame while the machine plays by itself. A program that wants
+  every frame steps the machine (`seek` a frame on), and each step is a
+  round trip between two processes. `resume` plays at full speed, but
+  nothing is sent to the program while it does.
+- No callbacks reach the program when memory is read, written or run, or
+  when a frame starts or ends. `trace_memory` plays frames aside and lists
+  what touched an address, after the fact; live callbacks are Lua's
+  (`event.onmemorywrite` and the others).
+- Input goes through the movie: `set_input` writes it, and `try_input`
+  plays it without writing it. There is no `joypad.set` that holds for the
+  next frame only while the movie plays on; Lua's `joypad.set` has that.
+- The program's window is its own, not one docked in Chimera's Tools menu.
+- `draw` has text, lines, rectangles, boxes, ellipses and pixels; Lua's
+  `gui` also has polygons, curves, pie slices and pictures from files.
+- No sound: nothing gives the program the machine's audio.
+
+## Where the code lives
+
+- **In the engine (C++):** the protocol, the pipe, the list of tools, the log,
+  and every tool that only needs the machine: memory, registers, properties,
+  pictures, RAM search, conditions. This part is the same with and without a
+  window.
+- **In the window:** the dialog, and the tools that must go through
+  TAStudio so the person sees them and can undo them: input edits, seeking,
+  branches, markers. They call the same editing functions the piano roll
+  itself calls.
+- **How a call runs in the window.** A thread in the engine reads the pipe.
+  The window's main loop asks the engine once per pass whether a call is
+  waiting, and the engine wakes it when one comes in (`ce_mcp_on_call`,
+  issue 731: it used to look sixty times a second, which cost a program
+  that calls once a frame up to 16 ms a call); the engine answers the calls it can itself and hands the others to
+  the interface. So every call runs on the thread that runs the machine,
+  between two frames, never beside it. One call runs at a time. A call that
+  arrives while another runs waits for it; when the one running has run for
+  10 seconds (a `capture_series` of many frames), the call waiting is
+  answered at once that Chimera did not run it and which call it is still
+  running; and any call that has waited 25 seconds (a dialog is open, say) is
+  answered "Chimera is busy" (issue 693: such a call used to wait until the
+  agent's program gave up on it).
+- **A slow call does not hold up the others** (issue 693). `chimera-mcp`
+  answers what is not a tool call (`ping`, `tools/list`) at once, and runs
+  each tool call on a thread of its own, so a call still running holds no
+  other line back; its answer, an error too, goes to the agent's program
+  when it ends. Before, it answered one line at a time: a `capture_series`
+  that ran for 138 seconds and then failed was given up on by the agent's
+  program after 60, and every call after it, `status` too, waited behind it
+  until each was given up on in turn.
+- **A call the agent's program gives up on is stopped.** Its program sends
+  `notifications/cancelled`; `chimera-mcp` stops waiting, sends no answer
+  (as the protocol asks), and tells the window, which does not run the call
+  if it has not begun. A call that moves the machine (`seek`,
+  `advance_until`, `capture_series`, `search_steps`, `diff_memory`) is
+  stopped where it is, between two frames. Others, such as `try_input`, the
+  traces and `run_lua`, run to their end. The log says so.
+- **A long call says it is still running**, to an agent's program that asked
+  for progress (a `progressToken`): `notifications/progress` every 10
+  seconds, with the seconds it has run. Some programs wait longer for a call
+  that does.
+- **Without a window** the machine is `chimera-mcp`'s own and runs one call
+  at a time: a call that waits 25 seconds for it is answered that the
+  machine is busy. A call the agent cancels while it waits is not run; one
+  already running there runs to its end.
+- **Nothing system-specific.** No tool names a system, a control or a core.
+  Names are whatever the opened core declares.
+
+## One place that opens a project
+
+The steps from a project to a running machine (check that every file is found
+and matches its hash, check the core against the one the project names, check
+the files against the core's slots, build the list of files the core sees,
+start the machine with the project's settings) were written twice: in
+`chimera-run.cpp` and in the window. The server would have been a third.
+
+They are now one engine call, `ce_session_open_project` (engine.h;
+docs/project.md, "One place starts the machine"). `chimera-run` and the
+window use it, the two copies are gone, and the server will use it too.
+
+The same will be done for finding firmware in the user's Firmware folder when
+the windowless mode needs it; today only the interface knows how.
+
+## Rules of the design
+
+- **Few round trips.** Every call costs the agent time and money. That is
+  why ranges are taken in one call, why `advance_until` and `watch` exist,
+  and why a picture is sent only when asked for.
+- **Small answers.** Memory reads and search results have a size limit and
+  say when they were cut. Pictures can be scaled down.
+- **Editing the past behaves as it does by hand.** Changing input before the
+  current frame drops the saved states after it, as any TAStudio edit does.
+- **Errors are the engine's own words.** A core that stopped, a refused
+  write, a frame that does not exist are tool errors with the engine's text.
 ## Without a window
 
 An agent can also work with no Chimera running at all. Started with a cores folder, `chimera-mcp` reaches no window: it opens a machine of its own, in its own process.

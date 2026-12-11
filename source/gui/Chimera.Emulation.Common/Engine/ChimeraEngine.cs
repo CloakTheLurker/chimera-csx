@@ -710,6 +710,10 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_mcp_pending();
 
+		/// <summary>Asks to be woken on the server's thread each time a call comes in (issue 731); a null pointer for none. See EngineMcp.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract void ce_mcp_on_call(IntPtr wake, IntPtr context);
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_mcp_service(IntPtr session, IntPtr log, long frame, string? hostStatusJson,
 			ref ulong idOut, ref IntPtr toolOut, ref IntPtr argumentsOut);

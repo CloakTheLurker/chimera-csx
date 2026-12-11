@@ -2190,6 +2190,9 @@ namespace Chimera.Client.GUI
 				return;
 			}
 
+			// what an agent drew over the picture (issue 731), over what Lua drew
+			ApplyMcpAgentShapes();
+
 			// nothing is loaded, so the screen shows whatever the idle screen is
 			// set to, and the null core's own frame when that is off
 			var idle = IdleVideo();
@@ -2458,6 +2461,9 @@ namespace Chimera.Client.GUI
 		}
 		public BitmapBuffer CaptureLua()
 		{
+			// what an agent drew over the picture (issue 731) is part of the window's picture here too:
+			// the offscreen render flushes the surface, so put the shapes on it first
+			ApplyMcpAgentShapes();
 			var bb = DisplayManager.RenderOffscreenLua(_currentVideoProvider);
 			bb.DiscardAlpha();
 			return bb;

@@ -21,16 +21,37 @@ namespace Chimera.Emulation.Common.Engine
 			Connected = 2,
 		}
 
+		[System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+		private delegate void McpCallCame(IntPtr context);
+
+		// the delegate must outlive the call it was handed to: the engine calls it from its own thread
+		private static readonly McpCallCame WakeCallback = _ => WakePending = true;
+
+		/// <summary>A call came in since the loop last looked (issue 731). Set on the server's thread; read and cleared on the loop's.</summary>
+		public static volatile bool WakePending;
+
 		/// <summary>Starts the server. False with the engine's reason when it cannot be started.</summary>
 		public static bool Start(out string error)
 		{
 			var reason = IntPtr.Zero;
 			var ok = ChimeraEngine.Instance.ce_mcp_start(ref reason) is not 0;
 			error = ok ? "" : ChimeraEngine.PtrToStringUtf8(reason) ?? "the server could not be started";
+			if (ok)
+			{
+				// a call coming in wakes this window (issue 731): in upstream's window that ends the loop's
+				// wait at once; here the loop already looks every pass, so the flag is the record of the wake
+				WakePending = false;
+				ChimeraEngine.Instance.ce_mcp_on_call(System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(WakeCallback), IntPtr.Zero);
+			}
 			return ok;
 		}
 
-		public static void Stop() => ChimeraEngine.Instance.ce_mcp_stop();
+		public static void Stop()
+		{
+			ChimeraEngine.Instance.ce_mcp_on_call(IntPtr.Zero, IntPtr.Zero);
+			ChimeraEngine.Instance.ce_mcp_stop();
+			WakePending = false;
+		}
 
 		/// <summary>A name for this program's pipe (ce_mcp_name); null for none. Takes effect at the next start.</summary>
 		public static void SetName(string? name) => ChimeraEngine.Instance.ce_mcp_name(name);

@@ -389,6 +389,19 @@ ECL_EXPORT int      InputWasRead(void)   { die_if_armed(3, "InputWasRead"); retu
  * delta send, and the re-send after a state load - under every witness run. */
 ECL_EXPORT void SetRenderingEnabled(int on) { g_render = on != 0; }
 
+/* An analog control's value, set before each frame. The synthetic game reads
+ * none, so the values are only kept: the export is here so that a package
+ * made from this one may declare analog controls (the engine refuses axes a
+ * core cannot take). Invisible, and in no state, like the callback above.
+ * They are the hidden domain "Axes" (below), which the property "Axes" reads
+ * when the axesProperty setting is on: the witness checks through it that
+ * the values an agent gives reach the core (issue 731). */
+ECL_INVISIBLE static int32_t g_axes[8];
+ECL_EXPORT void SetAxis(int32_t index, int32_t value)
+{
+	if (index >= 0 && index < 8) g_axes[index] = value;
+}
+
 /* Palette-resolved presentation for the frontend's IVideoProvider (the raw
  * palette-index framebuffer is what the witness hashes; this is display only). */
 ECL_INVISIBLE static uint32_t g_read;  /* pictures handed over while drawing, this session: in no state */
@@ -425,9 +438,10 @@ ECL_EXPORT int GetVideoHeight(void) { return FB_H; }
  * StateLoaded heard of (above), filled in whenever it is asked for. The
  * pictures read are what tell a frame that was read from
  * one that was only run (leg E:settle-probe, --settle-probe-unseen). Domain
- * 3, "Watched", is that page, hidden too. */
-#define MD_COUNT 4
-static const char *const md_names[MD_COUNT] = { "RAM", "VRAM", "Mailbox", "Watched" };
+ * 3, "Watched", is that page, hidden too. Domain 4, "Axes", hidden, is the
+ * analog controls' values as SetAxis last set them (above). */
+#define MD_COUNT 5
+static const char *const md_names[MD_COUNT] = { "RAM", "VRAM", "Mailbox", "Watched", "Axes" };
 ECL_INVISIBLE static uint8_t g_mailbox[28];
 
 ECL_EXPORT int GetMemoryDomainCount(void) { return MD_COUNT; }
@@ -450,6 +464,7 @@ ECL_EXPORT uint8_t *GetMemoryDomainPtr(int i) {
 		return g_mailbox;
 	}
 	if (i == 3) return g_watchedPage;
+	if (i == 4) return (uint8_t *)g_axes;
 	return 0;
 }
 
@@ -458,6 +473,7 @@ ECL_EXPORT int64_t GetMemoryDomainSize(int i) {
 	if (i == 1) return FB_W * FB_H;
 	if (i == 2) return sizeof g_mailbox;
 	if (i == 3) return 4096;
+	if (i == 4) return sizeof g_axes;
 	return 0;
 }
 
@@ -778,7 +794,7 @@ ECL_EXPORT const char *GetGameProperties(void)
 		snprintf(g_propsNow + at, sizeof g_propsNow - at, "] }");
 		return g_propsNow;
 	}
-	return "{ \"properties\": ["
+	static const char fixed[] = "{ \"properties\": ["
 		"{ \"name\": \"Status\", \"domain\": \"RAM\", \"offset\": 0, \"type\": \"u8\", \"group\": \"Game\","
 		" \"values\": { \"0\": \"Playing\", \"1\": \"Won\", \"2\": \"Lost\" },"
 		" \"description\": \"Every test rom's result byte\" },"
@@ -806,6 +822,13 @@ ECL_EXPORT const char *GetGameProperties(void)
 		"{ \"name\": \"Letter\", \"domain\": \"Mailbox\", \"offset\": 0, \"type\": \"string\", \"length\": 4, \"group\": \"Test\","
 		" \"description\": \"What the core left in its mailbox\" }"
 		"] }";
+	/* with the axesProperty setting on, the analog controls' values too (issue 731) */
+	ECL_INVISIBLE static char withAxes[sizeof fixed + 160];
+	if (wbx_setting_long("axesProperty", 0) == 0) return fixed;
+	if (!withAxes[0])
+		snprintf(withAxes, sizeof withAxes, "%.*s, { \"name\": \"Axes\", \"domain\": \"Axes\", \"offset\": 0, \"type\": \"s32\","
+			" \"count\": 8, \"stride\": 4, \"group\": \"Test\" }] }", (int)(sizeof fixed - 4), fixed);
+	return withAxes;
 }
 
 /* A movie made elsewhere, as this core reads it (engine.h, ce_import_movie):

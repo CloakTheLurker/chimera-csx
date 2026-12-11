@@ -503,6 +503,25 @@ CLOCKPY
 			else
 				report "E:mcp:windowless" FAIL "agent rc=$lrc (see work/mcp-windowless/agent.log)"
 			fi
+
+			# ANALOG CONTROLS (issue 731): a copy of the synthetic core that
+			# declares two stick axes, a trigger and a mouse axis, and names
+			# what it was given as a property. Each frame's values written by
+			# name must be in the movie's lines and reach the core, frame by
+			# frame; a value outside an axis's range is refused.
+			adir="$work/mcp-analog"
+			rm -rf "$adir" && mkdir -p "$adir/cores" "$adir/games" "$adir/work"
+			cp "$here/roms/gridWalker.testrom" "$adir/games/"
+			python3 "$here/analog-package.py" "$epkg" "$adir/cores/synth-analog.chimeraCore" \
+				> "$adir/package.log" 2>&1
+			timeout 120 python3 "$here/mcp-analog.py" "$chimera_mcp" "$adir/games/gridWalker.testrom" \
+				--cores "$adir/cores" --work "$adir/work" --files "$adir/games" > "$adir/agent.log" 2>&1
+			arc=$?
+			if [ "$arc" -eq 0 ] && [ -s "$adir/cores/synth-analog.chimeraCore" ]; then
+				report "E:mcp:analog" PASS "analog values an agent gives by name are in the movie and reach the core frame by frame; out of range is refused"
+			else
+				report "E:mcp:analog" FAIL "agent rc=$arc (see work/mcp-analog/agent.log)"
+			fi
 		fi
 
 		# A PACKAGE WHOSE DECLARATIONS CANNOT BE READ says which file and what

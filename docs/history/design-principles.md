@@ -5581,3 +5581,56 @@ fails, as it should. The full Client.Common suite is 729 tests: 726
 passed, 1 failed (the known Windows `work.journal` filesystem failure),
 2 skipped. The C# solution builds. Not tried: turning a real wheel over
 the picture in the window on this desktop.
+
+## A program of its own gets the picture as pixels, draws over it, and sets analog controls (2026-12-10, upstream 30941b34, issue 731)
+
+The owner decided on 2026-12-09 that a tool such as a bot drives Chimera
+through the MCP server, not through a plugin system (issue 731).
+
+- get_pixels: the current frame's raw pixels, RGBA or BGRA, as base64
+  text or written into a named block of shared memory whose name the
+  answer gives (a 64-byte header: size, frame, a sequence number). With
+  follow, every answer that lands on a frame (seek, status,
+  advance_until, load_branch) carries the picture, so one call steps and
+  looks. In the window, in chimera-run and in chimera-mcp --cores.
+- draw (window): text, lines, rectangles, boxes, ellipses and pixels over
+  the picture, drawn on the same surface as Lua's gui drawing, gone on the
+  next frame unless kept, display only.
+- set_input and try_input take each frame's controls by name ('inputs'),
+  analog values included; controls gives each axis's range; a value
+  outside it, or wider than a movie line holds, is refused (set_buttons
+  too).
+- The engine wakes the window when a call comes in (ce_mcp_on_call)
+  instead of looking 60 times a second.
+- docs/mcp-server.md: the block's layout, a Python bot loop, what
+  BizHawk's external tools can do that this cannot, the speeds.
+
+Divergences in this window: draw is applied in Render() on the core's
+surface (DisplaySurfaceID.EmuCore) through the same 2D renderer Lua's gui
+draws with, rather than by handing shapes to a separate overlay painter;
+the shapes are kept here as prepared JSON and re-applied each render, with
+frame shapes dropped when the machine's frame moves and everything dropped
+when the server stops or another machine is open. That renderer disposes
+the fonts it is handed when it clears its draw list, so draw's text makes a
+fresh font for every string it queues, as GuiApi does; a cached or disposed
+font throws (then crashes) at the next flush. Clearing also clears the
+surface, or shapes already queued would be drawn once more. A carried
+picture (`follow`) on a host answer names machineFrame rather than the
+session frame, because the session frame lags this window's frontend
+seeks; the direct get_pixels path keeps the frame it was given. Screenshot
+with layers with_lua no longer refuses a --headless run here: that mode
+still shows this window (it only suppresses dialogs), so the run has a
+picture to capture, where upstream's refusal is for no window at all. The
+wake is registered (EngineMcp sets a flag on the server's thread) but this
+window's run loop already looks every pass - its throttle sleeps at most
+15 ms - so upstream's measured gain (62 to 205 get_pixels a second in its
+window) is not claimed here. The engine-side merge keeps this fork's
+set_input polled handling (editLines over the prepared step, which the
+inputs path also builds) where upstream's patch assumed its own.
+
+Measured here: the witness gains the analog leg (a renamed synth package
+declaring four axes, the core's new Axes domain and property, values by name
+in the movie and at the core frame by frame, out-of-range refused) and the
+agent test gains the pixel, follow and draw checks; with named axis values
+dropped on the way into the movie the analog leg fails, as it should. The
+full witness and Client.Common results are in the commit.

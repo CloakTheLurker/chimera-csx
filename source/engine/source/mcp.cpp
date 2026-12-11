@@ -384,6 +384,37 @@ const McpTool kTools[] = {
 	  "\"max_lines\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":5000,\"description\":\"500 when left out.\"}"
 	  "},\"additionalProperties\":false}",
 	  true, false },
+	{ "trace_open",
+	  "Opens the window's Trace Logger: the window that shows the lines a core traces as it runs (one line per "
+	  "instruction, where the core offers tracing). Answers 'open' true. Refused where the open core offers no "
+	  "tracing, or no core is open. Window only: it is not listed without a window.",
+	  kNoArguments,
+	  false, true, false, true },
+	{ "trace_start",
+	  "Opens the Trace Logger if needed and starts the core tracing into it: from now on, every frame the machine "
+	  "runs sends its traced lines to that window (and to a file, if trace_logtofile named one). Answers 'logging' "
+	  "true. Refused where the open core offers no tracing. Window only.",
+	  kNoArguments,
+	  false, true, false, true },
+	{ "trace_stop",
+	  "Stops the core tracing into the Trace Logger (the window stays open, with what it kept). Answers 'logging' "
+	  "false. Refused where the Trace Logger is not open. Window only.",
+	  kNoArguments,
+	  false, true, false, true },
+	{ "trace_logtofile",
+	  "Writes every traced line to a file, in the window: with 'path', the file at that path is created or replaced "
+	  "and traced lines go there from now on (the window need not be open; it is opened, but tracing itself starts "
+	  "only with trace_start). Without 'path', the file log stops, flushing the file. Answers 'logging_to_file' and "
+	  "the path while one is open. Window only.",
+	  "{\"type\":\"object\",\"properties\":{"
+	  "\"path\":{\"type\":\"string\",\"description\":\"The file to write traced lines to. Left out: stop writing to a file.\"}"
+	  "},\"additionalProperties\":false}",
+	  false, true, false, true },
+	{ "trace_clear",
+	  "Throws away the lines buffered in the Trace Logger window (a file log's file keeps what was written). "
+	  "Refused where the Trace Logger is not open. Window only.",
+	  kNoArguments,
+	  false, true, false, true },
 	{ "advance_until",
 	  "Plays the movie forward from the frame the machine is on until a value meets a condition, and stops there. "
 	  "The value is a memory value (domain, address, type) or a game core's property. 'op' compares it with 'value'; "
@@ -686,6 +717,8 @@ const McpToolGroup kToolGroups[] = {
 	{ "list_markers", "branches" }, { "add_marker", "branches" },
 	{ "list_memory", "memory" }, { "read_memory", "memory" }, { "write_memory", "memory" }, { "registers", "memory" },
 	{ "diff_memory", "memory" }, { "trace_memory", "memory" }, { "trace_cpu", "memory" },
+	{ "trace_open", "memory" }, { "trace_start", "memory" }, { "trace_stop", "memory" },
+	{ "trace_logtofile", "memory" }, { "trace_clear", "memory" },
 	{ "set_register", "memory" }, { "watch", "memory" }, { "list_properties", "memory" },
 	{ "get_property", "memory" }, { "set_property", "memory" },
 	{ "freeze", "memory" }, { "unfreeze", "memory" }, { "list_freezes", "memory" },

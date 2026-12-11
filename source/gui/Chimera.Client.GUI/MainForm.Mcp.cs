@@ -598,6 +598,12 @@ namespace Chimera.Client.GUI
 						McpDoDraw(id, arguments);
 						continue;
 					}
+					// the Trace Logger window, scriptable: open it, start and stop the core's tracing, log to a file
+					if (tool is "trace_open" or "trace_start" or "trace_stop" or "trace_logtofile" or "trace_clear")
+					{
+						McpDoTrace(id, tool, arguments);
+						continue;
+					}
 					text = McpHostTools.Run(active ? movie as ITasMovie : null, window, tool, arguments, out isError, chimera);
 				}
 				catch (Exception ex)
@@ -965,6 +971,71 @@ namespace Chimera.Client.GUI
 			catch (Exception)
 			{
 				// one shape that cannot be drawn does not stop the rest
+			}
+		}
+
+		/// <summary>
+		/// The Trace Logger window, scriptable (for a core fork's own scripts and tests): open it, start and stop
+		/// the core's tracing into it, write the traced lines to a file, clear what it buffered. The window exists
+		/// only where the core offers tracing; opening one where it does not (or none is open) is refused, as is
+		/// working on one that is not open.
+		/// </summary>
+		private void McpDoTrace(ulong id, string tool, string argumentsJson)
+		{
+			JObject arguments;
+			try
+			{
+				arguments = JObject.Parse(argumentsJson);
+			}
+			catch (JsonException)
+			{
+				EngineMcp.Answer(McpSession, id, "The arguments are not a JSON object.", isError: true);
+				return;
+			}
+			var path = arguments["path"] is { Type: JTokenType.String } given ? (string) given! : null;
+			var opens = tool is "trace_open" or "trace_start" || tool is "trace_logtofile" && path is { Length: not 0 };
+			var logger = opens
+				? Tools.Load<TraceLogger>(focus: false)
+				: Tools.Has<TraceLogger>() ? Tools.Get<TraceLogger>() as TraceLogger : null;
+			if (logger is null)
+			{
+				EngineMcp.Answer(McpSession, id, opens
+					? "This core does not offer a trace logger, or no core is open: the Trace Logger window cannot be opened."
+					: "The Trace Logger is not open. Open it with trace_open first.", isError: true);
+				return;
+			}
+			try
+			{
+				switch (tool)
+				{
+					case "trace_open":
+						EngineMcp.Answer(McpSession, id, new JObject { ["open"] = true, ["logging"] = logger.IsLogging }.ToString(Formatting.None), isError: false);
+						break;
+					case "trace_start":
+						logger.SetLoggingEnabled(true);
+						EngineMcp.Answer(McpSession, id, new JObject { ["logging"] = logger.IsLogging }.ToString(Formatting.None), isError: false);
+						break;
+					case "trace_stop":
+						logger.SetLoggingEnabled(false);
+						EngineMcp.Answer(McpSession, id, new JObject { ["logging"] = false }.ToString(Formatting.None), isError: false);
+						break;
+					case "trace_logtofile" when path is { Length: not 0 }:
+						logger.StartFileLog(path);
+						EngineMcp.Answer(McpSession, id, new JObject { ["logging_to_file"] = true, ["path"] = path }.ToString(Formatting.None), isError: false);
+						break;
+					case "trace_logtofile":
+						logger.StopFileLog();
+						EngineMcp.Answer(McpSession, id, new JObject { ["logging_to_file"] = false }.ToString(Formatting.None), isError: false);
+						break;
+					case "trace_clear":
+						logger.ClearLines();
+						EngineMcp.Answer(McpSession, id, new JObject { ["cleared"] = true, ["open"] = true }.ToString(Formatting.None), isError: false);
+						break;
+				}
+			}
+			catch (Exception ex)
+			{
+				EngineMcp.Answer(McpSession, id, $"Chimera could not run '{tool}': {ex.Message}", isError: true);
 			}
 		}
 

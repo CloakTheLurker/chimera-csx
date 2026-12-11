@@ -257,6 +257,7 @@ namespace Chimera.Client.GUI
 			LuaImp.AddLibrary(_consoleLib);
 			LuaImp.AddLibrary(new FormsLuaLibrary(LuaImp, apiContainer, WriteToOutputWindow) { OwnerForm = (IDialogParent)MainForm });
 			LuaImp.AddLibrary(new TAStudioLuaLibrary(LuaImp, apiContainer, WriteToOutputWindow) { Tools = Tools });
+			LuaImp.AddLibrary(new TraceLuaLibrary(LuaImp, apiContainer, WriteToOutputWindow) { Tools = Tools });
 			LuaImp.AddLibrary(new GuiLuaLibrary(LuaImp, apiContainer, WriteToOutputWindow));
 			LuaImp.AddTypeToDocs(typeof(LuaCanvas));
 

@@ -153,9 +153,7 @@ namespace Chimera.Client.GUI
 		{
 			if (!on)
 			{
-				_file?.Dispose();
-				_file = null;
-				UpdateStatus();
+				StopFileLog();
 				return;
 			}
 
@@ -170,10 +168,46 @@ namespace Chimera.Client.GUI
 				return;
 			}
 
+			StartFileLog(path);
+		}
+
+		/// <summary>Whether the core is tracing into this window (the Start Logging button).</summary>
+		public bool IsLogging => _loggingButton.Checked;
+
+		/// <summary>Turns tracing on or off, as the Start Logging button does. The scriptable path (Lua's trace library, the MCP trace tools).</summary>
+		public void SetLoggingEnabled(bool on)
+		{
+			if (_loggingButton.Checked != on) _loggingButton.Checked = on;
+		}
+
+		/// <summary>Whether traced lines are also being written to a file.</summary>
+		public bool IsLoggingToFile => _file is not null;
+
+		/// <summary>
+		/// Writes traced lines to the file at <paramref name="path"/> from now on (created or replaced),
+		/// stopping any file log already running. No dialog: this is the scriptable path. Throws when
+		/// the file cannot be opened.
+		/// </summary>
+		public bool StartFileLog(string path)
+		{
+			StopFileLog();
 			_file = new StreamWriter(path) { AutoFlush = false };
 			_linesToFile = 0;
 			UpdateStatus();
+			return true;
 		}
+
+		/// <summary>Stops writing to the file, if any (flushing it).</summary>
+		public void StopFileLog()
+		{
+			if (_file is null) return;
+			_file.Dispose();
+			_file = null;
+			UpdateStatus();
+		}
+
+		/// <summary>Throws away the lines buffered on screen. Lines already written to a file stay there.</summary>
+		public void ClearLines() => Clear();
 
 		private void Clear()
 		{

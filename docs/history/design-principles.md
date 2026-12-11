@@ -5649,3 +5649,20 @@ the directory is set (on Linux the launcher's LD_LIBRARY_PATH already
 covers it, which is why only Windows was affected). Measured here: the
 1.8.0 bundle reproduced the failure, and with the rebuilt GUI assembly in
 the same bundle layout it starts.
+
+## The Trace Logger is scriptable, from Lua and from MCP (2026-12-11)
+
+A core fork (Gambatte) needs its trace going without anyone clicking the
+Trace Logger window open. The window already exists wherever a core offers
+tracing (ITraceable); what was missing is a path in. Lua gains a `trace`
+library (open, close, isopen, start, stop, islogging, logtofile, stopfile,
+clear) and the MCP server gains trace_open, trace_start, trace_stop,
+trace_logtofile and trace_clear, window tools in the memory group: open
+refuses where the core offers no tracing, the rest refuse where the window
+is not open, and logtofile takes a path instead of a dialog. The window's
+new public surface (IsLogging, SetLoggingEnabled, StartFileLog,
+StopFileLog, ClearLines) is the one path both use; answers are false or a
+refusal, never a stack trace, in the tastudio library's manner. Measured here: the witness agent gains the checks (Lua opens,
+starts, logs to a file, frames run, lines land in the file; the MCP tools
+start, stop and clear; closed-window and windowless refusals), in the
+commit.

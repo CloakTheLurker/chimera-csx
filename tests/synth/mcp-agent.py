@@ -430,9 +430,13 @@ check("follow false ends it", facts("get_pixels", follow=False).get("follow") is
 # drawing over the picture is the window's (issue 731)
 if local:
     check("draw, for a window, is not listed where there is none", "draw" not in tools)
+    check("the trace tools, window tools too, are not listed where there is none",
+          not any(name in tools for name in ("trace_open", "trace_start", "trace_stop", "trace_logtofile", "trace_clear")))
 elif not window:
     error, text, _ = call("draw", shapes=[{"kind": "pixel", "x": 1, "y": 1}])
     check("draw says it needs the window: %s" % text[:80], error and "window" in text)
+    error, text, _ = call("trace_open")
+    check("trace_open says it needs the window: %s" % text[:80], error and "window" in text)
 
 if holder:
     # the tools the movie's holder runs
@@ -1159,6 +1163,25 @@ if window and changes:
         check("clear takes away the kept ones too", cleared.get("kept") == 0 and shown_colour((75, 35)) not in ("#0000FF", None))
     else:
         facts("draw", clear=True)
+    # the Trace Logger, scriptable (Lua's trace library and the trace_* tools): open, start, log to a file, run, stop
+    ta = os.path.join(folder, "agent-trace.log")
+    opened = facts("trace_open")
+    check("trace_open opens the Trace Logger", opened.get("open") is True)
+    ran = facts("run_lua", code="return trace.isopen(), trace.islogging(), trace.start(), trace.islogging()")
+    check("Lua's trace library sees the open window and starts its logging", ran.get("results") == [True, False, True, True])
+    check("Lua's trace.logtofile opens the file without a dialog",
+          facts("run_lua", code="return trace.logtofile(%s)" % json.dumps(ta)).get("results") == [True])
+    facts("advance_until", domain="RAM", address=0xFFF, op="equal", value=999, max_frames=2)
+    ran = facts("run_lua", code="return trace.stop(), trace.stopfile(), trace.islogging()")
+    check("Lua stops the tracing and the file log", ran.get("results") == [True, True, False])
+    check("the trace file holds the core's traced lines", os.path.isfile(ta) and "R0:" in open(ta).read())
+    mstarted = facts("trace_start")
+    mstopped = facts("trace_stop")
+    check("the MCP trace tools start and stop the logging", mstarted.get("logging") is True and mstopped.get("logging") is False)
+    check("trace_clear clears the buffered lines", facts("trace_clear").get("cleared") is True)
+    check("Lua closes the Trace Logger", facts("run_lua", code="trace.close() return trace.isopen()").get("results") == [False])
+    error, text, _ = call("trace_stop")
+    check("trace_stop with no window open is refused, saying so", error and "not open" in text)
     facts("add_marker", frame=3, text="added after saving")
     error, text, _ = call("close_tastudio")
     check("a project with unsaved changes is not closed", error and "discard_unsaved" in text and facts("status").get("machine_open") is True)

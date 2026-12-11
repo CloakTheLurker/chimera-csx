@@ -111,8 +111,8 @@ namespace Chimera.Client.GUI
 
 		public static Image LogWindow => Resources.TextDoc;
 
-		/// <summary>The same picture the key-priority status bar icon has used for years.</summary>
-		public static Image KeyPriority => Resources.Both;
+		/// <summary>A key: saying what the menu is about, where the columns it used before said it badly (and what the status bar's both-keys picture now is).</summary>
+		public static Image KeyPriority => Resources.Key;
 
 		public static Image SpeedSkip => Resources.Clock;
 

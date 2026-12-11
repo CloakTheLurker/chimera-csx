@@ -38,7 +38,6 @@ namespace Chimera.Client.GUI.Properties
 		internal static readonly Lazy<Cursor> BlankCursor = new(static () => new(EmbeddedResourceStream("BlankCursor.cur")));
 		internal static readonly Bitmap BlueDown = ReadEmbeddedBitmap("BlueDown");
 		internal static readonly Bitmap BlueUp = ReadEmbeddedBitmap("BlueUp");
-		internal static readonly Bitmap Both = FeatherIcons.Image("columns");
 		internal static readonly Icon BugIcon = FeatherIcons.Icon("code");
 		internal static readonly Bitmap Bug = FeatherIcons.Image("alert-circle");
 		internal static readonly Bitmap Camera = FeatherIcons.Image("camera");
@@ -75,6 +74,7 @@ namespace Chimera.Client.GUI.Properties
 		internal static readonly Bitmap HotKeys = FeatherIcons.Image("command");
 		internal static readonly Bitmap InsertSeparator = FeatherIcons.Image("more-horizontal");
 		internal static readonly Bitmap JumpTo = FeatherIcons.Image("crosshair");
+		internal static readonly Bitmap Key = FeatherIcons.Image("key");
 		internal static readonly Bitmap KitchenSink = ReadEmbeddedBitmap("kitchensink");
 		internal static readonly Icon LightningIcon = FeatherIcons.Icon("zap");
 		internal static readonly Bitmap Lightning = FeatherIcons.Image("zap");

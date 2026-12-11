@@ -340,6 +340,10 @@ namespace Chimera.Client.GUI
 					case 'm':
 					{
 						Flush(false);
+						// a new subpath starts here: without this, the lines of the next subpath are
+						// joined to the last point of the one before, which drew stray lines across
+						// glyphs made of several pieces (maximize's corners knotted through the middle)
+						path.StartFigure();
 						var relative = command == 'm';
 						var x = Next();
 						var y = Next();

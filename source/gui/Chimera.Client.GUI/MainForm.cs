@@ -2653,7 +2653,7 @@ namespace Chimera.Client.GUI
 			{
 				default:
 				case Config.InputPriority.BOTH:
-					KeyPriorityStatusLabel.Image = Properties.Resources.Both;
+					KeyPriorityStatusLabel.Image = Properties.Resources.Key;
 					KeyPriorityStatusLabel.ToolTipText = "Key priority: Allow both hotkeys and controller buttons";
 					break;
 				case Config.InputPriority.INPUT:

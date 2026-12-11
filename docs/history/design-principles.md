@@ -5666,3 +5666,16 @@ refusal, never a stack trace, in the tastudio library's manner. Measured here: t
 starts, logs to a file, frames run, lines land in the file; the MCP tools
 start, stop and clear; closed-window and windowless refusals), in the
 commit.
+
+## Feather glyphs with several pieces are no longer joined up, and Key Priority is a key (2026-12-11)
+
+Switch to Fullscreen (maximize: four corners in one path) drew as a knot
+with lines through the middle, and Sound (volume-2) smeared at menu size:
+the Feather renderer's path handling joined each new subpath to the last
+point of the one before, because a GraphicsPath continues its current
+figure across AddLines calls. Each moveto now starts a new figure.
+Key Priority's icon was Feather's columns (two boxes), which says nothing
+about keys; menu and status bar now use Feather's key glyph, and the
+columns resource is gone. Measured here: the three icons re-rendered
+through the built assembly - corners, speaker with separate waves, and a
+key - and neighbouring multi-piece glyphs (columns, volume-x) unchanged.

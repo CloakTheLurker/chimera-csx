@@ -5634,3 +5634,18 @@ in the movie and at the core frame by frame, out-of-range refused) and the
 agent test gains the pixel, follow and draw checks; with named axis values
 dropped on the way into the movie the analog leg fails, as it should. The
 full witness and Client.Common results are in the commit.
+
+## Keeping a fixed range waits until the dll folder is on the search path (2026-12-11)
+
+The 1.8.0 Windows bundle did not start at all: "got null pointer from
+LoadLibraryW trying to load libchimera.dll ... The specified module could
+not be found". Keeping a fixed-address range (issue 652, in 1.8.0) ran as
+the first thing in SubMain and loads the engine, but SetDllDirectoryW,
+which puts the bundle's dll folder on the search path, ran after it. In a
+development tree the engine loader's walk-up fallback finds build/dll, so
+every test here passed; in the shipped layout libchimera.dll sits in dll/
+beside the executable and nothing found it. The keep now runs right after
+the directory is set (on Linux the launcher's LD_LIBRARY_PATH already
+covers it, which is why only Windows was affected). Measured here: the
+1.8.0 bundle reproduced the failure, and with the rebuilt GUI assembly in
+the same bundle layout it starts.

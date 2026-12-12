@@ -945,3 +945,93 @@ their machines (the QEMU project at 500 MHz, the #731 speeds, the zip64
 sizes). Which of the candidates are taken, and whether the miniBox bump
 and the #731 batch are the owner's, are decisions for the owner; the
 roster is unchanged either way.
+
+## The twelfth batch: upstream after the eleventh (2026-12-12)
+
+Upstream main is 414da0c9 (2026-12-12), 35 commits after efc71ad9, where the
+eleventh batch's table stops: 23 changes and 12 merges. Main was not rebased.
+Upstream's roster grows by one, to 82: the Codename Engine core (641b71ed,
+#785; a row in `official-cores.json` and in the README's table, nothing in
+`source/`), on top of the 81 both forks had. Changing this fork's roster is
+the owner's call. This fork's miniBox submodule is at 2eb33d64 (the eleventh
+batch's bump, since taken); upstream's is at d6750696, five commits on: a
+full pool of entry thunks also clearing the callee-saved registers, the
+fault frame keeping all of the guest's registers, a stored state holding
+nothing of the host process that stored it, two loads of one state giving
+the guest the same handles (Vulkan), and a macOS CI fix. Since the
+eleventh batch was written, this fork took the miniBox bump, the wheel
+binding (#757), the pixel/draw/analog batch (#731), scriptable Trace
+Logger (Lua and MCP), and cut 1.8.0 and 1.8.1. Nothing was ported, built or
+run for this reading, and no package was fetched.
+
+### The short answer
+
+- **Engine candidates: three, in two groups.** c3bb680a (#801, with
+  da806246) keeps a kept picture in bands unpacked and packed on a few
+  threads at once, and stops retrying a band worker that will not start;
+  it is performance only (the same bytes, packed faster), a medium-large
+  engine port including its new band pool and the kept-pictures test this
+  fork already has. 3c6bdc6d and 172d14cb are gpu-bridge correctness: a
+  stored state holds nothing of the host process that stored it (no host
+  handles survive in it), and two loads of one state give a core the same
+  names and handles. Both touch this fork's `gl_bridge.cpp` and tests and
+  ride the miniBox bump below; the synth checks that go with them
+  (009340d4, a state stored without drawing is the one stored drawn;
+  90783719, a Turbo seek's stored state is the one stored while playing)
+  are test candidates with them.
+- **The submodule: one bump.** 2eb33d64 to d6750696, five commits plus two
+  merges: the callee-saved thunk fix and the fault-frame registers are
+  host fixes any core benefits from, and the state and handle fixes are
+  the gpu-bridge pair's other half. On its own merits or with that pair,
+  at the owner's word.
+- **Window candidates, each small in C#.** fb76668e (#802: a long seek's
+  dialog gains Stop here - leave the machine paused on the frame reached,
+  where Cancel returns to the start; this fork's long-seek dialog and
+  Cancel Seek already exist). The #794 group (80126e83, cae7cc55,
+  d9e66ff9, 00e75aeb: a frame Turbo did not draw is drawn before a pause
+  is told, and a frame advanced by hand is drawn at any speed) is a check
+  rather than a port: this fork's run loop has the same quiet-frame shape
+  for turbo and seeking, and the hand-advance case it names is the one to
+  verify. a039a19a (opening a project over itself no longer offers its own
+  unsaved work as a crash's) is a check in this fork's project-open and
+  recovery path. 5540bec2 (#799, Locate Project Files' columns widened by
+  their headings) is a QML dialog here replaced by a WinForms list whose
+  columns already resize; nothing to take.
+- **Skip: the rest.** The Qt tooltip pair (#791), the sideways-scrolling
+  lists (#796), the piano roll's row ends (#795) and the Linux Qt build
+  (#792) are Qt items and QML; the view-model test (9db7866a) is a test;
+  5958d214 (a build folder can be anywhere, #793) is build plumbing this
+  fork's scripts do not need (they assume `build/`) plus a new check tool
+  this fork does not have.
+
+### The twenty-three commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 6ef73191 | fix(minibox): a full pool of entry thunks clears the callee-saved registers too | in (the submodule bump) |
+| a3fa591a | docs: the fault frame keeps all of the guest's registers; a kept GL context's fences | in (the submodule bump) |
+| 3c6bdc6d | fix(gpu-bridge): a state holds nothing of the host process that stored it | portable (engine + the bump) |
+| 172d14cb | fix(gpu-bridge): two loads of one state give a core the same names and handles | portable (engine + the bump) |
+| 009340d4 | feat(chimera-run): a check that a state stored without drawing is the one stored drawn | test candidate (with the gpu-bridge pair) |
+| 90783719 | fix(synth): a state a Turbo seek stores is the same as one stored while playing | test candidate (with the gpu-bridge pair) |
+| 9db7866a | fix(tests): Stop here's seek back may start from any state the first stop kept | skip (view-model test) |
+| 641b71ed | docs(cores): the Codename Engine core, for Friday Night Funkin' and its mods (#785) | owner's (the roster, 81 to 82) |
+| 00e75aeb | fix(ui): Stop here draws an undrawn frame before the pause is told, as Pause does | with the #794 group if taken |
+| d9e66ff9 | fix(ui): a frame Turbo did not draw is drawn before the pause is told (#794) | portable-check (C# run loop) |
+| da806246 | fix(engine): a band worker that will not start is not tried again forever | with c3bb680a if taken |
+| c3bb680a | perf(engine): a kept picture is kept in bands, unpacked and packed on a few threads at once (#801) | portable (engine) |
+| fb76668e | feat(tastudio): a long seek's dialog can stop the seek where it has got to (#802) | portable (C#) |
+| 5540bec2 | feat(ui): Locate Project Files' columns can be widened by their headings (#799) | skip (QML dialog) |
+| cae7cc55 | feat(ui): a pause on a frame Turbo did not draw shows that frame (#794) | portable-check (C# run loop) |
+| fc681e0f | fix(ui): a recent project's tooltip shows only when its path is cut short (#791) | skip (Qt) |
+| 2609e3e8 | fix(ui): lists whose columns are wider than them scroll sideways (#796) | skip (Qt) |
+| 41aafc0c | fix(tastudio): the piano roll's rows end where its scroll bar along the columns begins (#795) | skip (Qt item) |
+| e693b8e4 | fix(ui): a tooltip's window goes when menu closes (#791) | skip (Qt) |
+| a039a19a | fix(ui): opening a project over itself no longer offers its own unsaved work as a crash's (Windows) | portable-check (C# project open) |
+| 5958d214 | fix(build): a build folder can be anywhere, not only build/<name> (#793) | skip for now (build plumbing) |
+| f8496ef1 | fix(qt): the Linux Qt build can be the Windows build's host Qt (#792) | skip (Qt) |
+| 80126e83 | fix(session): a frame advanced by hand is drawn at any speed (#794) | portable-check (C# run loop) |
+
+The numbers in the larger commits are upstream's measurements on their
+machines. Which of the candidates are taken, and whether the miniBox bump
+and the roster change are the owner's, are decisions for the owner.

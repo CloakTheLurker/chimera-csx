@@ -5679,3 +5679,15 @@ about keys; menu and status bar now use Feather's key glyph, and the
 columns resource is gone. Measured here: the three icons re-rendered
 through the built assembly - corners, speaker with separate waves, and a
 key - and neighbouring multi-piece glyphs (columns, volume-x) unchanged.
+
+## miniBox moves to d6750696 (2026-12-12, upstream 6ef73191, a3fa591a and the gpu-bridge pair's kit side)
+
+The submodule moves from 2eb33d64 to d6750696, five commits: a full pool
+of entry thunks clears the callee-saved registers too, the fault frame
+keeps all of the guest's registers (and the host leaves none), a stored
+state holds nothing of the host process that stored it, two loads of one
+state give the guest the same handles (Vulkan), and a macOS CI fix. The
+last two are the kit side of the gpu-bridge pair ported next; the thunk
+and fault-frame fixes are host fixes every core built here benefits
+from. Measured here: miniBox's host rebuilds, the synth package rebuilds
+on the new toolchain, and the engine builds for Linux and Windows.

@@ -829,15 +829,26 @@ namespace Chimera.Client.Common
 
 		private static SessionRecord? ReadSession(string dir)
 		{
-			try
+			var path = Path.Combine(dir, SessionFile);
+			// On Windows a reader can be refused for the moment a writer (this session's own
+			// recovery thread, reopening its own project over itself) renames its new record
+			// into place, and a record that will not open reads as no record - a live session
+			// taken for a crash's (upstream a039a19a). Try again a few times there; elsewhere
+			// a read is either whole or not there, and one try is enough.
+			var tries = Chimera.Common.OSTailoredCode.IsUnixHost ? 1 : 6;
+			for (var attempt = 0; attempt < tries; attempt++)
 			{
-				var path = Path.Combine(dir, SessionFile);
-				return File.Exists(path) ? JsonConvert.DeserializeObject<SessionRecord>(File.ReadAllText(path)) : null;
+				try
+				{
+					return File.Exists(path) ? JsonConvert.DeserializeObject<SessionRecord>(File.ReadAllText(path)) : null;
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+				{
+					if (attempt + 1 >= tries) return null;
+					System.Threading.Thread.Sleep(10);
+				}
 			}
-			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-			{
-				return null;
-			}
+			return null;
 		}
 
 		private static bool IsRunning(SessionRecord session)

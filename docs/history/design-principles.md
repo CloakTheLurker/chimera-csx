@@ -5739,3 +5739,19 @@ count of pictures in a state so the witness leg (E:turbo-states) sees the
 check fail and name it. Measured here: on the synth, frames 20 and 70 are
 the same drawn and undrawn, and with `drawnInState` the check fails naming
 `g_drawnInState`, exiting with an error.
+
+## A kept picture is kept in bands (2026-12-12, upstream c3bb680a and da806246, issue 801)
+
+Showing a kept picture after a load unpacked the whole picture with zstd
+on the machine's thread (about 8 ms at 1920x1080 on the reporter's
+machine), and packing it in one piece took about 28 ms, so at 1080p the
+helper fell behind. A picture is now cut into bands of whole rows (one
+per 512 KiB, at most 8), each its own zstd frame, unpacked and packed by
+the machine's thread and a small pool of worker threads (the new
+band_pool, never more workers than processors less one, at most 7;
+packing uses at most half the processors). A picture that packs to
+almost nothing is packed again whole, as one band. A worker that will not
+start is not tried again forever (da806246). The picture shown is the
+same bytes as before; kept pictures are in memory only, so no file
+changes form. Measured here: `test_kept_pictures` passes (in the commit);
+upstream's numbers are in its commit message.

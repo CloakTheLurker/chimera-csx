@@ -329,6 +329,7 @@ engine_src = files(
   'source/engine/source/compile_sessions.cpp',
   'source/engine/source/host_machine.cpp',
   'source/engine/source/kept_pictures.cpp',
+  'source/engine/source/band_pool.cpp',
   'source/engine/source/game_properties.cpp',
   'source/engine/source/local_pipe.cpp',
   'source/engine/source/mcp.cpp',

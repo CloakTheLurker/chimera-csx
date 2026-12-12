@@ -5766,3 +5766,16 @@ the seek set off from (captured before any state the seek loads) and
 pauses there. The context menu's Cancel Seek is the go-back one too.
 Measured here: the C# solution builds; the seek paths are exercised by the
 witness's window legs in the batch gate that follows.
+
+## A frame advanced by hand is drawn at any speed (2026-12-12, upstream 80126e83, issue 794)
+
+With Turbo held or a turbo seek running, only some frames are drawn (the
+throttle's one-in-four, and none through a turbo seek), and a Frame
+Advance was counted among those frames, so advances in three left an
+earlier frame's picture on the screen. A hand advance now always draws,
+as upstream's does. The rest of the #794 group (a pause on a turbo-undrawn
+frame redraws it by replaying from the nearest stored state within 60
+frames) is not ported: this window's seek destination frame is already
+drawn (atSeekEnd), and it has no nearest-stored-state query to replay
+from at a pause; the divergence is recorded here rather than half-built.
+Measured here: the C# solution builds.

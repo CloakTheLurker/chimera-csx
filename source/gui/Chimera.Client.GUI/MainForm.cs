@@ -2965,9 +2965,13 @@ namespace Chimera.Client.GUI
 				// does not draw even those. A held Turbo key is a different thing -
 				// the person is watching to see where they are, and the throttle's
 				// one-in-four is what they are watching.
+				// a frame advanced by hand is always drawn (upstream 80126e83, issue 794): counted
+				// among the throttle's skipped draws, two advances in three would leave an earlier
+				// frame's picture on the screen
 				bool render = (_throttle.DrawNextFrame && !(IsTurboSeeking && !atTurboSeekEnd) && !(IsSeeking && _seekQuiet))
 					|| _currAviWriter?.UsesVideo is true
-					|| atSeekEnd;
+					|| atSeekEnd
+					|| frameAdvance;
 				long advanceStarted = LoopTrace.Enabled ? Stopwatch.GetTimestamp() : 0;
 				bool newFrame = Emulator.FrameAdvance(InputManager.ControllerOutput, render, renderSound);
 				ThrowIfCoreStopped();

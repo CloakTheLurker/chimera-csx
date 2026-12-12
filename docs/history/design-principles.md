@@ -5710,3 +5710,14 @@ one that declares `video.rebuildOnStateLoad` false; docs/porting-a-core.md
 says so. Measured here: `test_gl_session` passes, including two loads of
 one state handing out the same names and the same fence names, and the
 engine builds for Linux and Windows. Not tried: a real graphics card.
+
+## The synthetic core keeps its handed-out picture in no state (2026-12-12, upstream 90783719)
+
+A Turbo seek runs frames without drawing them; the synthetic core kept the
+picture it hands out in memory a state holds, so a state stored on the way
+held the last picture drawn before the seek instead of its own frame's,
+and the two states differed in the picture's bytes though the machine was
+the same. The picture buffer is now `ECL_INVISIBLE`, as upstream's is; a
+core that wants the same must do the same (docs/porting-a-core.md).
+Measured here: the synth package rebuilds; the witness gate for the batch
+follows before the push.

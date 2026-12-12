@@ -5721,3 +5721,21 @@ the same. The picture buffer is now `ECL_INVISIBLE`, as upstream's is; a
 core that wants the same must do the same (docs/porting-a-core.md).
 Measured here: the synth package rebuilds; the witness gate for the batch
 follows before the push.
+
+## chimera-run checks turbo states; the session can be put on a frame (2026-12-12, upstream 009340d4)
+
+A Turbo seek runs frames without drawing them and stores states on the
+way; a core that keeps its picture or drawing switch in state memory
+stores different bytes then, and the state history check fails. The owner
+decided (2026-12-10) that each core fixes this in its own repository and
+every core's test script checks it. `chimera-run --check-turbo-states
+<frame>[,...]` now plays a movie drawn and undrawn and compares the
+states byte for byte (`ce_session_state_difference` says where they
+differ, by address and symbol name). It needs the session put on a frame
+whose state the caller loaded: `ce_session_movie_at`, ported here without
+upstream's takeEdits/staleFrom, which this fork's greenzone capture
+resolves its own way. The synthetic core's `drawnInState` setting keeps a
+count of pictures in a state so the witness leg (E:turbo-states) sees the
+check fail and name it. Measured here: on the synth, frames 20 and 70 are
+the same drawn and undrawn, and with `drawnInState` the check fails naming
+`g_drawnInState`, exiting with an error.

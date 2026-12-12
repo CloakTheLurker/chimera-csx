@@ -91,6 +91,40 @@ Things that break them: host pointers stored in guest memory (some emulators do 
 
 A core that draws on a real card needs a third comparison, and the two above do not make it: **a run with a rewind in it against a straight run, on the card**. Play a movie straight; play it again with a state taken every few hundred frames and none loaded; play it a third time with one rewind (`chimera-run ... --gpu --greenzone 32768 --greenzone-period 300 --rewind-loop <frame>,1`). All three must end with the same machine. Compare a memory domain (`--dump <domain>=<file>`), or, for a core that has only a bus, the fingerprints `--dump <bus>=<file>` writes: eight bytes for every 64 KiB of the address space, so two files differ exactly where the machines do; `--dump '<bus>@<hex address>+<hex length>=<file>'` then gives the bytes of one place to read.
 
+**Keep the picture you hand out out of the state** (2026-12-10). With Turbo
+seek on, Chimera runs the frames of a seek without drawing them
+(`SetRenderingEnabled(0)`) and stores states on the way. If the buffer
+`GetVideoBgra` returns is ordinary guest memory, a state stored on such a
+frame holds the last picture drawn before the seek rather than its own
+frame's, and a state stored while playing holds the right one. The machine is
+the same, but the two states are not the same bytes, and TAStudio's state
+history check, which plays every frame drawn and compares whole states,
+fails on them. A drawing switch kept in ordinary memory does the same. When
+every frame drawn writes the whole picture again, declare the buffer and the
+switch `ECL_INVISIBLE`: no state holds them, and the states get smaller (the
+synthetic core's went from 155 to 94 KB). A buffer that a later frame reads
+to draw (a renderer that redraws only the rows that changed) is not only
+output: it stays in the state, and turbo must not skip writing it.
+
+**Every core's test script runs the turbo states check** (user-decided,
+2026-12-10), with the core's own test project, a movie whose picture
+changes:
+
+    chimera-run --project <p.chimeraProject> <package> --check-turbo-states <frame>[,<frame>...]
+
+It plays the movie from power-on to the last frame given, once drawing every
+frame and once drawing none (as a Turbo seek runs them), stores a state on
+each frame given, and compares the two states byte for byte. (It plays the
+movie four times in all, so that the two runs compared start from the same
+machine.) Each frame gets a line, `turbo-states frame <n>: the same` or
+`differs`, with the addresses in the guest's memory where the bytes differ
+and the names the core's symbol table gives them (`g_render (of 1 byte)`). A
+page of memory written in only one of the runs is in only one of the states,
+and is counted whole. The run exits with an error when any frame differs, so a
+core with this problem fails its own CI. Give it frames after the picture has
+changed at least once; a few hundred frames is enough for most games, and
+600 frames of a Game Boy game take about 2.5 seconds.
+
 What that comparison found in two cores (2026-10-13), each a thing to look for in a new one:
 
 - **The card's answer in the machine's memory.** An emulator that asks the real card how many pixels were visible (an occlusion query) and writes the answer when it arrives has a machine that depends on the card and on the moment. Give the made-up answer, or wait for the real one at a fixed place.

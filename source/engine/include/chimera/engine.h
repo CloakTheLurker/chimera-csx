@@ -1483,6 +1483,24 @@ CE_API int32_t ce_session_load_state(ce_session *s, const uint8_t *data, uint64_
  * unless it does not load: then the machine is not the movie's, and it is
  * (upstream e040f65d, user-decided there 2026-12-02). */
 CE_API int32_t ce_session_load_movie_state(ce_session *s, const uint8_t *data, uint64_t len);
+/* Where two states of this session's machine differ, in the guest's memory
+ * (2026-12-10): how many bytes of it differ (0 when none does), or -1 when
+ * either is not a state of this machine. A page one state holds and the
+ * other does not counts whole. `spans` (may be NULL) gets up to `span_cap`
+ * stretches of differing bytes, lowest address first, two less than 16
+ * bytes apart joined; *spans_out (may be NULL) is how many there are in all.
+ * *rest_out (may be NULL) is 1 when the states also differ outside the
+ * memory - the processor and its threads, the page map, the program break -
+ * else 0. Memory no state holds (ECL_INVISIBLE) is in neither, so it is not
+ * compared. chimera-run's --check-turbo-states uses it to say where a state
+ * stored after frames run without drawing differs from one drawn. */
+typedef struct ce_state_span
+{
+	uint64_t address;
+	uint64_t length;
+} ce_state_span;
+CE_API int64_t ce_session_state_difference(const ce_session *s, const uint8_t *a, uint64_t a_len, const uint8_t *b, uint64_t b_len,
+	ce_state_span *spans, int32_t span_cap, int32_t *spans_out, int32_t *rest_out);
 
 /* A state kept in a file. _save_state hands the whole machine over as one
  * buffer, and a frontend array cannot be more than 2 GiB; a PS3's state is
@@ -1872,6 +1890,13 @@ CE_API void ce_session_movie_record(ce_session *s, const char *mnemonics);
  * input is the caller's again, nothing is appended). */
 CE_API int32_t ce_session_movie_mode(const ce_session *s);
 CE_API int64_t ce_session_movie_length(const ce_session *s);
+/* Puts the session's counters on a frame the caller loaded itself - a state
+ * it loaded, the caller vouching it is the machine the movie makes there.
+ * The session counts from that frame, a machine the movie had left behind
+ * is no longer behind, and the frame is stored in the history so that
+ * coming back to it is a restore. For chimera-run's --check-turbo-states.
+ * 0 done; 1 there is no movie, or the frame is past its end. */
+CE_API int32_t ce_session_movie_at(ce_session *s, int64_t frame);
 /* ce_movie_log_changes of the session's movie (0 with none) */
 CE_API uint64_t ce_session_movie_changes(const ce_session *s);
 CE_API int64_t ce_session_frame(const ce_session *s);

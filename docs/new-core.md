@@ -136,6 +136,15 @@ Content: what a gate runs is named, never "the first file in the folder". What m
 
 **Windows is the same package.** The guest is one file for both systems, and the host under it is not: run the frontend gate's scenario on Windows before calling a core done. What has failed only there so far was stacks - an emulator's own coroutine stacks need `MAP_STACK`, and a fault on the page the stack pointer is in cannot be delivered.
 
+One of the core's test scripts (the core gate or the frontend gate) also runs
+the turbo states check on the core's own test project, a movie whose picture
+changes (user-decided, 2026-12-10; gates.md, "Checks every core's test script
+runs"):
+
+    chimera-run --project <p.chimeraProject> <package> --check-turbo-states <frame>[,<frame>...]
+
+
+
 ## 9. Publishing
 
 A new public repository, a place in the roster and the closing of the request are the owner's to approve. With that:

@@ -5779,3 +5779,12 @@ frames) is not ported: this window's seek destination frame is already
 drawn (atSeekEnd), and it has no nearest-stored-state query to replay
 from at a pause; the divergence is recorded here rather than half-built.
 Measured here: the C# solution builds.
+
+## A recovery record being renamed is read again on Windows (2026-12-12, upstream a039a19a)
+
+Opening the project a window has open looked in its recovery folder
+while its own recovery thread renamed a new session record into
+place; on Windows a reader can be refused at that moment, and a
+record that will not open read as no record - a live session taken
+for a crash's. `ReadSession` now tries again a few times on Windows;
+elsewhere a read is whole or not there, and one try is enough.

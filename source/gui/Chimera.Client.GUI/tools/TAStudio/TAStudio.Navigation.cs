@@ -24,6 +24,9 @@ namespace Chimera.Client.GUI
 				return;
 			}
 
+			// where this seek set off from, before any state it may load: where Cancel goes back to (issue 802)
+			_seekFromFrame = Emulator.Frame;
+
 			// Unpausing after a seek may seem like we aren't really seeking at all:
 			// what is the significance of a seek to frame if we don't pause?
 			// Answer: We use this in order to temporarily disable recording mode when the user navigates to a frame. (to avoid recording between whatever is the most recent state and the user-specified frame)

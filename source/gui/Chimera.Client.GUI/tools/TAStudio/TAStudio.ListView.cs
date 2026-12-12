@@ -96,6 +96,8 @@ namespace Chimera.Client.GUI
 		private bool MouseButtonHeld => _rightClickFrame != -1 || _leftButtonHeld;
 
 		private int _seekStartFrame;
+		/// <summary>The frame the machine was on when the current seek set off (before any state it loaded): where Cancel goes back to (upstream issue 802).</summary>
+		private int _seekFromFrame = -1;
 		private bool _pauseAfterSeeking;
 
 		/// <summary>A branch whose state could not be used, waiting for the replay that reaches its frame (upstream issue 614).</summary>
@@ -157,6 +159,20 @@ namespace Chimera.Client.GUI
 
 			RefreshDialog();
 			UpdateProgressBar();
+		}
+
+		/// <summary>
+		/// Cancel besides Stop here (upstream issue 802): the seek stops and the machine goes back to
+		/// the frame it set off from, paused there. StopSeeking alone is Stop here: it leaves the
+		/// machine on the frame the seek has reached.
+		/// </summary>
+		public void CancelSeek()
+		{
+			var backTo = _seekFromFrame;
+			StopSeeking();
+			if (backTo < 0 || backTo == Emulator.Frame) return;
+			MainForm.PauseEmulator();
+			GoToFrame(backTo);
 		}
 
 		private Bitmap ts_v_arrow_blue;

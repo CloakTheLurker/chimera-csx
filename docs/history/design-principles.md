@@ -5755,3 +5755,14 @@ start is not tried again forever (da806246). The picture shown is the
 same bytes as before; kept pictures are in memory only, so no file
 changes form. Measured here: `test_kept_pictures` passes (in the commit);
 upstream's numbers are in its commit message.
+
+## A long seek can stop here, and Cancel goes back (2026-12-12, upstream fb76668e, issue 802)
+
+The seek bar beside the status line had one button, Cancel, which stopped
+the seek where it was - upstream's Stop here, wearing Cancel's name. Now
+there are two, as upstream's dialog has: Stop here leaves the machine
+paused on the frame the seek reached, and Cancel goes back to the frame
+the seek set off from (captured before any state the seek loads) and
+pauses there. The context menu's Cancel Seek is the go-back one too.
+Measured here: the C# solution builds; the seek paths are exercised by the
+witness's window legs in the batch gate that follows.

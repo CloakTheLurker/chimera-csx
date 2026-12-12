@@ -289,13 +289,18 @@ namespace Chimera.Client.GUI
 		{
 			InitializeComponent();
 
-			// the Cancel beside a seek's bar: the same thing as Stop Seeking in the
-			// menu, where the wait is (upstream issue 595)
+			// beside a seek's bar (upstream issue 595, and 802): Cancel goes back to where the seek
+			// started from; Stop here leaves the machine paused on the frame it has reached
 			_seekCancel.Text = "Cancel";
 			_seekCancel.Visible = false;
-			_seekCancel.ToolTipText = "Stop the seek where it is";
-			_seekCancel.Click += (_, _) => StopSeeking();
+			_seekCancel.ToolTipText = "Go back to where the seek started";
+			_seekCancel.Click += (_, _) => CancelSeek();
 			TasStatusStrip.Items.Add(_seekCancel);
+			_seekStopHere.Text = "Stop here";
+			_seekStopHere.Visible = false;
+			_seekStopHere.ToolTipText = "Stop the seek where it is";
+			_seekStopHere.Click += (_, _) => StopSeeking();
+			TasStatusStrip.Items.Add(_seekStopHere);
 			if (OSTailoredCode.IsUnixHost)
 			{
 				// workaround for https://github.com/mono/mono/issues/12644

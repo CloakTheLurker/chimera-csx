@@ -31,6 +31,7 @@ namespace Chimera.Client.GUI
 		private int _seekFramesWatched;
 		private double _seekFramesPerSecond;
 		private readonly System.Windows.Forms.ToolStripButton _seekCancel = new();
+		private readonly System.Windows.Forms.ToolStripButton _seekStopHere = new();
 
 		private void UpdateProgressBar()
 		{
@@ -70,12 +71,14 @@ namespace Chimera.Client.GUI
 					: "";
 				MessageStatusLabel.Text = $"Seeking... {diff:n0} of {unit:n0} frames{about}";
 				_seekCancel.Visible = true;
+				_seekStopHere.Visible = true;
 			}
 			else
 			{
 				ProgressBar.Visible = false;
 				MessageStatusLabel.Text = "";
 				_seekCancel.Visible = false;
+				_seekStopHere.Visible = false;
 			}
 		}
 

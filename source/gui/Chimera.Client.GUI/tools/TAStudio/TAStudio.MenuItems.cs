@@ -1046,7 +1046,7 @@ namespace Chimera.Client.GUI
 
 		private void CancelSeekContextMenuItem_Click(object sender, EventArgs e)
 		{
-			StopSeeking();
+			CancelSeek();
 		}
 
 		private void BranchContextMenuItem_Click(object sender, EventArgs e)

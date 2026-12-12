@@ -5691,3 +5691,22 @@ last two are the kit side of the gpu-bridge pair ported next; the thunk
 and fault-frame fixes are host fixes every core built here benefits
 from. Measured here: miniBox's host rebuilds, the synth package rebuilds
 on the new toolchain, and the engine builds for Linux and Windows.
+
+## A state holds nothing of the host process that stored it, and two loads give a core the same names (2026-12-12, upstream 3c6bdc6d, 172d14cb)
+
+Two runs of one movie in two processes stored different states: fence
+names started from a process number and went on across loads, names taken
+in a fresh context went up to the highest this process had seen rather
+than to the restored machine's marks, a driver wrote its padding (host
+addresses) into guest structures, the Vulkan memory budget was the host
+driver's, and the sandbox's fault trampoline left host registers and a
+host return address in the guest's frame. Now the bridge counts names
+from the restored marks (the guest kit keeps the highest fence generation
+handed out among its marks), miniBox writes driver-filled structures
+member by member over zeros and answers the budget from the guest's own
+allocations, and the fault frame keeps only the guest's registers. A core
+keeps its bridge context id out of its state (`ECL_INVISIBLE`), except
+one that declares `video.rebuildOnStateLoad` false; docs/porting-a-core.md
+says so. Measured here: `test_gl_session` passes, including two loads of
+one state handing out the same names and the same fence names, and the
+engine builds for Linux and Windows. Not tried: a real graphics card.

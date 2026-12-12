@@ -534,3 +534,45 @@ fresh context is of the compatibility profile again, draws the quad again, and
 held is refused. Broken on purpose once (the profile never asked of EGL) and
 seen to fail. Not tried: a real graphics card, Windows at run time, and macOS,
 which this fork does not build.
+
+## What the bridge writes into a state is the machine's own (2026-12-12)
+
+Two runs of one movie in two processes, both drawing every frame, stored
+different states: every differing byte was something of the host process
+that the bridge or the sandbox had put into guest memory. Fixed in the
+bridge and in miniBox (the kit side of upstream 3c6bdc6d and 172d14cb):
+
+- **Names after a load (OpenGL and Vulkan).** The names taken in the fresh
+  context now go up to the restored machine's marks (the highest name of
+  each kind the state holds), not up to the highest this process has seen
+  made, which the frames after the state raise with every run. Two loads
+  of one state therefore hand a core the same names for the objects it
+  makes again, and its states after the loads agree. For Vulkan this holds
+  in a package built with miniBox's context mark, so a core is built again
+  to pick it up.
+- **Fence names (OpenGL).** The bridge hands the guest a name for each
+  fence, generation in the high half. The generations started from a
+  number taken from the process and went on counting across loads. Now the
+  guest kit keeps the highest generation handed out among its marks
+  (`CHIMERA_GL_NAME_SYNC`), and the bridge counts from 0 in a new session
+  and from the restored mark after a load, slots empty. A name in restored
+  memory is at or below the mark, so it is never a live fence. A package
+  built before keeps no such mark and gets the old numbering.
+- **Padding the driver wrote (Vulkan).** A structure without handles is
+  filled in by the driver where it lies, in guest memory, and lavapipe
+  fills `VkPhysicalDeviceProperties` by copying a whole structure of its
+  own: its padding held host stack and heap addresses. miniBox's bridge
+  now writes every structure the driver filled in again, member by
+  member, over zeros.
+- **The memory budget (Vulkan).** `VK_EXT_memory_budget` was the driver's
+  reading of the machine's memory. miniBox's bridge now answers with the
+  guest's own: what it has allocated and not freed, and the whole heap as
+  its budget.
+- **The sandbox's fault trampoline** (found with it). A guest that handles
+  its own faults runs its handler on its own stack, and the frame the host
+  built there held the host's registers and a return address into the host
+  library. See miniBox's `docs/MACHINE-SPEC.md`, "Guest fault forwarding".
+
+Measured here: `test_gl_session` passes, including two loads of one state
+handing out the same names and the same fence names. Not tried: a real
+graphics card.

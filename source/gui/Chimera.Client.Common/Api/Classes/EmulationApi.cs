@@ -186,11 +186,6 @@ namespace Chimera.Client.Common
 		public IGameInfo? GetGameInfo()
 			=> _game;
 
-		public IReadOnlyDictionary<string, string?> GetGameOptions()
-			=> _game == null
-				? new Dictionary<string, string?>()
-				: ((GameInfo) _game).GetOptions().ToDictionary(static kvp => kvp.Key, static kvp => (string?) kvp.Value);
-
 		private SettingsAdapter? MakeSettingsAdapter()
 			=> Emulator is null
 				? null

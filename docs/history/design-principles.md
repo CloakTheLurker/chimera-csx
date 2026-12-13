@@ -5810,3 +5810,22 @@ are not taken. Measured here: `--self` passes, the synth folder in
 type) fails exactly that check with exit 1, and the delegated test suite
 passes (27 of 27 contract tests; the full Client.Common suite is in the
 commit).
+
+## The gameinfo Lua library is trimmed to what is real here (2026-12-13)
+
+BizHawk's gameinfo library had seven functions, all backed by its game
+database (proper titles, per-system hashes, dump statuses, board names,
+per-game options). This fork removed the database: RomGame derives a name
+from the file name and a whole-file SHA-1, and Status is always
+NotInDatabase. Of the seven Lua functions only getromname and getromhash
+answer anything real, so the library is trimmed to those two (their
+docstrings now say what they return here, including that the hash is not
+BizHawk's per-system one), and indatabase, getstatus, isstatusbad,
+getboardtype and getoptions are gone - a script calling one fails loudly
+instead of reading a constant. The board name remains available as
+emu.getboardname, as it was. With them goes the dead plumbing behind
+getoptions: GameInfo's options dictionary and its accessors (nothing
+filled it; ParseOptionsDictionary had no caller), EmulationApi's
+GetGameOptions, and IsRomStatusBad. Measured here: the solution builds
+and the Client.Common suite passes as before (726 of 729, the one known
+failure and two skips).

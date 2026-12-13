@@ -35,8 +35,6 @@ namespace Chimera.Client.Common
 
 		IGameInfo? GetGameInfo();
 
-		IReadOnlyDictionary<string, string?> GetGameOptions();
-
 		object? GetSettings();
 		PutSettingsDirtyBits PutSettings(object settings);
 		void SetRenderPlanes(params bool[] args);

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 
 using Chimera.Client.Common;
+using Chimera.TestPackages;
 using Chimera.Emulation.Common.Waterbox;
 
 using Newtonsoft.Json.Linq;
@@ -45,28 +46,15 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EveryPackageIsReadable()
 		{
-			List<string> broken = new();
-			foreach (var path in Packages())
-			{
-				var peeked = CorePackageDiscovery.Peek(path);
-				if (peeked is null) broken.Add($"{InstalledPackages.NameOf(path)}: not recognised as a package at all");
-				else if (peeked.Error is not null) broken.Add($"{InstalledPackages.NameOf(path)}: {peeked.Error}");
-			}
-			Assert.AreEqual(0, broken.Count, string.Join("; ", broken));
+			var wrong = PackageContract.Readable(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		[TestMethod]
 		public void EveryPackageIsBuiltForAnAbiThisFrontendRuns()
 		{
-			// the check that exists because cores and frontend are versioned apart:
-			// if this fails, either GuestAbi.Current moved without the cores being
-			// rebuilt, or MinimumSupported was raised and retired them
-			var refused = Packages()
-				.Select(CorePackageDiscovery.Peek)
-				.Where(static p => p?.IsAbiIncompatible is true)
-				.Select(static p => $"{p!.Name}: {p.Error}")
-				.ToList();
-			Assert.AreEqual(0, refused.Count, string.Join("; ", refused));
+			var wrong = PackageContract.Abi(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -78,32 +66,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EveryPackageBecomesAFactory()
 		{
-			List<string> failed = new();
-			foreach (var path in Packages())
-			{
-				var dir = Extracted(path);
-				if (dir is null) { failed.Add($"{InstalledPackages.NameOf(path)}: could not be opened"); continue; }
-				try
-				{
-					if (!WaterboxCoreFactory.IsWaterboxPackage(dir))
-					{
-						failed.Add($"{InstalledPackages.NameOf(path)}: no core.wbx and waterbox.config");
-						continue;
-					}
-					var factory = new WaterboxCoreFactory(dir);
-					if (string.IsNullOrWhiteSpace(factory.CoreName)) failed.Add($"{InstalledPackages.NameOf(path)}: names no core");
-					if (factory.SystemIds.Count is 0) failed.Add($"{InstalledPackages.NameOf(path)}: claims no machine");
-				}
-				catch (Exception ex)
-				{
-					failed.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, failed.Count, string.Join("; ", failed));
+			var wrong = PackageContract.Factory(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -115,56 +79,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void KeybindsOnlyNameControlsTheControllerHas()
 		{
-			List<string> stray = new();
-			Packages();
-			foreach (var path in InstalledPackages.Newest)
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var keybinds = PackageKeybinds.Read(dir);
-					if (keybinds is null) continue;
-					var config = WaterboxConfig.FromJson(File.ReadAllText(Path.Combine(dir, WaterboxCoreFactory.ConfigFileName)));
-					// Compared by the exact name, as InputManager binds them: a control
-					// declared "P1 A" is bound only by a binding called "P1 A". This
-					// test used to drop the player prefix on both sides, on the belief
-					// that the frontend adds it - it does not - and so passed a Dolphin
-					// package none of whose 75 bindings ever applied (chimera#284).
-					HashSet<string> buttons = new(AllButtons(config), StringComparer.Ordinal);
-					HashSet<string> axes = new(AllAxes(config), StringComparer.Ordinal);
-					if (buttons.Count is 0 && axes.Count is 0) continue;
-					foreach (var (controller, bindings) in keybinds.AllTrollers)
-					{
-						foreach (var button in bindings.Keys)
-						{
-							if (!buttons.Contains(button))
-							{
-								stray.Add($"{InstalledPackages.NameOf(path)}/{controller}: {button}");
-							}
-						}
-					}
-					foreach (var (controller, bindings) in keybinds.AllTrollersAnalog ?? new())
-					{
-						foreach (var axis in bindings.Keys)
-						{
-							if (!axes.Contains(axis))
-							{
-								stray.Add($"{InstalledPackages.NameOf(path)}/{controller}: {axis} (an axis)");
-							}
-						}
-					}
-				}
-				catch (Exception ex)
-				{
-					stray.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, stray.Count, string.Join("; ", stray));
+			var wrong = PackageContract.KeybindsControls(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -172,13 +88,6 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		/// SDL2InputAdapter sends as "X1 LeftThumbX Axis"). A joystick that is not a game controller ("J1 ...") has
 		/// the ones in <see cref="JoystickButton"/> and <see cref="JoystickAxis"/>.
 		/// </summary>
-		private static readonly HashSet<string> ControllerButtons = new(StringComparer.Ordinal)
-		{
-			"A", "B", "X", "Y", "Back", "Guide", "Start", "LeftThumb", "RightThumb", "LeftShoulder", "RightShoulder",
-			"DpadUp", "DpadDown", "DpadLeft", "DpadRight", "Misc", "Paddle1", "Paddle2", "Paddle3", "Paddle4", "Touchpad",
-			"LStickUp", "LStickDown", "LStickLeft", "LStickRight", "RStickUp", "RStickDown", "RStickLeft", "RStickRight",
-			"LeftTrigger", "RightTrigger",
-		};
 
 		private static readonly HashSet<string> ControllerAxes = new(StringComparer.Ordinal)
 		{
@@ -198,61 +107,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void KeybindsNameGamepadInputsChimeraSends()
 		{
-			List<string> unknown = new();
-			Packages();
-			foreach (var path in InstalledPackages.Newest)
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var keybinds = PackageKeybinds.Read(dir);
-					if (keybinds is null) continue;
-					var name = InstalledPackages.NameOf(path);
-					foreach (var (controller, bindings) in keybinds.AllTrollers)
-					{
-						foreach (var (button, value) in bindings)
-						{
-							foreach (var part in (value ?? "").Split(',', '+').Select(static p => p.Trim()))
-							{
-								var m = Regex.Match(part, @"^([XJ])\d+ (.+)$");
-								if (m.Success && !(m.Groups[1].Value is "X" ? ControllerButtons.Contains(m.Groups[2].Value) : JoystickButton.IsMatch(m.Groups[2].Value)))
-								{
-									unknown.Add($"{name}/{controller}/{button}: {part}");
-								}
-							}
-						}
-					}
-					foreach (var (controller, bindings) in keybinds.AllTrollersAnalog ?? new())
-					{
-						foreach (var (axis, bind) in bindings)
-						{
-							foreach (var part in (bind.Value ?? "").Split(',').Select(static p => p.Trim()))
-							{
-								var m = Regex.Match(part, @"^([XJ])\d+ (.+)$");
-								if (!m.Success) continue;
-								var known = m.Groups[1].Value is "X"
-									? m.Groups[2].Value.EndsWith(" Axis", StringComparison.Ordinal)
-										&& ControllerAxes.Contains(m.Groups[2].Value.Substring(0, m.Groups[2].Value.Length - " Axis".Length))
-									: JoystickAxis.IsMatch(m.Groups[2].Value);
-								if (!known)
-								{
-									unknown.Add($"{name}/{controller}/{axis}: {part} (an axis)");
-								}
-							}
-						}
-					}
-				}
-				catch (Exception ex)
-				{
-					unknown.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, unknown.Count, "gamepad inputs Chimera does not send: " + string.Join("; ", unknown));
+			var wrong = PackageContract.KeybindsGamepad(Packages());
+			Assert.AreEqual(0, wrong.Count, "gamepad inputs Chimera does not send: " + string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -263,49 +119,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void APictureOfTheControllerIsAPngThePackageLicenses()
 		{
-			List<string> wrong = new();
-			Packages();
-			foreach (var path in InstalledPackages.Newest)
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var configPath = Path.Combine(dir, "waterbox.config");
-					if (!File.Exists(configPath) || WaterboxConfig.FromJson(File.ReadAllText(configPath)) is not { } cfg) continue;
-					var inputs = new[] { cfg.Input }.Concat((cfg.Machines ?? new()).Select(static m => m.Input)).Where(static i => i?.Picture is { Length: > 0 });
-					var licences = Path.Combine(dir, "licenses", "licenses.json");
-					var licenceText = File.Exists(licences) ? File.ReadAllText(licences) : "";
-					foreach (var input in inputs)
-					{
-						var picture = input!.Picture!;
-						var name = InstalledPackages.NameOf(path);
-						var file = WaterboxCore.PictureIn(dir, picture);
-						if (file is null)
-						{
-							wrong.Add($"{name}: {picture} is not in the package");
-							continue;
-						}
-						var head = File.ReadAllBytes(file).Take(8).ToArray();
-						if (!head.SequenceEqual(new byte[] { 0x89, (byte) 'P', (byte) 'N', (byte) 'G', 0x0D, 0x0A, 0x1A, 0x0A }))
-						{
-							wrong.Add($"{name}: {picture} is not a PNG");
-						}
-						if (!licenceText.Contains(Path.GetFileName(picture)))
-						{
-							wrong.Add($"{name}: licenses/licenses.json does not name {Path.GetFileName(picture)}");
-						}
-					}
-				}
-				catch (Exception ex)
-				{
-					wrong.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
+			var wrong = PackageContract.Picture(Packages());
 			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
@@ -318,37 +132,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void KeybindsNameAJoysticksFirstHat()
 		{
-			List<string> wrong = new();
-			Packages();
-			foreach (var path in InstalledPackages.Newest)
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var keybinds = PackageKeybinds.Read(dir);
-					if (keybinds is null) continue;
-					var hats = keybinds.AllTrollers
-						.SelectMany(static c => c.Value.Values)
-						.SelectMany(static v => (v ?? "").Split(',', '+').Select(static p => p.Trim()))
-						.Select(static p => Regex.Match(p, @"^J\d+ POV(\d+)[UDLR]$"))
-						.Where(static m => m.Success)
-						.Select(static m => int.Parse(m.Groups[1].Value))
-						.ToHashSet();
-					if (hats.Count is not 0 && !hats.Contains(0))
-					{
-						wrong.Add($"{InstalledPackages.NameOf(path)} binds POV{string.Join("/POV", hats.OrderBy(static h => h))} and not POV0");
-					}
-				}
-				catch (Exception ex)
-				{
-					wrong.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
+			var wrong = PackageContract.FirstHat(Packages());
 			Assert.AreEqual(0, wrong.Count, "joystick hats past the first, with the first unbound: " + string.Join("; ", wrong));
 		}
 
@@ -357,13 +141,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		/// (<see cref="DistinctKeyNameOverrides.GetName"/>), Shift, Ctrl and Alt for either key of each (the
 		/// default, Config.MergeLAndRModifierKeys), and the mouse's buttons.
 		/// </summary>
-		private static HashSet<string> KeyAndMouseButtons()
-		{
-			HashSet<string> names = new(StringComparer.Ordinal) { "Shift", "Ctrl", "Alt", "WMouse L", "WMouse M", "WMouse R", "WMouse 1", "WMouse 2", "WMouse WheelUp", "WMouse WheelDown" };
-			foreach (Chimera.Input.DistinctKey k in Enum.GetValues(typeof(Chimera.Input.DistinctKey))) names.Add(DistinctKeyNameOverrides.GetName(k));
-			return names;
-		}
-
+		
 		/// <summary>The mouse's axes: its place in the window and its movement.</summary>
 		private static readonly HashSet<string> MouseAxes = new(StringComparer.Ordinal) { "WMouse X", "WMouse Y", "RMouse X", "RMouse Y" };
 
@@ -382,57 +160,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void KeybindsNameKeysAndMouseInputsChimeraSends()
 		{
-			var keys = KeyAndMouseButtons();
-			List<string> unknown = new();
-			Packages();
-			foreach (var path in InstalledPackages.Newest)
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var keybinds = PackageKeybinds.Read(dir);
-					if (keybinds is null) continue;
-					var name = InstalledPackages.NameOf(path);
-					foreach (var (controller, bindings) in keybinds.AllTrollers)
-					{
-						HashSet<string> bound = new(StringComparer.Ordinal);
-						foreach (var (button, value) in bindings)
-						{
-							foreach (var part in (value ?? "").Split(',', '+').Select(static p => p.Trim()).Where(static p => p.Length is not 0))
-							{
-								bound.Add(part);
-								if (Regex.IsMatch(part, @"^[XJ]\d+ ")) continue; // a gamepad's: KeybindsNameGamepadInputsChimeraSends
-								if (!keys.Contains(part)) unknown.Add($"{name}/{controller}/{button}: {part}");
-							}
-						}
-						foreach (var (side, merged) in MergedModifiers)
-						{
-							if (bound.Contains(side) && !bound.Contains(merged)) unknown.Add($"{name}/{controller}: {side} is bound but not {merged}, the only one a default setup sends");
-						}
-					}
-					foreach (var (controller, bindings) in keybinds.AllTrollersAnalog ?? new())
-					{
-						foreach (var (axis, bind) in bindings)
-						{
-							foreach (var part in (bind.Value ?? "").Split(',').Select(static p => p.Trim()).Where(static p => p.Length is not 0))
-							{
-								if (Regex.IsMatch(part, @"^[XJ]\d+ ")) continue;
-								if (!MouseAxes.Contains(part)) unknown.Add($"{name}/{controller}/{axis}: {part} (an axis bound to what is not one)");
-							}
-						}
-					}
-				}
-				catch (Exception ex)
-				{
-					unknown.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, unknown.Count, "keys and mouse inputs Chimera does not send: " + string.Join("; ", unknown));
+			var wrong = PackageContract.KeysMouse(Packages());
+			Assert.AreEqual(0, wrong.Count, "keys and mouse inputs Chimera does not send: " + string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -443,12 +172,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EveryPackageStampsAVersion()
 		{
-			var unversioned = Packages()
-				.Select(CorePackageDiscovery.Peek)
-				.Where(static p => p is { Error: null } && p.Version.Length is 0)
-				.Select(static p => p!.Name)
-				.ToList();
-			Assert.AreEqual(0, unversioned.Count, string.Join("; ", unversioned));
+			var wrong = PackageContract.VersionStamp(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -463,30 +188,14 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EveryPackagesFirmwareDumpsAreLegible()
 		{
-			List<string> wrong = new();
-			foreach (var path in Packages())
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue; // EveryPackageIsReadable already said why
-				try
-				{
-					var config = Path.Combine(dir, WaterboxCoreFactory.ConfigFileName);
-					if (!File.Exists(config)) continue;
-					foreach (var problem in FirmwareProblems(File.ReadAllText(config)))
-						wrong.Add($"{InstalledPackages.NameOf(path)}: {problem}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
+			var wrong = PackageContract.FirmwareLegible(Packages());
 			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		[TestMethod]
 		public void AFirmwareDeclarationThatBreaksTheRulesIsFound()
 		{
-			Assert.AreEqual(0, FirmwareProblems("""
+			Assert.AreEqual(0, PackageContract.FirmwareProblems("""
 				{"firmware": [{"id": "bios", "size": 16, "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D",
 				  "label": "Rev 1", "acceptAny": true, "sha1s": ["DF5A0D2D49DE38FBD31CC2AAB8E62C8550E655C0",
 				  {"sha1": "CE31CFD83A86A850B5B110A3AC05B634F186C1F1", "label": "Rev 2"}]},
@@ -504,7 +213,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				"'c' names 1293d68bf9643bc4f36954c1e80e38f39864528d twice",
 				"'c': '12AB' is not a SHA-1 (40 hex digits)",
 				"'d': sha1s is not a list",
-			}, FirmwareProblems("""
+			}, PackageContract.FirmwareProblems("""
 				{"firmware": [{"id": "a", "acceptAny": "yes", "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D"},
 				  {"id": "b", "acceptAny": true}, {"id": "c", "size": 4, "sha1": "1293D68BF9643BC4F36954C1E80E38F39864528D",
 				  "sha1s": [{"sha1": "DF5A0D2D49DE38FBD31CC2AAB8E62C8550E655C0"}, 7, "1293d68bf9643bc4f36954c1e80e38f39864528d", "12AB"]},
@@ -529,27 +238,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void ASettingHasOneDeclarationOnEveryMachine()
 		{
-			List<string> twice = new();
-			foreach (var path in Packages())
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var config = WaterboxConfig.FromJson(File.ReadAllText(Path.Combine(dir, WaterboxCoreFactory.ConfigFileName)));
-					if (config is null) continue;
-					twice.AddRange(SettingsDeclaredTwice(config).Select(found => $"{InstalledPackages.NameOf(path)}: {found}"));
-				}
-				catch (Exception ex)
-				{
-					twice.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, twice.Count, string.Join("; ", twice));
+			var wrong = PackageContract.SettingsDeclared(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		/// <summary>
@@ -561,42 +251,12 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EverySoundRateAPackageStatesIsARealOne()
 		{
-			List<string> wrong = new();
-			foreach (var path in Packages())
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var config = WaterboxConfig.FromJson(File.ReadAllText(Path.Combine(dir, WaterboxCoreFactory.ConfigFileName)));
-					if (config is null) continue;
-					wrong.AddRange(SoundRatesOutOfRange(config).Select(found => $"{InstalledPackages.NameOf(path)}: {found}"));
-				}
-				catch (Exception ex)
-				{
-					wrong.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
+			var wrong = PackageContract.SoundRates(Packages());
 			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		/// <summary>The rates a declaration states that no sound chip has: below 8 kHz or above 192 kHz.</summary>
-		private static List<string> SoundRatesOutOfRange(WaterboxConfig config)
-		{
-			static bool Real(int rate) => rate is >= 8000 and <= 192000;
-			List<string> wrong = new();
-			if (config.Audio is { } audio && !Real(audio.Rate)) wrong.Add($"audio.rate is {audio.Rate}");
-			foreach (var machine in config.Machines ?? new())
-			{
-				if (machine.AudioRate is { } rate && !Real(rate)) wrong.Add($"machine {machine.Id}: audioRate is {rate}");
-			}
-			return wrong;
-		}
-
+		
 		/// <summary>The check above, shown to find what it looks for. Needs no package.</summary>
 		[TestMethod]
 		public void ASoundRateNoChipHasIsFound()
@@ -615,7 +275,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				}
 				""");
 			Assert.IsNotNull(config);
-			CollectionAssert.AreEqual(new[] { "machine B: audioRate is 6400" }, SoundRatesOutOfRange(config));
+			CollectionAssert.AreEqual(new[] { "machine B: audioRate is 6400" }, PackageContract.SoundRatesOutOfRange(config));
 		}
 
 		/// <summary>
@@ -638,7 +298,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				    { "name": "bios", "type": "enum", "options": [ "arcade-rom" ], "default": "arcade-rom",
 				      "exposedWhen": { "setting": "machine", "is": "arcade" } } ] }
 				""")!;
-			var found = SettingsDeclaredTwice(shownOnly).ToList();
+			var found = PackageContract.SettingsDeclaredTwice(shownOnly).ToList();
 			Assert.AreEqual(2, found.Count, string.Join("; ", found));
 			StringAssert.Contains(found[0], "'bios'");
 			// and this is what it costs: the home machine starts on the arcade rom
@@ -650,7 +310,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				    { "name": "bios", "type": "enum", "options": [ "arcade-rom" ], "default": "arcade-rom",
 				      "when": [ "arcade" ], "exposedWhen": { "setting": "machine", "is": "arcade" } } ] }
 				""")!;
-			Assert.AreEqual(0, SettingsDeclaredTwice(byMachine).Count());
+			Assert.AreEqual(0, PackageContract.SettingsDeclaredTwice(byMachine).Count());
 			Assert.AreEqual("home-rom", WaterboxCore.EffectiveSettingsFor(byMachine, null)["bios"]);
 		}
 
@@ -662,27 +322,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EveryOptionLabelNamesAValueOfItsSetting()
 		{
-			List<string> stray = new();
-			foreach (var path in Packages())
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var config = WaterboxConfig.FromJson(File.ReadAllText(Path.Combine(dir, WaterboxCoreFactory.ConfigFileName)));
-					if (config is null) continue;
-					stray.AddRange(LabelsOfNoValue(config).Select(found => $"{InstalledPackages.NameOf(path)}: {found}"));
-				}
-				catch (Exception ex)
-				{
-					stray.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, stray.Count, string.Join("; ", stray));
+			var wrong = PackageContract.OptionLabels(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		[TestMethod]
@@ -693,7 +334,7 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				    { "name": "bios", "type": "enum", "options": [ "a-rom", "b-rom" ], "default": "a-rom",
 				      "optionLabels": { "a-rom": "USA", "c-rom": "Japan" } } ] }
 				""")!;
-			CollectionAssert.AreEqual(new[] { "'bios' labels 'c-rom', which is not one of its values" }, LabelsOfNoValue(config).ToArray());
+			CollectionAssert.AreEqual(new[] { "'bios' labels 'c-rom', which is not one of its values" }, PackageContract.LabelsOfNoValue(config).ToArray());
 			Assert.AreEqual("USA", config.Settings![0].LabelFor("a-rom"));
 			Assert.AreEqual("b-rom", config.Settings![0].LabelFor("b-rom"), "a value with no label is shown as it is");
 		}
@@ -705,27 +346,8 @@ namespace Chimera.Tests.Client.Common.CorePackages
 		[TestMethod]
 		public void EverySettingTypeIsOneChimeraKnows()
 		{
-			List<string> unknown = new();
-			foreach (var path in Packages())
-			{
-				var dir = Extracted(path);
-				if (dir is null) continue;
-				try
-				{
-					var config = WaterboxConfig.FromJson(File.ReadAllText(Path.Combine(dir, WaterboxCoreFactory.ConfigFileName)));
-					if (config is null) continue;
-					unknown.AddRange(UnknownSettingTypes(config).Select(found => $"{InstalledPackages.NameOf(path)}: {found}"));
-				}
-				catch (Exception ex)
-				{
-					unknown.Add($"{InstalledPackages.NameOf(path)}: {ex.Message}");
-				}
-				finally
-				{
-					TryDelete(dir);
-				}
-			}
-			Assert.AreEqual(0, unknown.Count, string.Join("; ", unknown));
+			var wrong = PackageContract.SettingTypes(Packages());
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong));
 		}
 
 		[TestMethod]
@@ -738,165 +360,24 @@ namespace Chimera.Tests.Client.Common.CorePackages
 				    { "name": "wide", "type": "ULong", "default": 1 },
 				    { "name": "guessed", "default": 3 } ] }
 				""")!;
-			CollectionAssert.AreEqual(new[] { "'seed' is of type 'unit', which Chimera does not know" }, UnknownSettingTypes(config).ToArray());
+			CollectionAssert.AreEqual(new[] { "'seed' is of type 'unit', which Chimera does not know" }, PackageContract.UnknownSettingTypes(config).ToArray());
 		}
 
 		/// <summary>Each declaration, in the package and in its machines, whose type Chimera does not know.</summary>
-		private static IEnumerable<string> UnknownSettingTypes(WaterboxConfig config)
-		{
-			var machines = config.Machines is { Count: > 0 } several
-				? several.Cast<WaterboxConfig.MachineConfig?>()
-				: new WaterboxConfig.MachineConfig?[] { null };
-			return machines.SelectMany(config.SettingsFor).Concat(config.Settings ?? [ ])
-				.Where(static d => !WaterboxConfig.SettingDecl.KnownTypes.Contains(d.EffectiveType))
-				.Select(static d => $"'{d.Name}' is of type '{d.Type}', which Chimera does not know")
-				.Distinct();
-		}
-
+		
 		/// <summary>Each label, in every declaration, that names no value of its setting.</summary>
-		private static IEnumerable<string> LabelsOfNoValue(WaterboxConfig config)
-		{
-			foreach (var decl in config.Settings ?? [ ])
-			{
-				foreach (var value in (decl.OptionLabels?.Keys ?? Enumerable.Empty<string>()).Where(v => decl.Options?.Contains(v) is not true))
-				{
-					yield return $"'{decl.Name}' labels '{value}', which is not one of its values";
-				}
-			}
-		}
-
+		
 		/// <summary>Each setting a machine of this package is left with more than one declaration of.</summary>
-		private static IEnumerable<string> SettingsDeclaredTwice(WaterboxConfig config)
-		{
-			// a package with no machines is one machine, and narrows nothing
-			var machines = config.Machines is { Count: > 0 } several
-				? several.Cast<WaterboxConfig.MachineConfig?>()
-				: new WaterboxConfig.MachineConfig?[] { null };
-			foreach (var machine in machines)
-			{
-				foreach (var group in config.SettingsFor(machine).GroupBy(static d => d.Key).Where(static g => g.Count() > 1))
-				{
-					yield return $"'{group.Key}' has {group.Count()} declarations on {machine?.Id ?? "its one machine"}";
-				}
-			}
-		}
-
-		private static IEnumerable<string> AllButtons(WaterboxConfig? config)
-		{
-			if (config?.Input?.Buttons is { } buttons) foreach (var b in buttons) yield return b;
-			foreach (var machine in config?.Machines ?? new List<WaterboxConfig.MachineConfig>())
-			{
-				foreach (var b in machine.Input?.Buttons ?? new List<string>()) yield return b;
-			}
-		}
-
-		private static IEnumerable<string> AllAxes(WaterboxConfig? config)
-		{
-			if (config?.Input?.Axes is { } axes) foreach (var a in axes) yield return a.Name ?? "";
-			foreach (var machine in config?.Machines ?? new List<WaterboxConfig.MachineConfig>())
-			{
-				foreach (var a in machine.Input?.Axes ?? new List<WaterboxConfig.AxisConfig>()) yield return a.Name ?? "";
-			}
-		}
-
+		
+		
+		
 		/// <summary>
 		/// Each problem a package's firmware declarations have (issue 725), from
 		/// the config as written: the typed reader skips what it cannot take, and
 		/// the point of the rule is to catch what a person wrote wrong.
 		/// </summary>
-		private static List<string> FirmwareProblems(string configJson)
-		{
-			List<string> wrong = new();
-			JObject root;
-			try
-			{
-				root = JObject.Parse(configJson);
-			}
-			catch (Newtonsoft.Json.JsonException)
-			{
-				return wrong; // EveryPackageIsReadable says a file that will not parse
-			}
-			if (root["firmware"] is not JArray list) return wrong;
-			var sha1 = new Regex(@"^[0-9A-Fa-f]{40}$");
-			foreach (var entry in list.OfType<JObject>())
-			{
-				var id = $"'{(string?) entry["id"] ?? ""}'";
-				List<string> hashes = new();
-				var checkHashes = false;
-				var any = entry["acceptAny"];
-				if (any is not null)
-				{
-					if (any.Type is not JTokenType.Boolean) wrong.Add($"{id}: acceptAny is neither true nor false");
-					else if (any.Value<bool>())
-					{
-						checkHashes = true;
-						if (entry["size"] is not { Type: JTokenType.Integer } size || size.Value<long>() <= 0)
-							wrong.Add($"{id} takes any file but declares no size");
-					}
-				}
-				if (entry["sha1"] is { Type: JTokenType.String } first && !string.IsNullOrEmpty(first.Value<string>()))
-					hashes.Add(first.Value<string>()!);
-				if (entry["sha1s"] is { } others)
-				{
-					checkHashes |= others is JArray { Count: > 0 };
-					if (others is not JArray items)
-					{
-						wrong.Add($"{id}: sha1s is not a list");
-					}
-					else
-					{
-						for (var i = 0; i < items.Count; i++)
-						{
-							var item = items[i];
-							var hash = item is JObject dump ? dump["sha1"]?.Value<string>() : null;
-							var label = item is JObject named ? named["label"]?.Value<string>() : null;
-							if (item.Type is JTokenType.String) hashes.Add(item.Value<string>()!);
-							else if (!string.IsNullOrEmpty(hash) && !string.IsNullOrEmpty(label)) hashes.Add(hash!);
-							else wrong.Add($"{id}: sha1s[{i}] is neither a hash nor {{\"sha1\", \"label\"}}");
-						}
-					}
-				}
-				if (any is { Type: JTokenType.Boolean } takes && takes.Value<bool>() && hashes.Count is 0)
-					wrong.Add($"{id} takes any file but names no known dump");
-				// the hashes of an entry that takes any file or lists other dumps;
-				// an entry with neither is read as it always was
-				if (!checkHashes) continue;
-				HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-				foreach (var hash in hashes)
-				{
-					if (!sha1.IsMatch(hash)) wrong.Add($"{id}: '{hash}' is not a SHA-1 (40 hex digits)");
-					if (!seen.Add(hash)) wrong.Add($"{id} names {hash} twice");
-				}
-			}
-			return wrong;
-		}
-
+		
 		/// <summary>Unpacks a package to a temp directory, or null if it cannot be read.</summary>
-		private static string? Extracted(string packagePath)
-		{
-			var dir = Path.Combine(Path.GetTempPath(), $"chimera-pkg-{Guid.NewGuid():N}");
-			try
-			{
-				System.IO.Compression.ZipFile.ExtractToDirectory(packagePath, dir);
-				return dir;
+		
 			}
-			catch (Exception)
-			{
-				TryDelete(dir);
-				return null;
-			}
-		}
-
-		private static void TryDelete(string dir)
-		{
-			try
-			{
-				if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, recursive: true);
-			}
-			catch (Exception)
-			{
-				// a leftover temp dir is not a test failure
-			}
-		}
-	}
 }

@@ -5788,3 +5788,25 @@ place; on Windows a reader can be refused at that moment, and a
 record that will not open read as no record - a live session taken
 for a crash's. `ReadSession` now tries again a few times on Windows;
 elsewhere a read is whole or not there, and one try is enough.
+
+## test-packages: the core contract as a program a core's CI can run (2026-12-12)
+
+The contract checks between Chimera and published packages lived only as
+MSTest tests (`InstalledCorePackagesTests`, `MnemonicUniquenessTests`),
+runnable in this repository's tree. A core's own CI needs the same checks
+on its own package without this repository's test plumbing, so they now
+live in one checker (`Chimera.TestPackages`, a small console program built
+by the solution beside `Chimera.exe`) and the tests delegate to it: twenty
+checks (readable, ABI, factory, keybinds, picture, version stamp, firmware
+dumps, setting declarations, sound rates, option labels, setting types,
+mnemonics), each answering the list of what is wrong. The program takes a
+folder (argument, else `CHIMERA_CORES_DIR`, else `build/Cores`), prints
+PASS or FAIL per check, exits 1 on a failure and 77 when the folder holds
+no package, and `--self` runs the rules alone on made-up declarations.
+Upstream's checker is C++ against its view-model; the checks with no
+counterpart here (package texts in every language, a core's QML windows)
+are not taken. Measured here: `--self` passes, the synth folder in
+`build/Cores` passes all twenty, a doctored package (an unknown setting
+type) fails exactly that check with exit 1, and the delegated test suite
+passes (27 of 27 contract tests; the full Client.Common suite is in the
+commit).

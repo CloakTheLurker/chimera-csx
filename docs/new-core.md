@@ -119,18 +119,15 @@ Three, and a core is not done with fewer:
 
 - **The core gate**, `waterbox/run-gate.sh`: native against sandbox, leg by leg, each saying what it compared. Read [gates.md](gates.md) first; every new leg is broken on purpose once and seen to fail.
 - **The frontend gate**, `waterbox/tests/run-frontend.sh`: the package through the real frontend, headless - a boot compared with the sandbox reference, a project opened in TAStudio, the keybinds adopted.
-- **Chimera's contract tests** against the package, which need no content:
+- **Chimera's contract checker** against the package, which needs no content: `test-packages` reads a folder of packages and prints PASS or FAIL per check (exits 1 on a failure, 77 when the folder holds none). Build the solution, then:
+
+      <chimera checkout>/build/Chimera.TestPackages.exe <folder holding the package>
+
+  On Linux it runs under Mono (`mono <chimera checkout>/build/Chimera.TestPackages.exe <folder>`), with `LD_LIBRARY_PATH=<chimera checkout>/build/dll:<chimera checkout>/build` for the engine library. The folder may also come from `CHIMERA_CORES_DIR` instead of the argument. `--self` checks the rules alone, on declarations made up in the checker. The same checks run in this repository's test suite (`InstalledCorePackagesTests` and `MnemonicUniquenessTests`, which delegate to the checker), so a core's CI uses the standalone program and Chimera's own gate uses the tests:
 
       CHIMERA_CORES_DIR=<folder holding the package> dotnet test \
         source/gui/Chimera.Tests.Client.Common/Chimera.Tests.Client.Common.csproj \
         -c Release --filter "FullyQualifiedName~InstalledCorePackagesTests|FullyQualifiedName~MnemonicUniquenessTests"
-
-  On Linux `dotnet test` no longer runs .NET Framework tests. Build the project and run the test program under Mono instead:
-
-      CHIMERA_CORES_DIR=<folder holding the package> \
-        LD_LIBRARY_PATH=<chimera checkout>/build/dll:<chimera checkout>/build \
-        mono <chimera checkout>/build/tests/Chimera.Tests.Client.Common.exe \
-        --filter "FullyQualifiedName~InstalledCorePackagesTests|FullyQualifiedName~MnemonicUniquenessTests"
 
 Content: what a gate runs is named, never "the first file in the folder". What may be distributed lives in the repository (`tests/`); what may not lives outside it (`tests/roms-local`, or a path in an environment variable), its legs say SKIP with the reason where it is absent, and a SKIP is never read as a pass. A core proved on one real game says which; one proved on none says that.
 

@@ -922,6 +922,27 @@ assert a['input'].startswith('[Input]') and a['input'].rstrip().endswith('[/Inpu
 			report "E:turbo-states" FAIL "exit $tsrc/$tsbad: $(grep -m3 -E '^turbo-states|turbo states|chimera-run' "$work/turbo-states.log" "$work/turbo-states-bad.log" | tr '\n' '|')"
 		fi
 
+		# the contract checker (test-packages): its rules alone (--self), and against
+		# build/Cores. It is the program a core's CI runs on its own package
+		# (docs/new-core.md); the test suite's contract tests delegate to the same checks.
+		if [ -f "$repo_root/build/Chimera.TestPackages.exe" ]; then
+			LD_LIBRARY_PATH="$repo_root/build/dll:$repo_root/build" timeout 120 mono "$repo_root/build/Chimera.TestPackages.exe" --self > "$work/test-packages-self.log" 2>&1
+			tpself=$?
+			LD_LIBRARY_PATH="$repo_root/build/dll:$repo_root/build" timeout 300 mono "$repo_root/build/Chimera.TestPackages.exe" "$repo_root/build/Cores" > "$work/test-packages.log" 2>&1
+			tpfolder=$?
+			if [ "$tpself" -eq 0 ] && [ "$tpfolder" -eq 0 ] \
+				&& grep -q "^PASS  self: a firmware declaration that breaks the rules is found" "$work/test-packages-self.log" \
+				&& grep -q "^PASS  every package is readable" "$work/test-packages.log" \
+				&& grep -q "^PASS  keybinds name keys and mouse inputs Chimera sends" "$work/test-packages.log" \
+				&& ! grep -q "^FAIL" "$work/test-packages.log"; then
+				report "E:test-packages" PASS "the contract checker passes its rules alone and against build/Cores' packages, per check"
+			else
+				report "E:test-packages" FAIL "exit $tpself/$tpfolder: $(grep -m3 -E '^FAIL|no core packages' "$work/test-packages-self.log" "$work/test-packages.log" | tr '\n' '|')"
+			fi
+		else
+			report "E:test-packages" SKIP "Chimera.TestPackages.exe not built (dotnet build source/gui/Chimera.sln)"
+		fi
+
 		# a bus can be dumped (chimera-run --dump): a bus is an address space
 		# and may be 4 GiB, so what is written is a fingerprint of every
 		# 64 KiB of it, eight bytes each - enough to say whether two runs of

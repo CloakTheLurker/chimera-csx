@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net48</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<!-- beside Chimera.exe, not in build/dll with the shipped assemblies: this is a developer/CI tool, not part of the bundle -->
+		<OutputPath>$(MSBuildProjectDirectory)/../../../build/</OutputPath>
+	</PropertyGroup>
+	<Import Project="../MainSlnCommon.props" />
+	<PropertyGroup>
+		<Nullable>enable</Nullable>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="$(ProjectDir)../Chimera.Client.Common/Chimera.Client.Common.csproj" />
+		<ProjectReference Include="$(ProjectDir)../Chimera.Emulation.Common/Chimera.Emulation.Common.csproj" />
+		<ProjectReference Include="$(ProjectDir)../../../extern/NLua/NLua.csproj" />
+	</ItemGroup>
+</Project>

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 
 using Chimera.Emulation.Common;
+using Chimera.TestPackages;
 
 using Newtonsoft.Json.Linq;
 
@@ -32,88 +33,14 @@ namespace Chimera.Tests.Client.Common
 	[TestClass]
 	public class MnemonicUniquenessTests
 	{
-		private sealed class Controller
-		{
-			public string Core = "";
-			public string Where = "";
-			public List<string> Buttons = new();
-			public List<(string Name, string? Header)> Axes = new();
-			public Dictionary<string, string>? Declared;
-			public Dictionary<string, string> Headers = new();
-
-			/// <summary>What heads the button's column: its header, or its letter.</summary>
-			public string? HeaderOf(string button)
-			{
-				if (Headers.TryGetValue(button, out var whole)) return whole;
-				return Headers.TryGetValue(Bare(button), out var bare) ? bare : LetterOf(button);
-			}
-
-			/// <summary>The declared letter: by the whole name, then without the player.</summary>
-			public string? LetterOf(string button)
-			{
-				if (Declared is null) return null;
-				if (Declared.TryGetValue(button, out var whole)) return whole;
-				return Declared.TryGetValue(Bare(button), out var bare) ? bare : null;
-			}
-		}
-
+		
 		/// <summary>"P2 Start" -> "Start"; "Reset" stays.</summary>
-		private static string Bare(string button)
-		{
-			var space = button.IndexOf(' ');
-			return space > 1 && button[0] is 'P' && button.Substring(1, space - 1).All(char.IsDigit) && space + 1 < button.Length
-				? button.Substring(space + 1)
-				: button;
-		}
-
-		private static Controller? Read(string core, string where, JObject? input)
-		{
-			if (input is null) return null;
-			Controller c = new() { Core = core, Where = where };
-			foreach (var b in input["buttons"] as JArray ?? new JArray()) c.Buttons.Add(b.Value<string>()!);
-			foreach (var a in input["axes"] as JArray ?? new JArray())
-				c.Axes.Add((a["name"]?.Value<string>() ?? "", a["header"]?.Value<string>()));
-			if (input["mnemonics"] is JObject declared)
-				c.Declared = declared.Properties().ToDictionary(static p => p.Name, static p => p.Value.ToString());
-			if (input["headers"] is JObject headers)
-				c.Headers = headers.Properties().ToDictionary(static p => p.Name, static p => p.Value.ToString());
-			return c;
-		}
-
+		
+		
 		/// <summary>Every controller the installed packages declare: each package's own, and each machine's.</summary>
-		private static IReadOnlyList<Controller> Controllers()
-		{
-			var found = new List<Controller>();
-			foreach (var package in Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files)
-			{
-				var text = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.ConfigOf(package);
-				if (text is null) continue;
-
-				JObject root;
-				try { root = JObject.Parse(text); }
-				catch { continue; }   // a core mid-edit is not this test's business
-
-				var name = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.NameOf(package);
-				if (Read(name, "the package", root["input"] as JObject) is { } own) found.Add(own);
-				foreach (var machine in root["machines"] as JArray ?? new JArray())
-				{
-					if (Read(name, machine["label"]?.Value<string>() ?? machine["id"]?.Value<string>() ?? "a machine", machine["input"] as JObject) is { } theirs)
-						found.Add(theirs);
-				}
-			}
-			return found;
-		}
-
+		
 		/// <summary>The controllers whose cores declare their letters.</summary>
-		private static IReadOnlyList<Controller> Declaring()
-		{
-			var all = Controllers();
-			if (all.Count is 0) Assert.Inconclusive("no core packages in build/Cores (see tools/fetch-cores.sh)");
-			var declaring = all.Where(static c => c.Declared is not null || c.Axes.Any(static a => a.Header is not null)).ToList();
-			if (declaring.Count is 0) Assert.Inconclusive("no installed package declares its mnemonics yet");
-			return declaring;
-		}
-
+		
 		/// <summary>
 		/// A core that declares letters declares one for every button: a button
 		/// left out gets the rule's guess, which is how two columns of one pad
@@ -122,11 +49,10 @@ namespace Chimera.Tests.Client.Common
 		[TestMethod]
 		public void ACoreThatDeclaresLettersDeclaresThemAll()
 		{
-			var missing = Declaring()
-				.Where(static c => c.Buttons.Count is not 0)
-				.SelectMany(c => c.Buttons.Where(b => c.LetterOf(b) is null).Select(b => $"{c.Core} ({c.Where}): {b}"))
-				.ToList();
-			Assert.AreEqual(0, missing.Count, string.Join("; ", missing.Take(40)));
+			var files = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files;
+			if (PackageContract.DeclaringOf(files).Count is 0) Assert.Inconclusive("no installed package declares its mnemonics yet");
+			var wrong = PackageContract.MnemonicsDeclareAll(files);
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong.Take(40)));
 		}
 
 		/// <summary>
@@ -138,12 +64,10 @@ namespace Chimera.Tests.Client.Common
 		[TestMethod]
 		public void EveryDeclaredLetterCanBeWritten()
 		{
-			var bad = Declaring()
-				.Where(static c => c.Declared is not null)
-				.SelectMany(c => c.Declared!.Where(static pair => pair.Value.Length is not 1 || pair.Value[0] <= ' ' || pair.Value[0] >= 0x7F || pair.Value[0] is '.' or '|')
-					.Select(pair => $"{c.Core} ({c.Where}): {pair.Key} = \"{pair.Value}\""))
-				.ToList();
-			Assert.AreEqual(0, bad.Count, string.Join("; ", bad.Take(40)));
+			var files = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files;
+			if (PackageContract.DeclaringOf(files).Count is 0) Assert.Inconclusive("no installed package declares its mnemonics yet");
+			var wrong = PackageContract.MnemonicsLettersWritable(files);
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong.Take(40)));
 		}
 
 		/// <summary>
@@ -155,15 +79,10 @@ namespace Chimera.Tests.Client.Common
 		[TestMethod]
 		public void NoDeclarationNamesAControlThatIsNotThere()
 		{
-			var stray = Declaring()
-				.Where(static c => c.Declared is not null)
-				.SelectMany(c =>
-				{
-					var names = new HashSet<string>(c.Buttons.Concat(c.Buttons.Select(Bare)));
-					return c.Declared!.Keys.Where(k => !names.Contains(k)).Select(k => $"{c.Core} ({c.Where}): {k}");
-				})
-				.ToList();
-			Assert.AreEqual(0, stray.Count, string.Join("; ", stray.Take(40)));
+			var files = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files;
+			if (PackageContract.DeclaringOf(files).Count is 0) Assert.Inconclusive("no installed package declares its mnemonics yet");
+			var wrong = PackageContract.MnemonicsNoStray(files);
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong.Take(40)));
 		}
 
 		/// <summary>
@@ -175,13 +94,9 @@ namespace Chimera.Tests.Client.Common
 		[TestMethod]
 		public void AxisHeadersAreDeclaredAndShort()
 		{
-			const int LIMIT = 5;
-			var wrong = Declaring()
-				.SelectMany(c => c.Axes.Select(a => (c.Core, c.Where, a.Name, a.Header)))
-				.Where(static x => x.Header is null || x.Header.Length is 0 || x.Header.Length > LIMIT)
-				.Select(static x => $"{x.Core} ({x.Where}): {x.Name} -> {(x.Header is null ? "no header" : $"\"{x.Header}\"")}")
-				.ToList();
-
+			var files = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files;
+			if (PackageContract.DeclaringOf(files).Count is 0) Assert.Inconclusive("no installed package declares its mnemonics yet");
+			var wrong = PackageContract.AxisHeaders(files);
 			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong.Take(40)));
 		}
 
@@ -207,28 +122,10 @@ namespace Chimera.Tests.Client.Common
 		[TestMethod]
 		public void NoTwoControlsOfOnePlayerShareAMnemonic()
 		{
-			const int GAMEPAD_SIZED = 40;
-			var complaints = new List<string>();
-			foreach (var c in Declaring().Where(static c => c.Declared is not null))
-			{
-				foreach (var group in c.Buttons.GroupBy(PlayerOf))
-				{
-					if (group.Count() > GAMEPAD_SIZED) continue;
-
-					var byChar = new Dictionary<string, string>();
-					foreach (var button in group)
-					{
-						// (an undeclared button is the other test's complaint)
-						if (c.LetterOf(button) is not { } ch) continue;
-						if (byChar.TryGetValue(ch, out var first))
-							complaints.Add($"{c.Core} ({c.Where}) {group.Key}: '{ch}' is both {first} and {button}");
-						else
-							byChar[ch] = button;
-					}
-				}
-			}
-
-			Assert.AreEqual(0, complaints.Count, string.Join("; ", complaints.Take(40)));
+			var files = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files;
+			if (PackageContract.DeclaringOf(files).Count is 0) Assert.Inconclusive("no installed package declares its mnemonics yet");
+			var wrong = PackageContract.MnemonicsUnique(files);
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong.Take(40)));
 		}
 
 		/// <summary>
@@ -244,32 +141,10 @@ namespace Chimera.Tests.Client.Common
 		[TestMethod]
 		public void ADeclaredHeaderIsUsableAndHeadsOneColumn()
 		{
-			var complaints = new List<string>();
-			foreach (var c in Controllers().Where(static c => c.Headers.Count is not 0))
-			{
-				var names = new HashSet<string>(c.Buttons.Concat(c.Buttons.Select(Bare)));
-				foreach (var pair in c.Headers)
-				{
-					var h = pair.Value;
-					if (!IsUsableHeader(h))
-						complaints.Add($"{c.Core} ({c.Where}): {pair.Key} = \"{h}\" is not a header");
-					if (!names.Contains(pair.Key))
-						complaints.Add($"{c.Core} ({c.Where}): a header for {pair.Key}, which is not a button");
-				}
-
-				foreach (var group in c.Buttons.GroupBy(PlayerOf))
-				{
-					var headed = group.Where(b => c.Headers.ContainsKey(b) || c.Headers.ContainsKey(Bare(b))).ToList();
-					foreach (var button in headed)
-					{
-						var twin = group.FirstOrDefault(other => other != button && c.HeaderOf(other) == c.HeaderOf(button));
-						if (twin is not null)
-							complaints.Add($"{c.Core} ({c.Where}) {group.Key}: \"{c.HeaderOf(button)}\" heads both {button} and {twin}");
-					}
-				}
-			}
-
-			Assert.AreEqual(0, complaints.Count, string.Join("; ", complaints.Take(40)));
+			var files = Chimera.Tests.Client.Common.CorePackages.InstalledPackages.Files;
+			if (files.Count is 0) Assert.Inconclusive("no core packages in build/Cores (see tools/fetch-cores.sh)");
+			var wrong = PackageContract.HeadersUsable(files);
+			Assert.AreEqual(0, wrong.Count, string.Join("; ", wrong.Take(40)));
 		}
 
 		/// <summary>
@@ -278,42 +153,8 @@ namespace Chimera.Tests.Client.Common
 		/// bytes, with no space at either end; a space between two characters is
 		/// allowed.
 		/// </summary>
-		private static bool IsUsableHeader(string header)
-		{
-			if (header.Length is 0) return false;
-			var characters = 0;
-			for (var at = 0; at < header.Length; )
-			{
-				if (char.IsSurrogate(header[at]) && !char.IsSurrogatePair(header, at)) return false;
-				var cp = char.ConvertToUtf32(header, at);
-				var width = char.IsSurrogatePair(header, at) ? 2 : 1;
-				var inner = cp == ' ' && at > 0 && at + width < header.Length;
-				if (!inner && !IsPrintableCodePoint(cp)) return false;
-				if (++characters > 8) return false;
-				at += width;
-			}
-			return true;
-		}
-
-		private static bool IsPrintableCodePoint(int cp)
-		{
-			if (cp <= ' ' || cp == 0x7F) return false;
-			if (cp >= 0x80 && cp < 0xA0) return false;
-			if (cp == 0xA0 || cp == 0xAD || cp == 0x1680) return false;
-			if (cp >= 0x2000 && cp <= 0x200F) return false;
-			if (cp >= 0x2028 && cp <= 0x202F) return false;
-			if (cp >= 0x205F && cp <= 0x206F) return false;
-			if (cp == 0x3000 || cp == 0xFEFF) return false;
-			if (cp >= 0xFDD0 && cp <= 0xFDEF) return false;
-			if ((cp & 0xFFFE) == 0xFFFE) return false;
-			if (cp >= 0xE000 && cp <= 0xF8FF) return false;
-			return true;
-		}
-
-		/// <summary>"P2 Start" belongs to player 2; "Reset" belongs to the console.</summary>
-		private static string PlayerOf(string button)
-			=> Bare(button) == button ? "console" : button.Substring(0, button.IndexOf(' '));
-
+		
+		
 		/// <summary>
 		/// The rule for a name nobody declared, as this frontend sees it through
 		/// the engine: the same answers the engine's own test pins, asked across

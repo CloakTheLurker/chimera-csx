@@ -20,6 +20,8 @@
 
 - **Stability.** This fork keeps the WinForms C# frontend that [Chimera Nightly 2026-10-27 (e9b74216)](https://github.com/ToolAssisted-run/chimera/releases/tag/nightly-2026-10-27) shipped, instead of following upstream to a Qt window. It is the interface the existing projects, movies and hotkeys were made with, it starts on Windows with only the .NET Framework and its native libraries, and its behaviour is frozen so that work recorded against it keeps opening the same way.
 
+- **Adapted, not carried along.** Upstream Chimera moves on - a new window, new file formats, changed behaviour. When a change there would break what this window already does (a project that no longer opens the same way, a movie that plays differently, a setting that means something else), this fork takes the change adapted to its own frontend and engine instead: the same feature, in the shape its users already rely on.
+
 - **Modularity.** Emulation cores are external, self-contained packages (`.chimeraCore`), each maintained in its own repository under its own license, loaded explicitly like a ROM. The frontend contains no core and no system-specific knowledge.
 
 - **Performance.** All functional machinery (the sandbox host, movies, savestates, file formats, the running machine itself) lives in `libchimera`, a native C++ engine the GUI calls into.

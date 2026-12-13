@@ -34,6 +34,17 @@ To use a core, download its `.chimeraCore` package (hosted on [this repository](
 
 **File > Core Manager** lists the cores in that folder and lets you point Chimera at a different one ([docs/core-manager.md](docs/core-manager.md)).
 
+### CSX cores
+
+Cores made for this fork, published from their own repositories:
+
+| Core | Systems |
+| --- | --- |
+| [FuseTrace](https://github.com/CloakTheLurker/chimera-core-fusetrace) | ZX Spectrum 16K / 48K / 128K / +2 / +3, Timex, Pentagon, Scorpion, with trace_cpu/trace_memory debugging support |
+| [GambatteTrace](https://github.com/CloakTheLurker/chimera-core-gambattetrace) | Game Boy / Game Boy Color, Super Game Boy, Game Boy Link (two to four Game Boys joined by cable), with CPU trace, registers, breakpoints and watchpoints |
+| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
+| [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
+
 ### Emulation cores
 
 | Core | Systems |
@@ -136,10 +147,8 @@ Made and published from their own repositories, apart from the official roster, 
 
 | Core | Author | Systems |
 | --- | --- | --- |
-| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
 | [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) | [DmytroM1998](https://github.com/DmytroM1998) | Mega Drive / Genesis |
 | [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) | [ShinobiWannabe](https://github.com/ShinobiWannabe) | NEC PC-9801 / PC-9821 (IA-32 CPU), NEC PC-9801 (286 CPU) |
-| [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
 
 #### Games
 

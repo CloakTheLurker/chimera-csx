@@ -42,11 +42,11 @@ Cores made for this fork, published from their own repositories:
 
 | Core | Systems |
 | --- | --- |
-| [FuseTrace](https://github.com/CloakTheLurker/chimera-core-fusetrace) | ZX Spectrum 16K / 48K / 128K / +2 / +3, Timex, Pentagon, Scorpion, with trace_cpu/trace_memory debugging support |
 | [GambatteTrace](https://github.com/CloakTheLurker/chimera-core-gambattetrace) | Game Boy / Game Boy Color, Super Game Boy, Game Boy Link (two to four Game Boys joined by cable), with CPU trace, registers, breakpoints and watchpoints |
 | [Minima68](https://github.com/CloakTheLurker/chimera-core-minima68) | Minima68 (Inufuto's fictional MC6800 machine) |
-| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
 | [Z80 TV Game](https://github.com/CloakTheLurker/chimera-core-z80tvgame) | Z80 TV Game and Z80 TV Game 2 (Mr. Isizu's 1987 homebrew Z80 consoles) |
+| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
+| [FuseTrace](https://github.com/CloakTheLurker/chimera-core-fusetrace) | ZX Spectrum 16K / 48K / 128K / +2 / +3, Timex, Pentagon, Scorpion, with trace_cpu/trace_memory debugging support |
 | [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
 
 ### Emulation cores

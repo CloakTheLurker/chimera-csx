@@ -5830,6 +5830,22 @@ GetGameOptions, and IsRomStatusBad. Measured here: the solution builds
 and the Client.Common suite passes as before (726 of 729, the one known
 failure and two skips).
 
+## A project id from a file is hex digits or it is not taken (2026-12-15, upstream e4cb9a19)
+
+Opening a project somebody sent could delete a folder of their choosing:
+the window names the project's cache and recovery folders by the id in
+the file, and the engine took any text as the id, so `..` or a path named
+a folder outside them which the open removed whole when it held no saved
+work. An id is now taken only when it is 1 to 64 hex digits, kept
+lowercase (`ce_project_id_is_plain`, inline in the header so a frontend
+checks by the same rule); anything else opens as no id - the id made from
+the path, written by the next save. This window's C# side already gates
+the same way (`ProjectCache.Safe` hex-gates before naming a directory),
+so the engine half closes the remaining hole. Measured here: the new
+engine test (12 bad ids open as the path-made id, twice; saves write
+that id; plain ids kept, capitals lowered; the rule itself) passes, and
+the test fails with the project.cpp check removed.
+
 ## Geardox joins the roster; QuickerNesHawk's repository is renamed (2026-12-15, upstream ea2fe28b and 081210be)
 
 Geardox, an IBM PC/AT core (twelve machines, MS-DOS), gains the same two

@@ -5846,6 +5846,30 @@ engine test (12 bad ids open as the path-made id, twice; saves write
 that id; plain ids kept, capitals lowered; the rule itself) passes, and
 the test fails with the project.cpp check removed.
 
+## A cancelled or abandoned call no longer holds the server (2026-12-15, upstream 1037c7f3, issue 808)
+
+A screenshot of the picture as the window shows it waited for the window
+to draw, without a time limit; a minimized window never draws, so that
+call, and every call after it, waited until the server was stopped. When
+the agent's program went, the server forgot the call the window still
+held, and the busy answer guessed at a dialog. Now: the window's
+with_lua picture is refused at once when the window is minimized, and a
+call nobody waits for is let go of instead of rendered for; a call that
+only reads is answered at once and the next runs; a disconnect or a new
+connection marks the frontend's still-running calls cancelled (they stay
+listed so a waiting call is told what holds Chimera); chimera-mcp gives
+still-running calls 10 seconds on input end, then cancels them and exits;
+the busy answer names the holding call and how long it has run, never a
+dialog; and the window knows each call by an engine-owned ticket, so a
+late answer cannot free a later call. The engine half ports directly
+(tickets, abandon-on-done, wake-on-cancel, answer wording); the
+greeting-answer test helpers it builds on were adapted to this fork's kept
+greeting test rather than ported. Measured here: test_mcp passes
+including the new --let-go leg, which fails with the abandonment removed;
+the C# solution builds; the full meson suite is 30 passed with only the
+known WSL-environment failures (sha1, media, state_history,
+ram_search), none of which touch project or MCP code.
+
 ## Geardox joins the roster; QuickerNesHawk's repository is renamed (2026-12-15, upstream ea2fe28b and 081210be)
 
 Geardox, an IBM PC/AT core (twelve machines, MS-DOS), gains the same two

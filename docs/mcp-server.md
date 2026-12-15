@@ -203,9 +203,11 @@ Without a window only:
 
 - **In the engine (C++):** the protocol, the pipe, the list of tools, the log, and every tool that only needs the machine: memory, registers, properties, pictures, RAM search, conditions. This part is the same with and without a window.
 - **In the interface (C#):** the dialog, and the tools that must go through TAStudio so the person sees them and can undo them: input edits, seeking, branches, markers. They call the same editing functions the piano roll itself calls.
-- **How a call runs in the window.** A thread in the engine reads the pipe. The window's main loop asks the engine once per pass whether a call is waiting; the engine answers the calls it can itself and hands the others to the interface. So every call runs on the thread that runs the machine, between two frames, never beside it. One call runs at a time. A call that arrives while another runs waits for it; when the one running has run for 10 seconds (a `capture_series` of many frames), the call waiting is answered at once that Chimera did not run it and which call it is still running; and any call that has waited 25 seconds (a dialog is open, say) is answered "Chimera is busy" (issue 693: such a call used to wait until the agent's program gave up on it).
+- **How a call runs in the window.** A thread in the engine reads the pipe. The window's main loop asks the engine once per pass whether a call is waiting; the engine answers the calls it can itself and hands the others to the interface. So every call runs on the thread that runs the machine, between two frames, never beside it. One call runs at a time. A call that arrives while another runs waits for it; when the one running has run for 10 seconds (a `capture_series` of many frames), the call waiting is answered at once that Chimera did not run it and which call it is still running; and any call that has waited 25 seconds is answered that it was not run (issue 693: such a call used to wait until the agent's program gave up on it). The answer says what holds Chimera, as far as the server knows (issue 808): the call it is still running, and whether that call's agent cancelled it or has gone; the copy of the work it keeps before the agent's first change; or, when no call of an agent is running, how long the window has not looked for calls, as it is busy with work of its own. It used to guess at a dialog.
 - **A slow call does not hold up the others** (issue 693). `chimera-mcp` answers what is not a tool call (`ping`, `tools/list`) at once, and runs each tool call on a thread of its own, so a call still running holds no other line back; its answer, an error too, goes to the agent's program when it ends. Before, it answered one line at a time: a `capture_series` that ran for 138 seconds and then failed was given up on by the agent's program after 60, and every call after it, `status` too, waited behind it until each was given up on in turn.
-- **A call the agent's program gives up on is stopped.** Its program sends `notifications/cancelled`; `chimera-mcp` stops waiting, sends no answer (as the protocol asks), and tells the window, which does not run the call if it has not begun. A call that moves the machine (`seek`, `advance_until`, `capture_series`, and `run_lua` with frames) is stopped where it is, between two frames; the window asks `ce_mcp_cancelled` before every pass of the seek it runs for `seek`, `advance_until` and `capture_series`, and before each frame of `run_lua` with frames. Others, such as `run_lua` without frames, the script files and the edits, run to their end. The log says so.
+- **A call the agent's program gives up on is stopped.** Its program sends `notifications/cancelled`; `chimera-mcp` stops waiting, sends no answer (as the protocol asks), and tells the window, which does not run the call if it has not begun. A call that moves the machine (`seek`, `advance_until`, `capture_series`, and `run_lua` with frames) is stopped where it is, between two frames; the window asks `ce_mcp_cancelled` before every pass of the seek it runs for `seek`, `advance_until` and `capture_series`, and before each frame of `run_lua` with frames. A call that only waits for the window to show something (`screenshot` with `layers` `with_lua`) is no longer waited for: the window answers it at once and runs the next call (issue 808). Others, such as `run_lua` without frames, the script files and the edits, run to their end. The log says so.
+- **An agent's program that goes frees the server** (issue 808). When `chimera-mcp` ends, or its connection drops, the calls the window still runs for it are treated as cancelled, as above, and stay named to a call that waits until the window has answered them. When the agent's program closes `chimera-mcp`'s input, `chimera-mcp` gives the calls it still runs 10 seconds, and writes their answers; then it cancels those still running and ends, so the window stops them or lets go of them. Before, it waited for them without end, and a call the window never answered kept it running and connected. The window knows each call it runs by a number of the engine's own, never given to another call, so a late answer cannot free a later call.
+- **The picture as the window shows it** (`screenshot` with `layers` `with_lua`) is refused at once when the window is minimized, which shows nothing to capture (issue 808). Before, such a call waited behind whatever held the window until a person stopped and started the server.
 - **A long call says it is still running**, to an agent's program that asked for progress (a `progressToken`): `notifications/progress` every 10 seconds, with the seconds it has run. Some programs wait longer for a call that does.
 - **Without a window** the machine is `chimera-mcp`'s own and runs one call at a time: a call that waits 25 seconds for it is answered that the machine is busy. A call the agent cancels while it waits is not run; one already running there runs to its end.
 - **Nothing system-specific.** No tool names a system, a control or a core. Names are whatever the opened core declares.
@@ -464,9 +466,13 @@ not load anyone's code (owner, 2026-12-09), so:
   arrives while another runs waits for it; when the one running has run for
   10 seconds (a `capture_series` of many frames), the call waiting is
   answered at once that Chimera did not run it and which call it is still
-  running; and any call that has waited 25 seconds (a dialog is open, say) is
-  answered "Chimera is busy" (issue 693: such a call used to wait until the
-  agent's program gave up on it).
+  running; and any call that has waited 25 seconds is answered that it was
+  not run (issue 693: such a call used to wait until the agent's program
+  gave up on it). The answer says what holds Chimera, as far as the server
+  knows (issue 808): the call it is still running, and whether that call's
+  agent cancelled it or has gone; the copy of the work it keeps before the
+  agent's first change; or, when no call of an agent is running, how long
+  the window has not looked for calls. It used to guess at a dialog.
 - **A slow call does not hold up the others** (issue 693). `chimera-mcp`
   answers what is not a tool call (`ping`, `tools/list`) at once, and runs
   each tool call on a thread of its own, so a call still running holds no
@@ -480,8 +486,23 @@ not load anyone's code (owner, 2026-12-09), so:
   (as the protocol asks), and tells the window, which does not run the call
   if it has not begun. A call that moves the machine (`seek`,
   `advance_until`, `capture_series`, `search_steps`, `diff_memory`) is
-  stopped where it is, between two frames. Others, such as `try_input`, the
-  traces and `run_lua`, run to their end. The log says so.
+  stopped where it is, between two frames. A call that only waits for the
+  window to show something (`screenshot` with `layers` `with_lua`) is no
+  longer waited for: the window answers it at once and runs the next call
+  (issue 808). Others, such as `try_input`, the traces and `run_lua`, run
+  to their end. The log says so.
+- **An agent's program that goes frees the server** (issue 808). When
+  `chimera-mcp` ends, or its connection drops, the calls the window still
+  runs for it are treated as cancelled, as above, and stay named to a call
+  that waits until the window has answered them. When the agent's program
+  closes `chimera-mcp`'s input, `chimera-mcp` gives the calls it still runs
+  10 seconds, and writes their answers; then it cancels those still running
+  and ends. The window knows each call it runs by a number of the engine's
+  own, never given to another call, so a late answer cannot free a later
+  call.
+- **The picture as the window shows it** (`screenshot` with `layers`
+  `with_lua`) is refused at once when the window is minimized, which shows
+  nothing to capture (issue 808).
 - **A long call says it is still running**, to an agent's program that asked
   for progress (a `progressToken`): `notifications/progress` every 10
   seconds, with the seconds it has run. Some programs wait longer for a call

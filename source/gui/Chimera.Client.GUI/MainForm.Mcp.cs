@@ -566,7 +566,7 @@ namespace Chimera.Client.GUI
 					// screenshot with layers "with_lua" is this window's own picture, answered as an image
 					if (tool == "screenshot" && arguments.Contains("\"with_lua\""))
 					{
-						McpAnswerShownPicture(id);
+						McpAnswerShownPicture(session, id);
 						continue;
 					}
 					// snapshot and restore: the machine kept by an id, put back without the movie (issue 571)
@@ -1190,8 +1190,22 @@ namespace Chimera.Client.GUI
 		/// padding a script asked for and everything Lua draws, at the game's own pixels; the padding on each side
 		/// is said so a pixel can be turned back into the game's. A run with no window shown refuses.
 		/// </summary>
-		private void McpAnswerShownPicture(ulong id)
+		private void McpAnswerShownPicture(IntPtr session, ulong id)
 		{
+			// a call nobody waits for any more is let go of at once, not rendered for (issue 808):
+			// the engine words the answer itself ("no longer waited for")
+			if (EngineMcp.Cancelled(id))
+			{
+				EngineMcp.Answer(session, id, "", isError: true);
+				return;
+			}
+			// a minimized window shows nothing to capture (issue 808): refuse at once rather than
+			// hold the server on a picture nobody can see
+			if (WindowState == System.Windows.Forms.FormWindowState.Minimized)
+			{
+				EngineMcp.Answer(session, id, "Chimera is minimized, so it shows no picture to capture. Restore the window and call again.", isError: true);
+				return;
+			}
 			// no HeadlessMode check: a --headless run here still shows its window (it only suppresses
 			// dialogs), so its picture can be captured; without a window there is no MainForm to ask
 			if (Emulator.IsNull() || _presentationPanel.Control.IsDisposed)

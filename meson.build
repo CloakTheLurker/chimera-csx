@@ -585,6 +585,8 @@ if not meson.is_cross_build()
     # which with it would take test_mcp past the 30 s limit
     if engine_test == 'mcp'
       test('engine_mcp_partly_sent', engine_test_exe, args: ['--partly-sent'], timeout: 30)
+      # and calls nobody waits for any more (issue 808)
+      test('engine_mcp_let_go', engine_test_exe, args: ['--let-go'], timeout: 30)
     endif
   endforeach
 endif

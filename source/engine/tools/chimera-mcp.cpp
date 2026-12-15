@@ -245,9 +245,10 @@ int main(int argc, char **argv)
 			server.line(line);
 			link.setClient(client);
 		}
-		/* the input ended: the agent's program has gone; the calls still
-		 * running are waited for (their answers go nowhere) */
 		link.onToolsChanged(nullptr);
+		/* the input ended: the calls still running are given 10 seconds
+		 * and their answers written, then cancelled, so Chimera stops or
+		 * lets go of them (issue 808) */
 	}
 	if (machineThread.joinable())
 	{

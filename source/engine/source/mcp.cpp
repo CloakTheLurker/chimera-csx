@@ -1620,8 +1620,11 @@ McpResult McpLink::call(const std::string &tool, const std::string &argumentsJso
 		if (!w.started && std::chrono::steady_clock::now() >= takeUpBy)
 		{
 			tellCancelled();
-			out = mcpError("Chimera is busy and did not take the call within 30 seconds, so it was not run. "
-				"A dialog may be open in Chimera. Call the tool again when it is closed.");
+			/* the window itself says what holds it after 25 seconds; this is
+			 * for a window that said nothing (issue 808: never a guess at a
+			 * dialog) */
+			out = mcpError("Chimera did not take the call within 30 seconds, so it was not run. Its log in Tools > MCP Server... "
+				"shows what it was doing. Call the tool again in a while.");
 			break;
 		}
 		/* the link's thread reads; woken for an answer, and now and then for
@@ -1640,6 +1643,7 @@ struct McpServer::Impl
 	std::function<void(const std::string &)> write;
 	std::string *client = nullptr;
 	int progressMs = 10000;
+	int graceMs = kGraceMs;
 
 	/* a tool call running on its thread */
 	struct Running
@@ -1722,9 +1726,27 @@ McpServer::McpServer(McpRunner run, std::function<void(const std::string &)> wri
 
 McpServer::~McpServer()
 {
+	/* The agent's program has closed its side (its input ended). A program
+	 * that sends its lines and then closes its side still reads the answers,
+	 * so the calls still running are given time to end, and their answers are
+	 * written. One still running after that is cancelled, as the program
+	 * would have, so that the window stops it or no longer waits for it, and
+	 * this program ends. Before, it waited for them without end, and a call
+	 * the window never answered kept chimera-mcp running, and connected, for
+	 * ever (issue 808). */
+	const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(impl->graceMs);
+	for (;;)
 	{
-		std::lock_guard<std::mutex> hold(impl->lock);
-		impl->stopping = true;
+		{
+			std::lock_guard<std::mutex> hold(impl->lock);
+			if (impl->running.empty() || std::chrono::steady_clock::now() >= until)
+			{
+				impl->stopping = true;
+				for (auto &entry : impl->running) entry.second->cancelled = true;
+				break;
+			}
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 	impl->wake.notify_all();
 	impl->ticker.join();
@@ -1735,6 +1757,12 @@ McpServer::~McpServer()
 void McpServer::send(const std::string &line)
 {
 	impl->send(line);
+}
+
+void McpServer::setGraceOnEnd(int ms)
+{
+	std::lock_guard<std::mutex> hold(impl->lock);
+	impl->graceMs = std::max(0, ms);
 }
 
 void McpServer::setProgressEvery(int ms)
@@ -1847,6 +1875,12 @@ struct WaitingCall
 	int64_t editFrom = -1;    /* the earliest frame an edit replaced, -1 for no edit (issue 691) */
 	std::chrono::steady_clock::time_point at;
 	std::chrono::steady_clock::time_point started; /* when it began to run (a call the frontend runs) */
+	/* a call the frontend runs: the number it is handed the call by, which no
+	 * other call of any connection has (issue 808). The agent's own id is
+	 * counted from 1 by each client, so a call left by a client that went and
+	 * one of the next client could have the same, and a late answer to the
+	 * first would have been taken for the second's. */
+	uint64_t ticket = 0;
 };
 
 /* The pictures of a capture_series the frontend is playing, taken so far. */
@@ -1887,8 +1921,12 @@ struct Service
 	std::atomic<bool> allowChanges{ false };
 	/* the tools a person turned off (issue 732): not listed, and refused */
 	std::set<std::string> toolsOff;
-	std::map<uint64_t, WaitingCall> withHost; /* calls the frontend is running */
-	std::map<uint64_t, ShotsTaken> shots;     /* by the call: capture_series' pictures so far */
+	/* calls the frontend is running, by their ticket. One whose agent has gone
+	 * stays until the frontend answers it or lets it go, so that what holds the
+	 * frontend can be named (issue 808) */
+	std::map<uint64_t, WaitingCall> withHost;
+	uint64_t nextTicket = 1;
+	std::map<uint64_t, ShotsTaken> shots;     /* by the call's ticket: capture_series' pictures so far */
 	std::vector<std::string> coresFolders;    /* where the frontend finds core packages, for list_cores */
 	uint64_t connection = 0;           /* moved on by every connect and disconnect */
 	std::deque<std::string> log;
@@ -1933,12 +1971,17 @@ struct Service
 	int64_t diffFrame = -1;
 	/* try_input is running frames that are not the movie's: not counted by the search */
 	bool trying = false;
-	/* the calls the frontend runs that the agent's program cancelled: the
-	 * frontend stops one that moves the machine (ce_mcp_cancelled, issue 693) */
+	/* the calls the frontend runs, by their ticket, that nobody waits for any
+	 * more: the agent's program cancelled them, or went. The frontend stops one
+	 * that moves the machine, and stops waiting for its window for one that
+	 * only reads (ce_mcp_cancelled, issues 693 and 808) */
 	std::set<uint64_t> cancelled;
 	/* the engine's own tool running now, on the machine's thread, and since when */
 	std::string engineTool;
 	std::chrono::steady_clock::time_point engineSince;
+	/* when the frontend last looked for calls (ce_mcp_service), for what a call
+	 * that waits is told (issue 808) */
+	std::chrono::steady_clock::time_point lastLook;
 	/* get_pixels (issue 731): the shared memory the pictures are written to,
 	 * the sequence of the last one written, and, while 'follow' is on, how
 	 * every answer that lands on a frame is to carry the picture. The
@@ -2068,10 +2111,38 @@ void cancelCall(Service &sv, uint64_t id)
 		sv.pending--;
 		return;
 	}
-	const auto running = sv.withHost.find(id);
-	if (running == sv.withHost.end() || running->second.connection != sv.connection) return;
-	sv.cancelled.insert(id);
-	addLog(sv, running->second.tool + "  ->  cancelled by the agent's program: it stops if it is moving the machine");
+	for (const auto &running : sv.withHost)
+	{
+		if (running.second.id != id || running.second.connection != sv.connection) continue;
+		sv.cancelled.insert(running.first);
+		addLog(sv, running.second.tool + "  ->  cancelled by the agent's program: it stops if it is moving the machine, "
+			"and is not waited for if it only reads");
+		return;
+	}
+}
+
+/* with the lock held: the connection has ended, and the calls the frontend
+ * still runs for it have nobody to answer to. They are not forgotten: the
+ * frontend still holds them, so they are marked as cancelled, which stops one
+ * that moves the machine and lets the frontend stop waiting for one that only
+ * reads, and they stay listed until it answers, so that a call that waits
+ * meanwhile is told what holds Chimera (issue 808). */
+void abandonFrontendCalls(Service &sv)
+{
+	for (const auto &running : sv.withHost)
+		if (sv.cancelled.insert(running.first).second)
+			addLog(sv, running.second.tool + "  ->  its agent's program has gone: it stops if it is moving the machine, "
+				"and is not waited for if it only reads");
+}
+
+/* "screenshot (which the agent's program cancelled), which began 12 s ago":
+ * the call the frontend has run longest, said to a call that waits behind it */
+std::string heldCallText(const Service &sv, const WaitingCall &call, long long runFor)
+{
+	std::string text = call.tool;
+	if (call.connection != sv.connection) text += " (asked by an agent's program that has since gone)";
+	else if (sv.cancelled.count(call.ticket) != 0) text += " (which the agent's program cancelled)";
+	return text + ", which began " + std::to_string(runFor / 1000) + " s ago";
 }
 
 /* with the lock held: a call that cannot be run soon is answered now, with
@@ -2082,21 +2153,25 @@ void answerBusy(Service &sv)
 {
 	if (sv.waiting.empty()) return;
 	const auto now = std::chrono::steady_clock::now();
-	/* the call running now, the one that has run longest */
-	std::string busyWith;
+	/* the call running now, the one that has run longest; one the frontend
+	 * still holds for an agent that has gone counts too (issue 808) */
+	const WaitingCall *held = nullptr;
 	std::chrono::steady_clock::time_point since = now;
 	for (const auto &entry : sv.withHost)
 		if (entry.second.started < since)
 		{
 			since = entry.second.started;
-			busyWith = entry.second.tool;
+			held = &entry.second;
 		}
 	if (!sv.engineTool.empty() && sv.engineSince < since)
 	{
 		since = sv.engineSince;
-		busyWith = sv.engineTool;
+		held = nullptr;
 	}
 	const long long runFor = std::chrono::duration_cast<std::chrono::milliseconds>(now - since).count();
+	const std::string busyWith = held != nullptr ? heldCallText(sv, *held, runFor)
+		: since < now ? sv.engineTool + ", which began " + std::to_string(runFor / 1000) + " s ago" : "";
+	const long long unseenFor = std::chrono::duration_cast<std::chrono::milliseconds>(now - sv.lastLook).count();
 	for (auto it = sv.waiting.begin(); it != sv.waiting.end();)
 	{
 		const long long waited = std::chrono::duration_cast<std::chrono::milliseconds>(now - it->at).count();
@@ -2109,16 +2184,25 @@ void answerBusy(Service &sv)
 		const WaitingCall call = std::move(*it);
 		it = sv.waiting.erase(it);
 		sv.pending--;
+		/* what holds Chimera, as far as the server knows it: a call it runs, the
+		 * copy of the work kept before the first change, or work of the
+		 * window's own; never a guess at a dialog (issue 808) */
 		finish(sv, call, mcpError(!busyWith.empty()
-			? "Chimera did not run this call: it is still running " + busyWith + ", which began " + std::to_string(runFor / 1000)
-				+ " s ago. Call again when that call has answered. A call that is moving the machine is stopped when the agent's program cancels it."
-			: "Chimera is busy and did not take the call within " + std::to_string(waited / 1000) + " seconds, so it was not run. "
-				"A dialog may be open in Chimera. Call the tool again when it is closed."));
+			? "Chimera did not run this call: it is still running " + busyWith + ". Call again when that call has answered. "
+				"A call that is moving the machine is stopped when the agent's program cancels it, and one that only reads "
+				"is no longer waited for."
+			: sv.kept == 1
+			? "Chimera did not take the call within " + std::to_string(waited / 1000) + " seconds, so it was not run: before the "
+				"agent's first change it is still keeping a copy of the work as it was. Call the tool again in a moment."
+			: "Chimera did not take the call within " + std::to_string(waited / 1000) + " seconds, so it was not run. No call of "
+				"the agent's is running: Chimera has not looked for calls for " + std::to_string(unseenFor / 1000) + " s, as it "
+				"is busy with work of its own (a project opening or a video being made, for example). Call the tool again in a while."));
 	}
 }
 
 /* with the lock held: the connection has ended, the client having gone or
- * been dropped; what was queued for it, and the calls it asked, go with it */
+ * been dropped; what was queued for it goes with it, and the calls of it the
+ * frontend still runs are no longer waited for (issue 808) */
 void clientGone(Service &sv, const std::string &how)
 {
 	sv.connection++;
@@ -2127,11 +2211,9 @@ void clientGone(Service &sv, const std::string &how)
 	sv.pending -= static_cast<int>(sv.waiting.size());
 	sv.waiting.clear();
 	sv.outgoing.clear();
-	/* a call the frontend is still running has nobody to answer to */
-	sv.withHost.clear();
-	sv.cancelled.clear();
-	sv.shots.clear();
 	addLog(sv, sv.client + " " + how);
+	/* a call the frontend is still running has nobody to answer to */
+	abandonFrontendCalls(sv);
 	sv.client.clear();
 	sv.clientBuild.clear();
 	sv.clientProgram.clear();
@@ -2148,7 +2230,9 @@ void pipeThread(Service *sv)
 		 * while the server is started */
 		const PipeEvent event = sv->pipe.wait(4, line);
 		std::vector<Service::Outgoing> toSend;
-		bool queued = false;
+		/* a call came, or one the frontend runs is no longer waited for: the
+		 * frontend looks now, not at its next pass (issues 731, 808) */
+		bool queued = false, wake = false;
 		{
 			std::lock_guard<std::mutex> hold(sv->lock);
 			if (event == PipeEvent::Connected)
@@ -2160,7 +2244,10 @@ void pipeThread(Service *sv)
 				addLog(*sv, "an agent's program connected");
 			}
 			else if (event == PipeEvent::Disconnected)
-			clientGone(*sv, "disconnected");
+			{
+				clientGone(*sv, "disconnected");
+				wake = true;
+			}
 			else if (event == PipeEvent::Line)
 			{
 				cJSON *message = cJSON_ParseWithLength(line.data(), line.size());
@@ -2178,11 +2265,11 @@ void pipeThread(Service *sv)
 					sv->pending -= static_cast<int>(sv->waiting.size());
 					sv->waiting.clear();
 					sv->outgoing.clear();
-					sv->withHost.clear();
-					sv->cancelled.clear();
-					sv->shots.clear();
 					sv->client = hello->valuestring;
 					sv->greeted = true;
+					addLog(*sv, "the agent's program is " + sv->client);
+					abandonFrontendCalls(*sv);
+					wake = true;
 					/* A chimera-mcp that names its build compares it with this
 					 * one's itself and warns the agent; one that does not is
 					 * from before that, and the warning is added here (issue
@@ -2193,7 +2280,6 @@ void pipeThread(Service *sv)
 					sv->clientBuild = cJSON_IsString(clientBuild) ? clientBuild->valuestring : "";
 					sv->clientProgram = cJSON_IsString(clientPath) ? clientPath->valuestring : "";
 					sv->mismatch = cJSON_IsString(clientBuild) ? "" : mcpBuildMismatch(true, "", nullptr, sv->program);
-					addLog(*sv, "the agent's program is " + sv->client);
 					if (!sv->mismatch.empty()) addLog(*sv, "its chimera-mcp is older than this Chimera: every answer says so");
 					else if (sv->clientBuild != CE_BUILD_COMMIT)
 						addLog(*sv, "its chimera-mcp is build " + sv->clientBuild + ", this Chimera " + CE_BUILD_COMMIT);
@@ -2248,15 +2334,18 @@ void pipeThread(Service *sv)
 					queued = true;
 				}
 				else if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(message, "cancel")))
+				{
 					cancelCall(*sv, static_cast<uint64_t>(cJSON_GetObjectItemCaseSensitive(message, "cancel")->valuedouble));
+					wake = true;
+				}
 				cJSON_Delete(message);
 			}
 			answerBusy(*sv);
 			toSend.assign(sv->outgoing.begin(), sv->outgoing.end());
 			sv->outgoing.clear();
 		}
-		/* the frontend's loop looks now, not at its next pass (issue 731) */
-		if (queued) wakeFrontend();
+		if (queued || wake) wakeFrontend();
+		bool dropped = false;
 		for (size_t i = 0; i < toSend.size(); i++)
 		{
 			const Service::Outgoing &out = toSend[i];
@@ -2276,8 +2365,10 @@ void pipeThread(Service *sv)
 					addLog(*sv, toSend[j].logHead + "  ->  NOT ANSWERED: the answer could not be sent whole, so the connection was dropped");
 			sv->pipe.dropClient();
 			clientGone(*sv, "was dropped: an answer could not be sent to it whole");
+			dropped = true;
 			break;
 		}
+		if (dropped) wakeFrontend();
 	}
 }
 
@@ -5435,6 +5526,7 @@ int32_t ce_mcp_start(const char **error_out)
 		sv.cancelled.clear();
 		sv.shots.clear();
 		sv.pending = 0;
+		sv.lastLook = std::chrono::steady_clock::now();
 		/* every start begins with changes not allowed */
 		sv.allowChanges = false;
 		sv.wroteMemoryAt = -1;
@@ -5632,6 +5724,7 @@ int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, co
 		const chimera::McpTool *tool = nullptr;
 		{
 			std::lock_guard<std::mutex> hold(sv.lock);
+			sv.lastLook = std::chrono::steady_clock::now();
 			if (!sv.running.load() || sv.waiting.empty()) return 0;
 			call = std::move(sv.waiting.front());
 			sv.waiting.pop_front();
@@ -5735,11 +5828,13 @@ int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, co
 					if (call.tool == "set_input" && chimera::wantsPolledIn(call.arguments))
 						call.polledBefore = chimera::polledBefore(s, call.prepared);
 				}
-				if (id_out != nullptr) *id_out = call.id;
+				call.started = std::chrono::steady_clock::now();
+				/* the frontend knows the call by its ticket, not by the agent's id (issue 808) */
+				call.ticket = sv.nextTicket++;
+				if (id_out != nullptr) *id_out = call.ticket;
 				if (tool_out != nullptr) *tool_out = heldTool->c_str();
 				if (arguments_out != nullptr) *arguments_out = heldArguments->c_str();
-				call.started = std::chrono::steady_clock::now();
-				sv.withHost[call.id] = std::move(call);
+				sv.withHost[call.ticket] = std::move(call);
 				return 1;
 			}
 			/* said while it runs, to a call that waits meanwhile (issue 693) */
@@ -5791,8 +5886,9 @@ void ce_mcp_answer(ce_session *s, uint64_t id, const char *text, int32_t is_erro
 	 * answer, which the log keeps (issue 693) */
 	if (sv.cancelled.erase(id) != 0)
 	{
-		answer = "Cancelled by the agent's program; stopped on frame " + std::to_string(s != nullptr ? ce_session_frame(s) : -1)
-			+ (answer.empty() ? std::string(".") : ". " + answer);
+		/* the picture as the window shows it is not stopped but let go (issue 808) */
+		answer = std::string("Cancelled by the agent's program; ") + (found->second.tool == "screenshot" ? "no longer waited for" : "stopped")
+			+ " on frame " + std::to_string(s != nullptr ? ce_session_frame(s) : -1) + (answer.empty() ? std::string(".") : ". " + answer);
 		is_error = 1;
 	}
 	/* an edit that went through replaced the input the game's reads were noted

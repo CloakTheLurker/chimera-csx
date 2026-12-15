@@ -5870,6 +5870,25 @@ the C# solution builds; the full meson suite is 30 passed with only the
 known WSL-environment failures (sha1, media, state_history,
 ram_search), none of which touch project or MCP code.
 
+## The state history check compares the game's memory (2026-12-15, upstream 0e872958)
+
+A whole-state check fails within two frames on every renderer that draws
+on the graphics card: after a load those cores remake their renderer's
+objects, and the emulator's own memory differs while the game's does not.
+The engine now offers the game's memory as a digest - a hash of every
+4 KiB of each domain the core does not hide and each bus, a bus only
+where its live ranges say - and `ce_session_memory_difference`, which
+names the differing domain and offset, the exact byte where both states
+hold the page. This window has no such check to feed them, so only the
+engine half ports: the exports, adapted to this fork's separate bus list
+(upstream lists each bus as a domain too, chimera#456, which this
+window's memory tools do not; here a bus entry's index is negative and
+only a domain's offset is ever exact). Measured here: a throwaway
+program on the synth package finds identical digests equal, a RAM byte
+changed at domain 0 offset 200 exact, and the older whole-state check
+unchanged beside it; with the hashing broken to a constant the changed
+byte is not found.
+
 ## Geardox joins the roster; QuickerNesHawk's repository is renamed (2026-12-15, upstream ea2fe28b and 081210be)
 
 Geardox, an IBM PC/AT core (twelve machines, MS-DOS), gains the same two

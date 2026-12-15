@@ -97,9 +97,16 @@ seek on, Chimera runs the frames of a seek without drawing them
 `GetVideoBgra` returns is ordinary guest memory, a state stored on such a
 frame holds the last picture drawn before the seek rather than its own
 frame's, and a state stored while playing holds the right one. The machine is
-the same, but the two states are not the same bytes, and TAStudio's state
-history check, which plays every frame drawn and compares whole states,
-fails on them. A drawing switch kept in ordinary memory does the same. When
+the same, but the two states are not the same bytes. The turbo states check
+below fails on them. (Upstream's TAStudio state history check, which this
+window does not have, plays every frame drawn and, since 2026-12-13,
+compares the game's memory when whole states differ, failing only when a
+domain differs; the `ce_session_memory_digest` and
+`ce_session_memory_difference` exports are its building blocks. A digest
+covers what RAM Search lists - every domain the core does not hide and
+every bus, a bus only where its live ranges say - hashed every 4 KiB, so
+a bus that is mostly nothing costs little.) A
+drawing switch kept in ordinary memory does the same. When
 every frame drawn writes the whole picture again, declare the buffer and the
 switch `ECL_INVISIBLE`: no state holds them, and the states get smaller (the
 synthetic core's went from 155 to 94 KB). A buffer that a later frame reads

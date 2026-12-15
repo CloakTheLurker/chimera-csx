@@ -1035,3 +1035,109 @@ run for this reading, and no package was fetched.
 The numbers in the larger commits are upstream's measurements on their
 machines. Which of the candidates are taken, and whether the miniBox bump
 and the roster change are the owner's, are decisions for the owner.
+
+## The thirteenth batch: upstream after the twelfth (2026-12-15)
+
+Upstream main is afa1be3c (2026-12-15), 41 commits after 414da0c9, where
+the twelfth batch's table stops: 27 changes and 14 merges. Main was not
+rebased. Upstream's roster grows by one, to 83: the Geardox core
+(ea2fe28b, #805; a row in `official-cores.json` and in the README's
+table, nothing in `source/`), and QuickerNesHawk's repository is renamed
+from `chimera-core-neshawk` to `chimera-core-quickerneshawk` (081210be;
+the core id is unchanged, old links redirect). Changing this fork's
+roster is the owner's call. No commit here touches the miniBox submodule.
+Since the twelfth batch was written, this fork took the gpu-bridge pair,
+the turbo-states check, kept pictures in bands, the long-seek Stop here,
+the hand-advance draw, the recovery retry, the Codename Engine roster
+row, the test-packages checker, the gameinfo trim, and cut 1.8.2.
+Nothing was ported, built or run for this reading, and no package was
+fetched.
+
+### The short answer
+
+- **Engine candidates: three.** e4cb9a19 (Update now: a project's id is
+  hex digits only, so a project file somebody sends cannot name a folder
+  outside the cache to delete; the rule lost with the C# window) is a
+  security fix: the engine half (a `ce_project_id_is_plain` check where a
+  project is parsed) ports directly, and this window's C# side already
+  gates the same way (`ProjectCache.Safe` hex-gates an id before it names
+  a directory). 1037c7f3 (#808: a cancelled or abandoned call no longer
+  holds the server - a minimized window's `with_lua` screenshot waited
+  forever, and a disconnected agent's calls waited with it) is an engine
+  port with a small C# adaptation: this window answers `with_lua` through
+  the same path and already asks `EngineMcp.Cancelled` on seeks and
+  playback, but has no give-up timer and no per-call id of the engine's
+  own. 0e872958 (the state history check compares the game's memory:
+  `ce_session_memory_digest` and `ce_session_memory_difference`, so GPU
+  cores whose renderers remake their objects after a load stop failing
+  the check) is engine-portable, but this window has no such check to
+  feed it - no counterpart to port the view-model half against.
+- **Window candidates, each small in C#.** 28a2951d (#813: Sound
+  Configuration changes are heard at once, and Cancel puts every sound
+  setting back; this fork's `SoundConfig` still applies on OK only).
+  81db9946 (#816: Export Video suggests the current project's name after
+  Save As; check this fork's `EncodeVideoForm` against the same
+  staleness). The #825 pair (4bf10659, 616506c2: Configure Hotkeys wraps
+  its tips and sizes to its names) is a check of this fork's WinForms
+  `HotkeyConfig` rather than a port.
+- **A larger C# batch, at the owner's word.** 1530629b (#815: Export Video
+  writes one file at the largest picture size, with a first pass that
+  learns each picture's size) lives in upstream's encoder and session
+  view models; this window encodes down a different path
+  (`MainForm.Encode.cs`), so it needs a design of its own, not a port.
+- **Portable docs: one line.** 73e9d6d4 (count frames from 0 when
+  comparing a loaded state: chimera-run numbers from 0, so
+  `--save-state 149` stores the machine after 150 frames) belongs in this
+  fork's `docs/porting-a-core.md` where the same comparison is described.
+  f6054a3a is policy, not code: upstream decided `engine.h` is its own
+  interface (additions and removals named in the pull request, no frozen
+  ABI) and that `docs/mcp-server.md` changes only through a pull request
+  - noted here because this fork ports `engine.h` changes and edits its
+  own `docs/mcp-server.md`.
+- **Skip: the rest.** The Qt window work (#687 popup graphics devices,
+  #825 to #828 hotkey/tooltip/firmware/paths windows and the piano-roll
+  thin column, the window-texts and scroll-bar checks) is Qt and QML;
+  8096951d (Lua forms `destroyall` with many forms open) is Qt's row
+  model - this window's WinForms forms library is unaffected. The
+  view-model timing tests (6601580d, e2524a79), the kept-pictures thread
+  test (709ea0f4, test-only), the MCP greeting test (31607b18, rides
+  with #808 if taken), the release-notes grouping (#822, upstream's
+  release workflow, which this fork does not share), the AGENTS.md
+  maintenance note (upstream's file; this fork keeps its own), and the
+  Codename-adjacent roster rename's own merges, which carry nothing else.
+
+### The twenty-seven commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| f6054a3a | docs(engine): engine.h is the engine's own interface, and mcp-server.md changes through a pull request | policy note, no code |
+| acdaf348 | test(ui): the window texts test names its screen file without a folder, so it runs on Windows | skip (Qt test) |
+| 8a53cf84 | test(ui): the scroll bar check allows the renderer's rounding, which differs on arm64 | skip (Qt test) |
+| e4cb9a19 | fix(project): a project's id is hex digits only, so a project file cannot name a folder to delete | portable (engine; C# side already gates) |
+| 62655ae3 | test(ui): the scroll bar check says which pixels change, and what is shown over the window | skip (Qt test) |
+| 4bf10659 | fix(hotkeys): Configure Hotkeys' tips wrap, so the window fits a small screen (#825) | check (WinForms HotkeyConfig) |
+| c9cf1c2a | fix(tastudio): a click in the thin column left of the frame numbers picks that frame too (#828) | skip (Qt roll) |
+| 86663d03 | fix(paths): Special Commands is as large as its texts (#827) | skip (QML) |
+| 6f52353f | fix(ui): the Firmware window opens with its columns in view, and rows no longer show through scroll bars (#826) | skip (QML) |
+| 616506c2 | fix(hotkeys): every action's name shows whole in Configure Hotkeys (#825) | check (WinForms HotkeyConfig) |
+| b1c5f7a0 | docs(agents): AGENTS.md says how Chimera is maintained, for a new agent to take over | skip (upstream's file) |
+| c3d293ec | fix(release): notes say no rating when only internal changes are described (#822) | skip (upstream release workflow) |
+| 4ed8f29e | feat(release): nightly notes group changes by how much they matter to a TASer (#822) | skip (upstream release workflow) |
+| 8096951d | fix(lua): forms.destroyall returns with many forms open | skip (Qt rows; WinForms unaffected) |
+| 31607b18 | test(mcp): the issue 808 tests read the greeting's answer, as chimera-mcp does (#808) | with 1037c7f3 if taken |
+| ea2fe28b | docs(cores): Geardox is an official core (#805) | owner's (the roster, 82 to 83) |
+| 6601580d | test(view models): the "keeping up" speed check allows a slow runner | skip (view-model test) |
+| 1530629b | feat(export video): one file at the largest picture size (#815) | larger C# batch (owner's) |
+| 28a2951d | feat(sound): Sound Configuration changes are heard at once (#813) | portable (C#) |
+| 1f5bdacc | fix(window): a menu's window lets go of its graphics device while hidden (#687) | skip (Qt) |
+| 1037c7f3 | fix(mcp): a cancelled or abandoned call no longer holds the server (#808) | portable (engine + small C#) |
+| 709ea0f4 | test(kept pictures): the thread count waits for threads already joined to leave | skip (test-only) |
+| 81db9946 | fix(export video): suggest the current project's name after Save As (#816) | portable-check (C#) |
+| 081210be | chore(cores): QuickerNesHawk's repository is now chimera-core-quickerneshawk (#804) | owner's (roster rename, id unchanged) |
+| 0e872958 | feat(tastudio): the state history check compares the game's memory | portable (engine exports; no check here to feed them) |
+| e2524a79 | test(view models): two speed checks allow a runner that is slow for a moment | skip (view-model test) |
+| 73e9d6d4 | docs(porting): count frames from 0 when comparing a loaded state | portable (docs) |
+
+The numbers in the larger commits are upstream's measurements on their
+machines. Which of the candidates are taken, and whether the roster
+changes are the owner's, are decisions for the owner.

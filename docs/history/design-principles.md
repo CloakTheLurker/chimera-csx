@@ -5829,3 +5829,12 @@ filled it; ParseOptionsDictionary had no caller), EmulationApi's
 GetGameOptions, and IsRomStatusBad. Measured here: the solution builds
 and the Client.Common suite passes as before (726 of 729, the one known
 failure and two skips).
+
+## Geardox joins the roster; QuickerNesHawk's repository is renamed (2026-12-15, upstream ea2fe28b and 081210be)
+
+Geardox, an IBM PC/AT core (twelve machines, MS-DOS), gains the same two
+rows every core has here: `official-cores.json` and the README's
+emulation table. QuickerNesHawk's repository moves from
+`chimera-core-neshawk` to `chimera-core-quickerneshawk`; the core id is
+unchanged so projects are unaffected, and old links redirect. Measured
+here: the solution builds and the roster tests pass.

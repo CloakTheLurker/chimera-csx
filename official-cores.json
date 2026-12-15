@@ -19,7 +19,7 @@
         { "id": "NES", "name": "Nintendo Entertainment System" },
         { "id": "FDS", "name": "Famicom Disk System" }
       ],
-      "repo": "ToolAssisted-run/chimera-core-neshawk",
+      "repo": "ToolAssisted-run/chimera-core-quickerneshawk",
       "tested": ""
     },
     {
@@ -262,6 +262,15 @@
         { "id": "PC", "name": "IBM PC compatible" }
       ],
       "repo": "ToolAssisted-run/chimera-core-qemu",
+      "tested": ""
+    },
+    {
+      "id": "geardox",
+      "name": "Geardox",
+      "systems": [
+        { "id": "DOS", "name": "MS-DOS" }
+      ],
+      "repo": "ToolAssisted-run/chimera-core-geardox",
       "tested": ""
     },
     {

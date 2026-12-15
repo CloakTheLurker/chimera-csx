@@ -5846,6 +5846,40 @@ engine test (12 bad ids open as the path-made id, twice; saves write
 that id; plain ids kept, capitals lowered; the rule itself) passes, and
 the test fails with the project.cpp check removed.
 
+## Sound Configuration applies at once, and Cancel puts it back (2026-12-15, upstream 28a2951d, issue 813)
+
+Moving a volume slider, ticking a box, picking a device or changing the
+buffer in Config > Sound now applies at once, so it can be heard while
+the window is open; OK keeps the changes, and Cancel puts every sound
+setting back as it was when the window opened. The dialog writes each
+change into the live configuration and restarts the output when what
+changed needs it (its method, device or buffer size); volume and switches
+were live already. As a side effect, OK no longer writes the device from
+an unpopulated list: the list is only filled when the output method is
+picked, so opening the window and pressing OK used to reset the device to
+the default. Measured here: the C# solution builds; the window itself was
+not opened on this machine.
+
+## Export Video suggests the current project again (2026-12-15, upstream 81db9946, issue 816)
+
+The modeless Export Video window kept suggesting the file it suggested
+when it opened: after Save As, or after opening another project, it still
+offered the first project's name. It now re-suggests on every opening -
+a file named for the project in the A/V dumps folder - while a file the
+person chose by hand is kept while the project is the same. Measured
+here: the C# solution builds.
+
+## Configure Hotkeys sizes its names to what they say (2026-12-15, upstream #825)
+
+Configure Hotkeys gave every action's name a fixed 120 pixels, cutting
+long names short (or running them into the binding box, as WinForms labels
+grow). The names' column is now as wide as the widest action's name in the
+window's font, the same in every tab, with a 6-pixel gap before the box.
+The rest of upstream's round - wrapping tips, sizing the window and its
+buttons to long languages - has no counterpart here: this window's tips
+are hover tooltips, its buttons are short and fixed, and its tabs already
+scroll sideways. Measured here: the C# solution builds.
+
 ## A cancelled or abandoned call no longer holds the server (2026-12-15, upstream 1037c7f3, issue 808)
 
 A screenshot of the picture as the window shows it waited for the window

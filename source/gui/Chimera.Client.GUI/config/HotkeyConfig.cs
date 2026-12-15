@@ -33,6 +33,7 @@ namespace Chimera.Client.GUI
 			SearchBox.AutoCompleteSource = AutoCompleteSource.CustomSource;
 
 			AutoTabCheckBox.Checked = _config.HotkeyConfigAutoTab;
+			MeasureActionNames();
 			DoTabs();
 			DoFocus();
 		}
@@ -69,6 +70,19 @@ namespace Chimera.Client.GUI
 		private IEnumerable<InputCompositeWidget> InputWidgets =>
 			HotkeyTabControl.TabPages.Cast<TabPage>().SelectMany(tp => tp.Controls.OfType<InputCompositeWidget>());
 
+		/// <summary>The widest action name in the window's font, in the units ScaleX takes, measured once (upstream #825).</summary>
+		private int _widestActionName = 120;
+
+		private void MeasureActionNames()
+		{
+			using var graphics = CreateGraphics();
+			_widestActionName = HotkeyInfo.AllHotkeys.Values
+				.Select(static b => b.DisplayName)
+				.Select(name => (int)System.Math.Ceiling(TextRenderer.MeasureText(graphics, name, Font).Width / UIHelper.AutoScaleFactorX))
+				.DefaultIfEmpty(120)
+				.Max();
+		}
+
 		private void DoTabs()
 		{
 			HotkeyTabControl.SuspendLayout();
@@ -88,7 +102,10 @@ namespace Chimera.Client.GUI
 					.OrderBy(static kvp => kvp.Value.Ordinal).ThenBy(static kvp => kvp.Value.DisplayName);
 				int x = UIHelper.ScaleX(6);
 				int y = UIHelper.ScaleY(14);
-				int iwOffsetX = UIHelper.ScaleX(120);
+				// The names' column is as wide as the widest action's name, the same in every tab,
+				// then a 6-pixel gap and the box: a fixed 120 pixels cut long names, or let them
+				// run into the box (upstream #825, where the window sizes itself to its names).
+				int iwOffsetX = UIHelper.ScaleX(_widestActionName + 6);
 				int iwOffsetY = UIHelper.ScaleY(-4);
 				int iwWidth = UIHelper.ScaleX(120);
 

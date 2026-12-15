@@ -121,6 +121,12 @@ namespace Chimera.Client.GUI
 
 		protected override string WindowTitleStatic => "Encode Video";
 
+		// The file the dialog suggested, and the project it was suggested for: a file the
+		// person chose by hand is kept while the same project is open, but another project -
+		// or the same one saved under a new name - gets a file named for it (issue 816).
+		private string _suggestedPath = "";
+		private string? _suggestedForProject;
+
 		public EncodeVideoForm(
 			IReadOnlyList<TasMovieMarker> markers,
 			Size currentOutputSize,
@@ -164,6 +170,7 @@ namespace Chimera.Client.GUI
 				Width = UIHelper.ScaleX(364),
 			};
 			Controls.Add(_output);
+			_suggestedPath = suggestedOutputPath;
 			_browse = new Button
 			{
 				Anchor = AnchorStyles.Top | AnchorStyles.Right,
@@ -422,6 +429,24 @@ namespace Chimera.Client.GUI
 		public string? SelectedPreset => _preset.SelectedItem as string;
 
 		public string OutputPath => _output.Text;
+
+		/// <summary>
+		/// Names the output file for a project: a file the person chose by hand is kept while the
+		/// same project is open, but another project - or the same one saved under a new name -
+		/// gets <paramref name="suggested"/> (issue 816). A file already at that name is still not
+		/// replaced without asking.
+		/// </summary>
+		public void SuggestForProject(string suggested, string? projectFile)
+		{
+			var handPicked = !string.Equals(_output.Text, _suggestedPath, StringComparison.OrdinalIgnoreCase);
+			var sameProject = string.Equals(projectFile, _suggestedForProject, StringComparison.OrdinalIgnoreCase);
+			if (!sameProject || !handPicked)
+			{
+				_output.Text = suggested;
+				_suggestedPath = suggested;
+			}
+			_suggestedForProject = projectFile;
+		}
 
 		public bool StartEnabled => _start.Enabled;
 

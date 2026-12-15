@@ -799,11 +799,23 @@ namespace Chimera.Client.GUI
 			};
 			var oldOutputMethod = Config.SoundOutputMethod;
 			var oldDevice = Config.SoundDevice;
-			using var form = new SoundConfig(this, Config, GetDeviceNamesCallback);
-			if (!this.ShowDialogWithTempMute(form).IsOk()) return;
+			using var form = new SoundConfig(this, Config, GetDeviceNamesCallback, ApplySoundSettings);
+			if (this.ShowDialogWithTempMute(form).IsOk())
+			{
+				AddOnScreenMessage("Sound settings saved");
+			}
+			// else Cancel already put every setting back; the restart below applies the restoration
+			ApplySoundSettings(oldOutputMethod, oldDevice);
+		}
 
-			AddOnScreenMessage("Sound settings saved");
-			if (Config.SoundOutputMethod == oldOutputMethod && Config.SoundDevice == oldDevice)
+		/// <summary>
+		/// Restarts the sound output for a configuration change made in Config &gt; Sound: when what
+		/// changed is the output itself (its method, device or buffer size) it is made again, otherwise
+		/// it is stopped and started; volume and switches are live as they are written (issue 813).
+		/// </summary>
+		public void ApplySoundSettings(ESoundOutputMethod outputMethodBefore, string deviceBefore)
+		{
+			if (Config.SoundOutputMethod == outputMethodBefore && Config.SoundDevice == deviceBefore)
 			{
 				Sound.StopSound();
 			}

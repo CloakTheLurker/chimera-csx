@@ -52,23 +52,25 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		public void EncodeVideoDialog()
 		{
-			if (_encodeDialog is { IsDisposed: false })
-			{
-				_encodeDialog.Focus();
-				return;
-			}
-
 			if (MovieSession.Movie is not ITasMovie movie || movie.NotActive())
 			{
 				ShowMessageBox(owner: null, "Open a project first: a video is an encode of a run.");
 				return;
 			}
 
+			// The dialog is modeless and stays open: when it is already open for another project -
+			// or this one saved under a new name - its file box still names the old one, so ask it
+			// to suggest again. A file the person chose by hand is kept while the project is the
+			// same (issue 816).
+			var suggested = SuggestedVideoPath(movie);
+			if (_encodeDialog is { IsDisposed: false })
+			{
+				_encodeDialog.SuggestForProject(suggested, movie.Filename);
+				_encodeDialog.Focus();
+				return;
+			}
+
 			var markers = movie.Markers.ToList();
-			var extension = EncodeVideoForm.ExtensionOf(Config.FFmpegCustomCommand) ?? "mp4";
-			var name = Path.GetFileNameWithoutExtension(movie.Filename);
-			if (string.IsNullOrEmpty(name)) name = Game.FilesystemSafeName();
-			var suggested = Path.Combine(Config.PathEntries.AvAbsolutePath(), $"{name}.{extension}");
 
 			_encodeDialog = new EncodeVideoForm(
 				markers,
@@ -88,7 +90,17 @@ namespace Chimera.Client.GUI
 					caption: "Replace the video?",
 					icon: EMsgBoxIcon.Warning,
 					text: $"{Path.GetFileName(path)} already exists. Replace it with this encode?"));
+			_encodeDialog.SuggestForProject(suggested, movie.Filename);
 			_encodeDialog.Show(this);
+		}
+
+		/// <summary>The output file Encode Video suggests for a project: in the A/V dumps folder, named for it.</summary>
+		private string SuggestedVideoPath(ITasMovie movie)
+		{
+			var extension = EncodeVideoForm.ExtensionOf(Config.FFmpegCustomCommand) ?? "mp4";
+			var name = Path.GetFileNameWithoutExtension(movie.Filename);
+			if (string.IsNullOrEmpty(name)) name = Game.FilesystemSafeName();
+			return Path.Combine(Config.PathEntries.AvAbsolutePath(), $"{name}.{extension}");
 		}
 
 		/// <summary>

@@ -6,14 +6,30 @@ on:
     # not push to; while the filter said main, a push ran nothing and only the
     # daily schedule kept CI alive.
     branches: [chimera-csx]
-    # Documentation-only changes do not need CI.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
+    # Documentation-only changes do not need CI. The paths filter ignores
+    # Markdown, text files, docs and licence texts, while still running for
+    # code-coupled text files such as meson_options.txt and test inputs.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!**.txt'
+      - '!docs/**'
+      - '!**/LICENSE'
+      - '!**/COPYING'
+      - '!**/NOTICE'
+      - 'meson_options.txt'
+      - 'tests/**/*.txt'
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
+    paths:
+      - '**'
+      - '!**.md'
+      - '!**.txt'
+      - '!docs/**'
+      - '!**/LICENSE'
+      - '!**/COPYING'
+      - '!**/NOTICE'
+      - 'meson_options.txt'
+      - 'tests/**/*.txt'
   workflow_dispatch:
   schedule:
     # daily, to catch environment drift even when nothing is committed

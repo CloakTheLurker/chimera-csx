@@ -2661,7 +2661,7 @@ ONEPY
 				    ocount="$("$repo_root/build/dll/ffmpeg" -hide_banner -nostdin -i "$work/encode-onefile.mkv" -f null - 2>&1 \
 				        | tr "\r" "\n" | sed -n "s/^frame= *\([0-9][0-9]*\).*/\1/p" | tail -1)"
 				    osize="$("$repo_root/build/dll/ffmpeg" -hide_banner -nostdin -i "$work/encode-onefile.mkv" 2>&1 \
-				        | grep "Video:" | grep -o "[0-9][0-9]*x[0-9][0-9]*" | head -1)"
+				        | grep "Video:" | grep -o ", [0-9][0-9]*x[0-9][0-9]*," | head -1 | grep -o "[0-9][0-9]*x[0-9][0-9]*")"
 				fi
 				obefore="$(sed -n "s/^before=//p" "$work/encode-onefile.meta.txt" 2>/dev/null)"
 				oafter="$(sed -n "s/^after=//p" "$work/encode-onefile.meta.txt" 2>/dev/null)"

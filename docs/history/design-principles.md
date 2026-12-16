@@ -5967,11 +5967,19 @@ the window's own (35 of 35 with the window's, one run). The Lua suite passes
 the playground is deleted; the test never disposes its movie, so this is
 garbage-collector timing), and they fail the same way with this change
 stashed. Broken on purpose once, the mixed-shapes fit expecting one pixel
-too many, and seen to fail; restored, no marker remains. Not proved here:
-the witness legs (this machine's WSL is down, its disk held by another
-process, so no Linux engine build, no rebuilt synth package and no witness
-run), the rebuilt synth package itself (its guest toolchain builds on Linux
-only), and the window's `PictureIt` theme round-trip, which fails on this
-machine with the whole window a shade off after Dark and back - it fails
+too many, and seen to fail; restored, no marker remains. The witness then ran
+with WSL back: 131 checks passed and 2 failed, both this machine's share,
+not this change - `E:core-working`, stopped by the timeout on the `/mnt/c`
+compile-cache path, and `E:test-packages`, whose run over `build/Cores`
+timed out with everything it reached passing (the rebuilt synthetic package
+passes the same checker alone, exit 0). All three encode legs pass,
+including the new `V:box:encode-onefile`: 30 frames at 128x120 in one file,
+the emulator handed back, no scratch file left. The leg itself caught one
+real bug on the first run: the size was read off the ffmpeg "Video:" line
+with a pattern the codec tag's hex (`0x...`) also matches, so the leg
+reported the tag instead of the size; the pattern now only matches the
+comma-delimited size, and the re-run proves it. The window's `PictureIt`
+theme round-trip fails on this machine with the whole window a shade off
+after Dark and back - it fails
 the same way with these changes stashed, on the unmodified window, so it is
 this machine's, not this change's.

@@ -2617,6 +2617,71 @@ ZEROPY
 			else
 				report "V:box:encode:from-zero" PASS "an encode from frame 0 started under a script runs, hands the machine back on frame $zafter, and leaves no scratch files; the picture is not checked here because a script holds the machine, so frame 0 loads its state"
 			fi
+
+			# --- one file at the largest picture size ---
+			# A picture that changes size mid-run (issue 815): with onefile the
+			# encode plays the range once to learn each size, then writes one file
+			# at the largest, here 128x120 with the 64x60 pictures letterboxed.
+			if [ "$record" -eq 0 ]; then
+				odir="$work/encode-onefile-leg"
+				rm -rf "$odir" && mkdir -p "$odir"
+				cp "$here/roms/gridWalker.testrom" "$odir/gridWalker.testrom"
+				python3 - "$here/movies/gridWalker.win.txt" "$odir/gridWalker.testrom" "$odir/gridWalker.chimeraProject" <<'ONEPY'
+import hashlib, json, sys
+entries = [l.rstrip("\r\n") for l in open(sys.argv[1]) if l.startswith("|")]
+logkey = "#P1 Up|P1 Down|P1 Left|P1 Right|P1 A|P1 B|P1 Select|P1 Start|"
+sha1 = hashlib.sha1(open(sys.argv[2], "rb").read()).hexdigest().upper()
+json.dump({
+    "title": "gridWalker.onefile",
+    "core": {"name": "Synth", "version": "", "sha1": ""},
+    "headers": {"MovieVersion": "Chimera Project File v1.1", "Platform": "Synth"},
+    "settings": {"changingSize": 1},
+    "files": [{"name": "gridWalker.testrom", "sha1": sha1, "slot": "rom"}],
+    "input": "[Input]\nLogKey:" + logkey + "\n" + "\n".join(entries) + "\n[/Input]\n",
+}, open(sys.argv[3], "w"))
+ONEPY
+				ojob="$work/job.encode-onefile.txt"
+				{
+				    echo "out=$work/encode-onefile.mkv"
+				    echo "meta=$work/encode-onefile.meta.txt"
+				    echo "from=5"
+				    echo "to=34"
+				    echo "onefile=1"
+				    echo "pad=1"
+				    echo "command=-c:a pcm_s16le -c:v ffv1 -pix_fmt bgr0 -level 1 -g 1 -f matroska"
+				} > "$ojob"
+				rm -f "$work/encode-onefile.mkv" "$work/encode-onefile.meta.txt"
+				cp "$config" "$work/config.encode-onefile.ini"
+				( cd "$repo_root" && CHIMERA_JOB="$ojob" timeout 300 mono "$emu_exe" --headless \
+				    "--config=$work/config.encode-onefile.ini" "--core=$repo_root/build/Cores/synth-box.chimeraCore" \
+				    "--project=$odir/gridWalker.chimeraProject" "--lua=$here/synth-encode.lua" ) > "$work/encode-onefile.log" 2>&1
+				ocount=""
+				osize=""
+				if [ -s "$work/encode-onefile.mkv" ]; then
+				    ocount="$("$repo_root/build/dll/ffmpeg" -hide_banner -nostdin -i "$work/encode-onefile.mkv" -f null - 2>&1 \
+				        | tr "\r" "\n" | sed -n "s/^frame= *\([0-9][0-9]*\).*/\1/p" | tail -1)"
+				    osize="$("$repo_root/build/dll/ffmpeg" -hide_banner -nostdin -i "$work/encode-onefile.mkv" 2>&1 \
+				        | grep "Video:" | grep -o "[0-9][0-9]*x[0-9][0-9]*" | head -1)"
+				fi
+				obefore="$(sed -n "s/^before=//p" "$work/encode-onefile.meta.txt" 2>/dev/null)"
+				oafter="$(sed -n "s/^after=//p" "$work/encode-onefile.meta.txt" 2>/dev/null)"
+				oleft="$(find "$work" "$repo_root/build" -name 'encode-restore-*.state' -o -name 'encode-measure-*.state' -o -name 'encode-history-*.history' -o -name 'encode-restore-*.history' 2>/dev/null | head -1)"
+				if [ ! -f "$work/encode-onefile.meta.txt" ] || ! grep -q "^status=OK" "$work/encode-onefile.meta.txt"; then
+				    report "V:box:encode-onefile" FAIL "$(sed -n "s/^detail=//p" "$work/encode-onefile.meta.txt" 2>/dev/null || echo "run failed") (see work/encode-onefile.log)"
+				elif [ ! -s "$work/encode-onefile.mkv" ]; then
+				    report "V:box:encode-onefile" FAIL "no video was written (see work/encode-onefile.log)"
+				elif [ "$ocount" != "30" ]; then
+				    report "V:box:encode-onefile" FAIL "video holds ${ocount:-?} frames, asked for 30 (5 to 34 inclusive)"
+				elif [ "$osize" != "128x120" ]; then
+				    report "V:box:encode-onefile" FAIL "video is ${osize:-unknown}, not the largest picture 128x120"
+				elif [ "$obefore" != "$oafter" ]; then
+				    report "V:box:encode-onefile" FAIL "emulator was left on frame $oafter, not the $obefore it was borrowed from"
+				elif [ -n "$oleft" ]; then
+				    report "V:box:encode-onefile" FAIL "a file the encode kept to itself was left behind: $oleft"
+				else
+				    report "V:box:encode-onefile" PASS "30 frames at 128x120 in one file, emulator handed back on frame $oafter, no scratch files"
+				fi
+			fi
 		fi
 	fi
 

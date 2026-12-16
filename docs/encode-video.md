@@ -47,6 +47,21 @@ Powering on means closing the machine, which takes its greenzone with it. The gr
 
 An encode started while a Lua script is running loads the state at frame 0 as every other frame does: the script's own call is on the stack that closing the machine would tear down. Upstream does the same while a core's own window holds a frame (issue 610).
 
+## When the picture changes size
+
+Some machines change the size of their picture as they run. A PlayStation game often does, between its menus, its videos and its game. A video file holds pictures of one size, so with no output size set, a frame of a new size starts a new segment: `name.mp4`, then `name_1.mp4`, `name_2.mp4` and so on, each holding the frames of one size in the order they came (issue 815).
+
+There are two ways to get one file instead:
+
+- **Resize to** a size of your own. Every frame is made that size, with black bars or stretched, as the Pad box says.
+- **One file at the largest size** (off at first, kept with the window's other settings). Start Encode first plays the marked range once without writing anything, looking at each frame only to learn its size; the status line says "Step 1 of 2" while it does. It then plays the range again and writes one file at the largest width and height it saw ("Step 2 of 2"). With Pad ticked, a smaller picture goes in the middle of that size with black borders round it; without Pad it is stretched to fill it. Stop works in both steps; stopped in the first, nothing is written.
+
+The two passes are one borrow of the machine: where the marked range starts is kept in a scratch state file (`encode-measure-<id>.state`), written when the first pass reaches it and read back to start the second, then deleted with the rest. Scripts have their turns in both passes, as in any encode.
+
+With Resize to ticked the box is greyed out, and the window says the video is already one file at that size: the option changes nothing then.
+
+A machine whose pixels change shape with the size (a picture 640 by 240 shown as tall as one 640 by 480, its pixels twice as tall as wide) is written in the shape it is shown in. If every picture in the range has pixels of the same shape, the file keeps that shape, as a file of one size does. If they differ, the file has square pixels, and a picture whose pixels are not square is first stretched along one side, the side that keeps every pixel, to its shown shape: that 640 by 240 picture counts as 640 by 480 when the largest size is found, and is written as 640 by 480.
+
 ## ffmpeg
 
 ffmpeg ships in the bundle, in `dll/`, put there at build time by `tools/fetch-ffmpeg.sh`. Chimera used to name a version, a URL and a checksum and ask the person to go and fetch it the first time they wanted a video; there is nothing to ask any more.
@@ -65,6 +80,12 @@ if err ~= nil then error(err) end
 while client.encodingvideo() do emu.frameadvance() end
 ```
 
-That is what `tests/synth/run-witness.sh` uses to prove the whole path on every run: it encodes a stretch of a real project with the synthetic core and checks that the file holds exactly the frames that were asked for, both ends included, and that the emulator was handed back on the frame it was borrowed from. It counts them with the ffmpeg the build ships, not a system ffprobe: a gate must not depend on a tool the machine happens to have, and a CI runner has none. An encode from frame 0 started this way takes the state load rather than the power-on (see "Frame 0"); a second leg checks that it runs and hands the machine back.
+Two more answers may follow the command, one file at the largest size and padding, in that order; leaving both out reads the window's choices:
+
+```lua
+local err = client.encodevideo("/tmp/run.mkv", 0, 1799, "-c:v ffv1 -c:a pcm_s16le -f matroska", true, true)
+```
+
+That is what `tests/synth/run-witness.sh` uses to prove the whole path on every run: it encodes a stretch of a real project with the synthetic core and checks that the file holds exactly the frames that were asked for, both ends included, and that the emulator was handed back on the frame it was borrowed from. It counts them with the ffmpeg the build ships, not a system ffprobe: a gate must not depend on a tool the machine happens to have, and a CI runner has none. An encode from frame 0 started this way takes the state load rather than the power-on (see "Frame 0"); a second leg checks that it runs and hands the machine back. A third leg turns the synthetic core's `changingSize` setting on and encodes with one file at the largest size, checking the one file holds every frame at the largest size and no scratch file is left behind.
 
 The command line's `--dump-type` / `--dump-name` / `--dump-length` still exist and still work; that is a different thing, for a build machine dumping a run nobody is watching.

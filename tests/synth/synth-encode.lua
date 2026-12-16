@@ -12,6 +12,8 @@
 --   from=<first movie frame>
 --   to=<last movie frame>
 --   command=<the middle of the ffmpeg command line>
+--   onefile=<1 for one file at the largest picture size, else omitted>
+--   pad=<1 to letterbox that file rather than scaling it, else omitted>
 
 local function writeAll(path, data)
 	local f = assert(io.open(path, "wb"))
@@ -64,7 +66,12 @@ end
 -- Where the person was. An encode borrows the emulator and has to give it back.
 meta.before = emu.framecount()
 
-local err = client.encodevideo(job.out, tonumber(job.from), tonumber(job.to), job.command)
+local err
+if job.onefile ~= nil or job.pad ~= nil then
+	err = client.encodevideo(job.out, tonumber(job.from), tonumber(job.to), job.command, job.onefile == "1", job.pad == "1")
+else
+	err = client.encodevideo(job.out, tonumber(job.from), tonumber(job.to), job.command)
+end
 if err ~= nil then
 	finish("ERROR", err)
 end

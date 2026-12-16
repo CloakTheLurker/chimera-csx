@@ -549,6 +549,9 @@ namespace Chimera.Client.Common
 
 		public int AVWriterResizeWidth { get; set; } = 0;
 
+		/// <summary>Encode Video writes one file at the largest picture size it sees (issue 815).</summary>
+		public bool AVWriterOneFile { get; set; } = false;
+
 		public bool GCAdapterSupportEnabled { get; set; } = false;
 
 		public bool ScaleOSDWithSystemScale { get; set; } = true;

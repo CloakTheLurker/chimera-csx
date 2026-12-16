@@ -443,5 +443,44 @@ namespace Chimera.Tests.Client.GUI
 				"matroska is spelled mkv on a file");
 			Assert.AreEqual("avi", EncodeVideoForm.ExtensionOf("-c:v utvideo -f avi"));
 		}
+
+		[TestMethod]
+		public void OneFileChoiceGoesIntoTheRequest()
+		{
+			// issue 815: one file at the largest size, asked for on the window
+			using Harness h = new();
+			Assert.IsFalse(h.Form.BuildRequest().OneFile, "off unless asked for");
+
+			h.Form.Choose(oneFile: true);
+			Assert.IsTrue(h.Form.BuildRequest().OneFile);
+		}
+
+		[TestMethod]
+		public void RestoreDefaultsPutsOneFileBack()
+		{
+			// the choice lives in the config with the other capture choices,
+			// so it opens as it was left and restores with them
+			using Harness h = new(config: new Config { AVWriterOneFile = true });
+			Assert.IsTrue(h.Form.BuildRequest().OneFile, "as it was left");
+
+			h.Form.RestoreDefaults();
+			Assert.IsFalse(h.Form.BuildRequest().OneFile, "off by default");
+		}
+
+		[TestMethod]
+		public void MeasuringShowsWhichStepItIs()
+		{
+			// issue 815 plays the range twice, so the window says which pass this is
+			using Harness h = new();
+			h.Progress = new(VideoEncodePhase.Measuring, 10, 1000, 10, 60, null, null, 0, 0, "Step 1 of 2");
+			h.Form.Poll();
+			StringAssert.StartsWith(h.Form.StatusText, "Step 1 of 2: frame 10 / 1,000",
+				"the first pass only measures");
+
+			h.Progress = new(VideoEncodePhase.Encoding, 10, 1000, 10, 60, null, null, 0, 0, "Step 2 of 2 (320x240)");
+			h.Form.Poll();
+			StringAssert.StartsWith(h.Form.StatusText, "Step 2 of 2 (320x240): frame 10 / 1,000",
+				"the second pass writes");
+		}
 	}
 }

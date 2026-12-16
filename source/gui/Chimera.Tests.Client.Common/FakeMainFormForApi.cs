@@ -40,6 +40,9 @@ namespace Chimera.Tests.Client.Common
 		public string BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand)
 			=> throw new NotImplementedException();
 
+		public string BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand, bool? oneFile, bool? pad)
+			=> throw new NotImplementedException();
+
 		public bool OpenProject(string path) => throw new NotImplementedException();
 
 		public bool IsSeeking => throw new NotImplementedException();

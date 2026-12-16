@@ -49,6 +49,8 @@ namespace Chimera.Client.GUI
 		private readonly Button _useCurrentSize;
 		private readonly Label _currentSize;
 		private readonly CheckBox _pad;
+		private readonly CheckBox _oneFile;
+		private readonly Label _oneFileNote;
 		private readonly CheckBox _audioSync;
 		private readonly CheckBox _captureOsd;
 		private readonly CheckBox _captureLua;
@@ -153,9 +155,9 @@ namespace Chimera.Client.GUI
 			Config = config;
 
 			SuspendLayout();
-			ClientSize = new(UIHelper.ScaleX(580), UIHelper.ScaleY(400));
+			ClientSize = new(UIHelper.ScaleX(580), UIHelper.ScaleY(428));
 			// wide enough that the buttons on the left never reach the ones on the right
-			MinimumSize = new(UIHelper.ScaleX(600), UIHelper.ScaleY(400));
+			MinimumSize = new(UIHelper.ScaleX(600), UIHelper.ScaleY(428));
 			StartPosition = FormStartPosition.CenterParent;
 			ShowIcon = false;
 			MaximizeBox = false;
@@ -303,11 +305,22 @@ namespace Chimera.Client.GUI
 			Controls.Add(_captureOsd);
 			Controls.Add(_captureLua);
 
+			_oneFile = new CheckBox
+			{
+				AutoSize = true,
+				Location = Pt(8, 230),
+				Text = "One file at the largest size",
+			};
+			_oneFile.CheckedChanged += (_, _) => SyncSizeEnabled();
+			Controls.Add(_oneFile);
+			_oneFileNote = MakeLabel("", 230, 232);
+			Controls.Add(_oneFileNote);
+
 			// ---- how it is going -------------------------------------------------
 			_progress = new ProgressBar
 			{
 				Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-				Location = Pt(8, 244),
+				Location = Pt(8, 272),
 				Maximum = 1,
 				Size = new(UIHelper.ScaleX(564), UIHelper.ScaleY(20)),
 			};
@@ -316,7 +329,7 @@ namespace Chimera.Client.GUI
 			{
 				Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
 				AutoSize = false,
-				Location = Pt(8, 270),
+				Location = Pt(8, 298),
 				Size = new(UIHelper.ScaleX(564), UIHelper.ScaleY(34)),
 			};
 			Controls.Add(_status);
@@ -325,11 +338,11 @@ namespace Chimera.Client.GUI
 			// The speakers are muted while a video is written (MainForm.Encode),
 			// so without these there is no way to tell a silent encode from a
 			// working one until the file is finished and played.
-			Controls.Add(MakeLabel("Audio:", 8, 310));
+			Controls.Add(MakeLabel("Audio:", 8, 338));
 			_levels = new AudioLevelMeter
 			{
 				Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-				Location = Pt(56, 306),
+				Location = Pt(56, 334),
 				Size = new(UIHelper.ScaleX(516), UIHelper.ScaleY(26)),
 			};
 			_levels.SetBackRole(ThemeColorRole.ShadedBackground);
@@ -340,7 +353,7 @@ namespace Chimera.Client.GUI
 			{
 				Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
 				Enabled = false,
-				Location = Pt(8, 360),
+				Location = Pt(8, 388),
 				Size = new(UIHelper.ScaleX(90), UIHelper.ScaleY(26)),
 				Text = "Open Video",
 			};
@@ -351,7 +364,7 @@ namespace Chimera.Client.GUI
 			_openFolder = new Button
 			{
 				Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
-				Location = Pt(104, 360),
+				Location = Pt(104, 388),
 				Size = new(UIHelper.ScaleX(90), UIHelper.ScaleY(26)),
 				Text = "Open Folder",
 			};
@@ -363,7 +376,7 @@ namespace Chimera.Client.GUI
 			_restoreDefaults = new Button
 			{
 				Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
-				Location = Pt(200, 360),
+				Location = Pt(200, 388),
 				Size = new(UIHelper.ScaleX(110), UIHelper.ScaleY(26)),
 				Text = "Restore Defaults",
 			};
@@ -372,7 +385,7 @@ namespace Chimera.Client.GUI
 			_start = new Button
 			{
 				Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-				Location = Pt(320, 360),
+				Location = Pt(320, 388),
 				Size = new(UIHelper.ScaleX(96), UIHelper.ScaleY(26)),
 				Text = "Start Encode",
 			};
@@ -382,7 +395,7 @@ namespace Chimera.Client.GUI
 			{
 				Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
 				Enabled = false,
-				Location = Pt(424, 360),
+				Location = Pt(424, 388),
 				Size = new(UIHelper.ScaleX(70), UIHelper.ScaleY(26)),
 				Text = "Stop",
 			};
@@ -391,7 +404,7 @@ namespace Chimera.Client.GUI
 			_close = new Button
 			{
 				Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-				Location = Pt(502, 360),
+				Location = Pt(502, 388),
 				Size = new(UIHelper.ScaleX(70), UIHelper.ScaleY(26)),
 				Text = "Close",
 			};
@@ -482,13 +495,14 @@ namespace Chimera.Client.GUI
 		public string StatusText => _status.Text;
 
 		/// <summary>Fills in the dialog as if a person had, for tests and for callers.</summary>
-		public void Choose(string? from = null, string? to = null, string? output = null, string? command = null, string? preset = null)
+		public void Choose(string? from = null, string? to = null, string? output = null, string? command = null, string? preset = null, bool? oneFile = null)
 		{
 			if (from is not null) _from.SelectedIndex = Array.IndexOf(MarkerChoices, from);
 			if (to is not null) _to.SelectedIndex = Array.IndexOf(MarkerChoices, to);
 			if (output is not null) _output.Text = output;
 			if (command is not null) _command.Text = command;
 			if (preset is not null) _preset.SelectedIndex = Array.IndexOf(PresetChoices, preset);
+			if (oneFile is not null) _oneFile.Checked = oneFile.Value;
 		}
 
 		/// <summary>Presses Start Encode.</summary>
@@ -577,6 +591,7 @@ namespace Chimera.Client.GUI
 			_captureLua.Checked = fresh.AviCaptureLua || fresh.AviCaptureOsd;
 			_captureOsd.Checked = fresh.AviCaptureOsd;
 			_pad.Checked = fresh.AVWriterPad;
+			_oneFile.Checked = fresh.AVWriterOneFile;
 			_resize.Checked = fresh.AVWriterResizeWidth > 0;
 			UseCurrentSize();
 		}
@@ -589,6 +604,7 @@ namespace Chimera.Client.GUI
 
 			_audioSync.Checked = config.VideoWriterAudioSyncEffective;
 			_pad.Checked = config.AVWriterPad;
+			_oneFile.Checked = config.AVWriterOneFile;
 			_captureOsd.Checked = config.AviCaptureOsd;
 			_captureLua.Checked = config.AviCaptureLua || config.AviCaptureOsd;
 			if (config.AVWriterResizeWidth > 0 && config.AVWriterResizeHeight > 0)
@@ -642,7 +658,10 @@ namespace Chimera.Client.GUI
 
 		private void SyncSizeEnabled()
 		{
-			_width.Enabled = _height.Enabled = _pad.Enabled = _useCurrentSize.Enabled = _resize.Checked && !_running;
+			_width.Enabled = _height.Enabled = _useCurrentSize.Enabled = _resize.Checked && !_running;
+			_pad.Enabled = (_resize.Checked || _oneFile.Checked) && !_running;
+			_oneFile.Enabled = !_resize.Checked && !_running;
+			_oneFileNote.Text = _resize.Checked ? "Already one file at the set size." : "";
 		}
 
 		private void UseCurrentSize()
@@ -710,6 +729,7 @@ namespace Chimera.Client.GUI
 				Width = _resize.Checked ? (int)_width.Value : 0,
 				Height = _resize.Checked ? (int)_height.Value : 0,
 				Pad = _pad.Checked,
+				OneFile = _oneFile.Checked,
 				AudioSync = _audioSync.Checked,
 				CaptureOsd = _captureOsd.Checked,
 				CaptureLua = _captureLua.Checked || _captureOsd.Checked,
@@ -724,7 +744,7 @@ namespace Chimera.Client.GUI
 		private void SetInputsEnabled(bool enabled)
 		{
 			foreach (var control in new Control[]
-				{ _output, _browse, _preset, _command, _from, _to, _resize, _audioSync, _captureOsd, _captureLua, _restoreDefaults })
+				{ _output, _browse, _preset, _command, _from, _to, _resize, _oneFile, _audioSync, _captureOsd, _captureLua, _restoreDefaults })
 			{
 				control.Enabled = enabled;
 			}
@@ -740,12 +760,17 @@ namespace Chimera.Client.GUI
 			_progress.Value = Math.Min(_progress.Maximum, Math.Max(0, progress.FramesDone));
 
 			_status.SetForeRole(progress.Phase is VideoEncodePhase.Failed ? ThemeColorRole.AccentError : ThemeColorRole.WindowText);
+			var step = progress.Step is { } s ? s + ": " : "";
 			_status.Text = progress.Phase switch
 			{
 				VideoEncodePhase.Idle => "",
 				VideoEncodePhase.Seeking => $"Winding the run to frame {StartFrame} (now at {progress.CurrentFrame})...",
+				VideoEncodePhase.Measuring =>
+					$"{step}frame {progress.FramesDone:N0} / {progress.FramesTotal:N0}"
+					+ $"   {progress.FramesPerSecond:N0} fps"
+					+ (progress.Remaining is { } left ? $"   {Describe(left)} remaining" : ""),
 				VideoEncodePhase.Encoding =>
-					$"frame {progress.FramesDone:N0} / {progress.FramesTotal:N0}"
+					$"{step}frame {progress.FramesDone:N0} / {progress.FramesTotal:N0}"
 					+ $"   {progress.FramesPerSecond:N0} fps"
 					+ (progress.Remaining is { } left ? $"   {Describe(left)} remaining" : ""),
 				_ => progress.Message ?? "",
@@ -756,7 +781,7 @@ namespace Chimera.Client.GUI
 				_levels.SetLevels(progress.PeakLeft, progress.PeakRight);
 			}
 
-			if (_running && progress.Phase is not (VideoEncodePhase.Seeking or VideoEncodePhase.Encoding))
+			if (_running && progress.Phase is not (VideoEncodePhase.Seeking or VideoEncodePhase.Measuring or VideoEncodePhase.Encoding))
 			{
 				_running = false;
 				_tick.Stop();

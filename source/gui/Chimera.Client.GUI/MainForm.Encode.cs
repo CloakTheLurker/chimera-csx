@@ -154,6 +154,7 @@ namespace Chimera.Client.GUI
 				? (request.Width, request.Height)
 				: (-1, -1);
 			Config.AVWriterPad = request.Pad;
+			Config.AVWriterOneFile = request.OneFile;
 			Config.VideoWriterAudioSyncEffective = Config.VideoWriterAudioSync = request.AudioSync;
 			Config.AviCaptureOsd = request.CaptureOsd;
 			Config.AviCaptureLua = request.CaptureLua || request.CaptureOsd;
@@ -252,11 +253,12 @@ namespace Chimera.Client.GUI
 			UnpauseEmulator();
 			AddOnScreenMessage("Encoding video");
 
-			// Already there: nothing to seek, so the file opens now and the very
-			// next frame the loop runs is the first one in the video.
+			// Already there: nothing to seek, so the video starts now and the very
+			// next frame the loop runs is the first one in it. One file at the
+			// largest size measures the range first and only then opens the file.
 			if (Emulator.Frame >= request.StartFrame)
 			{
-				var error = OpenEncodeFile();
+				var error = _encode.OneFile ? StartMeasuringPass() : OpenEncodeFile();
 				if (error is not null) return error;
 			}
 
@@ -270,6 +272,14 @@ namespace Chimera.Client.GUI
 		/// guess are parameters.
 		/// </summary>
 		public string? BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand)
+			=> BeginVideoEncode(path, fromFrame, toFrame, ffmpegCommand, null, null);
+
+		/// <summary>
+		/// The same encode with the one-file and pad choices made by the caller: a
+		/// script asking for one file at the largest size passes true (issue 815).
+		/// Null means the window's choice, as the line above reads it.
+		/// </summary>
+		public string? BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand, bool? oneFile, bool? pad)
 			=> BeginVideoEncode(new VideoEncodeRequest
 			{
 				OutputPath = path,
@@ -278,7 +288,8 @@ namespace Chimera.Client.GUI
 				EndFrame = toFrame,
 				Width = Math.Max(0, Config.AVWriterResizeWidth),
 				Height = Math.Max(0, Config.AVWriterResizeHeight),
-				Pad = Config.AVWriterPad,
+				Pad = pad ?? Config.AVWriterPad,
+				OneFile = oneFile ?? Config.AVWriterOneFile,
 				AudioSync = Config.VideoWriterAudioSyncEffective,
 				CaptureOsd = Config.AviCaptureOsd,
 				CaptureLua = Config.AviCaptureLua,
@@ -288,6 +299,11 @@ namespace Chimera.Client.GUI
 		public void CancelVideoEncode()
 		{
 			if (_encode is null) return;
+			if (_encode.IsMeasuring)
+			{
+				FinishVideoEncode(VideoEncodePhase.Stopped, "Stopped before writing anything.");
+			return;
+			}
 			FinishVideoEncode(VideoEncodePhase.Stopped,
 				$"Stopped after {_encode.FramesDone} of {_encode.Request.FrameCount} frames.");
 		}
@@ -310,10 +326,20 @@ namespace Chimera.Client.GUI
 		{
 			if (_encode is null || !_encode.IsRunning) return;
 
-			if (!_encode.IsEncoding)
+			if (_encode.Phase is VideoEncodePhase.Seeking)
 			{
 				// still winding: nothing is being written, so nothing to count
-				if (Emulator.Frame >= _encode.Request.StartFrame) OpenEncodeFile();
+				if (Emulator.Frame >= _encode.Request.StartFrame)
+					if (_encode.OneFile) StartMeasuringPass(); else OpenEncodeFile();
+				return;
+			}
+
+			if (_encode.IsMeasuring)
+			{
+				// first pass: learn each picture's size; nothing is written yet
+				NoteMeasureFrame();
+				_encode.CountFrame();
+				if (Emulator.Frame > _encode.Request.EndFrame) EndMeasuringPass();
 				return;
 			}
 
@@ -364,6 +390,82 @@ namespace Chimera.Client.GUI
 		}
 
 		/// <summary>
+		/// The first pass of one file at the largest size: the run's start is kept
+		/// in a scratch state file (as the encode's own start is), so the second
+		/// pass can play the same range again to write it. Returns null on success,
+		/// or the reason - which also ends the job.
+		/// </summary>
+		private string? StartMeasuringPass()
+		{
+			if (_encode is null) return null;
+			var movie = MovieSession.Movie as ITasMovie;
+			if (movie is null)
+			{
+				const string reason = "The movie is gone.";
+				FinishVideoEncode(VideoEncodePhase.Failed, reason);
+				return reason;
+			}
+			var path = movie.NewScratchStatePath("encode-measure");
+			try
+			{
+				Emulator.AsStatable().SaveStateToFile(path);
+			}
+			catch (Exception e)
+			{
+				TryDeleteFile(path);
+				var reason = $"The encode cannot measure the picture sizes: {e.Message}.";
+				FinishVideoEncode(VideoEncodePhase.Failed, reason);
+				return reason;
+			}
+			_encode.MeasureRestorePath = path;
+			_encode.StartMeasuring();
+			return null;
+		}
+
+		/// <summary>
+		/// Notes the picture just played for the measuring pass: its buffer size
+		/// and the shape it shows at. A core that draws nothing measurable is
+		/// skipped rather than ending the encode.
+		/// </summary>
+		private void NoteMeasureFrame()
+		{
+			if (_encode is null) return;
+			try
+			{
+				var video = Emulator.AsVideoProvider();
+				if (video.BufferWidth <= 0 || video.BufferHeight <= 0) return;
+				var (num, den) = EncodeFit.ShapeOf(video.BufferWidth, video.BufferHeight, video.VirtualWidth, video.VirtualHeight);
+				_encode.NotePictureSize(video.BufferWidth, video.BufferHeight, num, den);
+			}
+			catch { /* a frame with no picture to learn from */ }
+		}
+
+		/// <summary>
+		/// Between the two passes: what the file holds is settled, the run is wound
+		/// back to its start, and the file is opened for the second pass.
+		/// </summary>
+		private void EndMeasuringPass()
+		{
+			if (_encode is null) return;
+			_encode.SettleFit();
+			var path = _encode.MeasureRestorePath;
+			_encode.MeasureRestorePath = null;
+			try
+			{
+				if (path is null) throw new InvalidOperationException("the run's start was not kept");
+				Emulator.AsStatable().LoadMovieStateFromFile(path);
+			}
+			catch (Exception e)
+			{
+				if (path is not null) TryDeleteFile(path);
+				FinishVideoEncode(VideoEncodePhase.Failed, $"The encode cannot play the range again: {e.Message}.");
+				return;
+			}
+			if (path is not null) TryDeleteFile(path);
+			OpenEncodeFile();
+		}
+
+		/// <summary>
 		/// Closes the file and gives the emulator back: the frame the person was on,
 		/// the movie mode they had, their pause, their sound.
 		/// </summary>
@@ -375,6 +477,14 @@ namespace Chimera.Client.GUI
 			// cleared first: closing the writer and reloading the state both step
 			// through code that asks whether an encode is running
 			_encode = null;
+
+			// the measuring pass keeps the run's start of its own: whatever ends
+			// the job, that scratch state is not the run and is deleted
+			if (job.MeasureRestorePath is not null)
+			{
+				TryDeleteFile(job.MeasureRestorePath);
+				job.MeasureRestorePath = null;
+			}
 
 			if (_currAviWriter is not null) StopAv();
 

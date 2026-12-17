@@ -12,7 +12,7 @@ namespace Chimera.Tests.Client.GUI
 	/// is the identity, a file's name plays no part), the folder answers before
 	/// the user, only that exact file satisfies - but a game core's may be a
 	/// file of the project's own - and nothing creates until every requirement
-	/// is satisfied. Optional firmware does not exist.
+	/// is satisfied. An entry that says "required": false is optional.
 	/// </summary>
 	[TestClass]
 	public class WizardFirmwareTests
@@ -189,19 +189,17 @@ namespace Chimera.Tests.Client.GUI
 		}
 
 		[TestMethod]
-		public void OptionalFirmwareDoesNotExistSoADiscMustAskForThePup()
+		public void ARequiredFalseEntryIsOptionalAndAnythingElseIsNot()
 		{
-			// RPCS3 declared the PUP "required": false, meaning "homebrew boots
-			// without it". The engine has no such idea - firmware.cpp: "every
-			// applying entry is REQUIRED ... and optional firmware does not
-			// exist" - so the key was ignored, while the WIZARD honoured it and
-			// let a disc project through with no PUP chosen. The config then got
-			// no entry and every precompile session was refused at boot, silently.
-			// "only discs need this" is spelt requiredWhen, as every other core
-			// spells it.
+			// An entry that says "required": false is optional (user-decided,
+			// 2026-12-15): the engine answers whether each applying entry is
+			// required, and only the JSON value false makes it so. A disc still
+			// conditions its PUP on the slot; homebrew boots without it.
 			const string decl = """
 				[ { "id": "PS3UPDAT.PUP", "name": "PS3UPDAT.PUP",
-				    "requiredWhen": { "slot": "game", "extension": "iso" } } ]
+				    "requiredWhen": { "slot": "game", "extension": "iso" } },
+				  { "id": "eeprom", "name": "eeprom.bin", "required": false },
+				  { "id": "odd.bin", "name": "odd.bin", "required": "no" } ]
 				""";
 			string Slots(string file) =>
 				Newtonsoft.Json.JsonConvert.SerializeObject(
@@ -209,12 +207,18 @@ namespace Chimera.Tests.Client.GUI
 
 			var forDisc = Chimera.Emulation.Common.Engine.EngineFirmware.Evaluate(
 				decl, Slots("gta.iso"), "{}");
-			Assert.AreEqual(1, forDisc.Count, "a disc needs the system software");
+			Assert.AreEqual(3, forDisc.Count, "a disc needs the system software, the optional file applies, and the odd one too");
 			Assert.AreEqual("PS3UPDAT.PUP", forDisc[0].Id);
+			Assert.IsTrue(forDisc[0].Required);
+			Assert.IsFalse(forDisc.Single(static e => e.Id == "eeprom").Required,
+				"only the JSON value false makes an entry optional");
+			Assert.IsTrue(forDisc.Single(static e => e.Id == "odd.bin").Required,
+				"any other value leaves it required");
 
 			var forHomebrew = Chimera.Emulation.Common.Engine.EngineFirmware.Evaluate(
 				decl, Slots("hello.elf"), "{}");
-			Assert.AreEqual(0, forHomebrew.Count, "homebrew boots without it");
+			Assert.AreEqual(2, forHomebrew.Count, "homebrew boots without the PUP, the optional file still applies");
+			Assert.IsFalse(forHomebrew.Any(static e => e.Id == "PS3UPDAT.PUP"));
 		}
 }
 }

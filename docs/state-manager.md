@@ -159,7 +159,83 @@ Read the two 2 GB rows against each other: a sixteen-page delta cost 2.3 ms and 
 
 What changed: `mb_block_delta_apply` refreshes only the pages in its two lists whose protection actually moved (the same before/after comparison `mb_block_load_state` was already making), and the load compares the machine's status and dirty maps against the state's a word at a time - the two facts are kept packed, one byte a page, beside the forty-byte page array, so eight untouched pages cost two loads instead of eight struct reads.
 
-On the cores, traced with `CHIMERA_HISTORY_TRACE=1`, a restore of 34 links went from 59 ms to 3 on the N64 and from 54 ms to 2 on the Game Boy. That the two were the same number before, with deltas four times apart in size, was the whole diagnosis.
+On the cores, traced with `CHIMERA_HISTORY_TRACE=1`, a restore of 34 links went
+from 59 ms to 3 on the N64 and from 54 ms to 2 on the Game Boy. That the two
+were the same number before, with deltas four times apart in size, was the
+whole diagnosis.
+
+## A marker's frame is always in the greenzone (user-decided, 2026-11-08)
+
+A pinned frame (a marker's) is stored whatever the greenzone's period ("every
+N frames") or the near band's stride; before, a pin only kept a state that
+happened to be stored, and with the greenzone every 20 frames a marker at 33
+had none. Off (period 0), only a pinned frame is stored (see below). TAStudio
+Settings' "Keep every marker's frame in the greenzone" (on at first,
+remembered) pins every marker; off, each marker's own "keeps its state"
+decides, as before.
+
+A marker set on the frame the machine stands on is stored at once
+(user-decided, 2026-11-14, issue 578). Before, its frame was stored only when
+the machine played it again, so between the period's multiples the new
+marker had no state until then. Pinning the machine's own frame now stores
+it, as a branch made stores the frame it is made on; a marker set on any
+other frame still waits for that frame to be played, since going there would
+need a seek.
+
+With the greenzone off, the states a person chose to keep are still kept and
+used (user-decided, 2026-11-27, issue 660). A pinned frame (a marker that
+keeps its state) is stored as a whole state when the machine plays it, and the
+machine's own frame when it is pinned; nothing else is stored. A branch's own
+state file is offered as a place to restore from too, when the branch's input
+up to its frame is the movie's (`ce_session_greenzone_external_add`; the window
+offers them again whenever the branches, the period or the movie change). The
+branch's input and the movie are compared by the input each row gives, each read
+by its own columns, not by their text (user-decided, 2026-12-02): the same lines
+under columns in another order are another movie, and the same input written
+another way is the same one (`ce_session_input_divergent_point`). A
+seek or an edit then goes back to the nearest of these at or before its target,
+or to frame 0. An edit before such a frame drops it, as it drops a stored
+state. A branch's state file is used only while the greenzone is off; with it
+on, the history's own states serve. A marker's state kept beside the history
+(below) is used either way.
+
+A marker behind the end of the history keeps its state beside it
+(user-decided, 2026-12-15). The history only grows at its end (2026-10-10),
+so a frame at or before its last stored frame counts as played again and is
+not stored: a marker set there after a seek back, or played through there,
+had no state. Now the machine's whole state is taken for such a pinned frame
+when the machine stands on it (`StateHistory::keepPinned`), packed and kept in
+memory beside the stretches, once: pinning the frame again takes no second
+copy. `nearest` offers it and `restore` loads it, with the greenzone on or
+off. A seek goes back to the state BEFORE its target and plays the last frame
+(so that frame is drawn), so the kept state serves a seek to any frame after
+the marker, and an edit after it; a seek to the marker's own frame starts from
+the stored state before it, as for every marker. Its bytes count in what the
+history holds. An edit before its frame drops it (an edit at the frame keeps
+it, as it keeps a stored state there), Clear Greenzone keeps it while its
+frame is still pinned, and a state stored for the frame in the history itself
+later replaces it. A marker removed, or no longer keeping its state, lets its
+kept state go at the next frame played; not at once, because the window
+unpins every marker and pins them again one by one, and a state let go in
+between would be taken again. Playing on from a kept state behind the end is
+a replay, as from a stored frame; only from one past the end (an edit at its
+frame took the stretches after it) do the frames played on leave a hole
+behind them, as after a branch's load. A saved history holds the kept states
+of the frames still pinned, after its stretches (savestate format 3, "Format
+3" below).
+
+Taking it costs a whole state, taken and packed on the machine's thread, in
+line, once per such marker: when it is set behind the end, or the first time
+it is played through, which a seek's replay does too. Measured once
+(2026-12-15) on PCSX2 with Street Fighter EX3, frames 601 to 681 of its start,
+the software renderer, on the build machine's AMD processor
+(CHIMERA_HISTORY_TRACE=1 prints it): a whole state of 226 to 241 MB, packed to
+7.9 to 9.8 MB in 244 to 432 ms, and the frame that kept it took 263 to 459 ms
+where the next frame took 12 to 19 ms. A state later in a game, whose memory
+packs less well, may take longer; that was not measured. The packing stays on
+the machine's thread: it is once per marker, as a branch's state is written in
+line once per branch, and handing it to the packer would mean changing a kept
+state's bytes in place after it is counted.
 
 ## The policy: everything until the budget is full, then a doubling shape (user-decided, 2026-09-15)
 
@@ -221,6 +297,14 @@ The budget is set in Tools > Cache Manager, and can be set **per project**; a pr
 **It is not a reservation.** A short session never comes near it.
 
 What counts against it (2026-10-18): the bytes of every stored frame, and the bookkeeping each stored frame in memory costs besides - its link, its note, the shared body's block and the allocator's headers, counted as 192 bytes. Leaving that out held a light core, whose frames pack to 1 to 3 KB, 6 to 18% over the budget somebody set. With a capture period of N, a stretch is closed after its spacing in STORED frames, so a sparse greenzone stores deltas; with the period at 600 or more it closed after every delta, and every other stored frame was a whole machine. The history file a project save writes is written under a name of its own and moved over the old one when it is whole, so a save cut off by a crash or a full disk leaves the last good one.
+
+Nothing bounds the markers' states kept beside the history
+(2026-12-15): each marker behind the end costs one whole packed state, and
+they count against the same budget. When they alone pass it, every capture
+thins the history down to what never goes (each band's last snapshot, frame
+0, the pinned frames and the newest frame) and stops there, the budget
+missed, as when pinned frames alone pass it; after that each capture builds
+the list of what is left, by then a few frames, and finds nothing to take.
 
 ### Running out of memory fits the budget to what the computer holds
 
@@ -467,10 +551,51 @@ TAStudio has a "Greenzone" group under "Playback" with three radio buttons: "Eve
 
 The choice changes WHICH frames are stored and nothing else. The engine takes it as a period, `ce_session_greenzone_capture_period` (`StateHistory:: capturePeriod`): 1 is the ordinary history, N stores only the multiples of N, 0 stores nothing. Anchors, deltas, bands, thinning, packing and spills are the same code whatever the period.
 
-- **A sparse period stores deltas, not whole states.** The frames between the multiples are skipped exactly as the near band's stride skips them: the epoch stays open and the delta at the next multiple describes them all. A whole state every 32 frames would cost the whole machine each time - 4.31 GiB on a PlayStation 3. With a period the stride is not consulted and not tuned; its rare captures would talk it down to nothing.
-- **Off does no work at all, but a pinned frame.** `capture` records where the machine stands and returns, which leaves `m_machineStored` false, and `beforeAdvance` only opens an epoch on a stored frame, so no epoch opens and the sandbox is asked for no epoch, state or delta - it surveys no pages. The last epoch opened before is left to lapse: each page it held faults once on its next write, the cost of one captured frame. The baseline dirty tracking savestates need is not the greenzone's and stays. A frame a marker pinned is stored as a whole state when the machine plays it, even at period 0 (2026-11-28, upstream #660); see "With the greenzone off" below.
-- **Leaving Off stores a whole state at once**, at the frame the machine stands on, whatever the new period: the machine is not the stored copy of any frame, so there is nothing to measure a delta from. The session does it inside `ce_session_greenzone_capture_period`, so the frontend only names the period.
-- **Edits made while Off are still honoured**: a frame after an edit the machine has not gone back to is refused when storing resumes. An edit also drops every state kept outside the history past it (2026-11-28, upstream #660).
+- **A sparse period stores deltas, not whole states.** The frames between the
+  multiples are skipped exactly as the near band's stride skips them: the epoch
+  stays open and the delta at the next multiple describes them all. A whole
+  state every 32 frames would cost the whole machine each time - 4.31 GiB on a
+  PlayStation 3. With a period the stride is not consulted and not tuned; its
+  rare captures would talk it down to nothing.
+- **Off does no work at all.** `capture` records where the machine stands and
+  returns, which leaves `m_machineStored` false, and `beforeAdvance` only opens
+  an epoch on a stored frame, so no epoch opens and the sandbox is asked for no
+  epoch, state or delta - it surveys no pages. The last epoch opened before is
+  left to lapse: each page it held faults once on its next write, the cost of
+  one captured frame. The baseline dirty tracking savestates need is not the
+  greenzone's and stays.
+- **Leaving Off stores a whole state at once**, at the frame the machine stands
+  on, whatever the new period: the machine is not the stored copy of any frame,
+  so there is nothing to measure a delta from. That is when the machine stands
+  past the history's end; at or behind it the frame counts as played again and
+  nothing is stored, unless it is a marker's, whose state is kept beside the
+  history (2026-12-15). The session does it inside
+  `ce_session_greenzone_capture_period`, so the frontend only names the period.
+- **Edits made while Off are still honoured**: a frame after an edit the
+  machine has not gone back to is refused when storing resumes.
+- **Clear Greenzone gives memory back and moves nothing** (owner,
+  2026-11-10, issue 564): `ce_session_greenzone_clear` keeps frame 0's
+  state, each pinned frame's (the markers') and the one of the frame the
+  machine is on. A stretch holding none of them goes whole; in one that
+  holds one, the frames between are merged into the kept frame after them,
+  so it stays reachable. The machine stays where it is. It used to keep
+  frame 0 alone and send the machine back there.
+- **Going back while Off replays from the last state stored before it**,
+  often frame 0, so a step of rewind in a long movie can take minutes. Such a
+  replay can be stopped (`ce_session_seek_stop`, issue 559): letting go of
+  rewind stops it on the frame it has reached, and closing the window does
+  not wait for it.
+- **A seek the person asks for that would replay for long asks first**
+  (user-decided, 2026-11-15, issue 595). The window estimates it from the
+  frames between where the replay sets off (the nearest state kept, or the
+  machine itself when it is on the way) and the frame, and from
+  `ce_session_measured_fps`: the frames a second the session has run
+  lately without their picture (a seek's replay) or with it, counting only
+  the time the frames took. A seek going back with Turbo seek now replays
+  in pieces from the state it restores, as one going forward does; it used
+  to set off from the machine's own frame, past the target, so its first
+  piece was the whole replay in one call. A long seek cancelled keeps the
+  states it stored on the way: they are states of the movie as it is.
 
 Measured with `chimera-run --record --frames 11000` on snes9x (The Last Super), seconds, two runs each:
 
@@ -1059,7 +1184,12 @@ It was tested the way everything else here was: `test_state_history` with bodies
 
 A project's saved history is the greenzone written out, so it is made of the same mostly-unwritten machines the spill file is, and it had stayed raw. `ChimeraHistory4` is the magic, written as it is, followed by exactly `ChimeraHistory3`'s layout as one zstd stream at level 1. Nothing else about the format changed, and that is deliberate: the writer streams the same records through the compressor that it used to stream to the file, a spilled stretch is copied out of the spill file through `SpillBodyReader` into the same stream, and the loader reads the records through a `SpillBodyReader` over the rest of the file, raw for 3 and compressed for 4. So nothing of a history is held twice to save or load it, which is the promise the persistence code exists to keep, and a length the file could not hold is still refused as damage before anything is allocated for it (bounded, when compressed, by the densest block zstd can write). 3 is still read, and still written when there is no libzstd or `CHIMERA_HISTORY_RAW=1` asks for it; 1 and 2 stay superseded.
 
-The PlayStation 2 again: 300 frames, 512 MB in memory and the rest spilled, so the save copies stretches out of the spill file as well as serialising the ones still in memory.
+Since format 3 of savestates (2026-12-15), neither 3 nor 4 is read or written:
+see "Format 3" below.
+
+The PlayStation 2 again: 300 frames, 512 MB in memory and the rest spilled, so
+the save copies stretches out of the spill file as well as serialising the ones
+still in memory.
 
 | saved history | on disk | the save | the load |
 |---|---|---|---|
@@ -1102,7 +1232,23 @@ The deltas pack worse than the anchor (a PS3 frame's churn is not zeros), so a s
 
 #### A saved history carries its bodies as they are held (user-asked, 2026-09-18)
 
-`ChimeraHistory4` was 3's layout as one zstd stream, and with the stretches already packed in memory a save had to decode every frame and encode it again into that stream, and a load had to decode the stream and pack every stretch again in line. `ChimeraHistory5` writes each body as it is held: a record is `raw length, held length, bytes`, and held < raw says the bytes are a zstd frame (a packed body is only ever kept when it shrank, so the two lengths are the flag and there is no other). A body still raw at the save - the newest stretch, one that would not shrink - is packed on the way out, so the file is no bigger than 4 was. The file itself is not compressed; its bodies are. A load takes a frame as it is, without decoding it: one that will not decode is found by the restore that needs it, which drops that stretch and says so, as any chain that will not walk is treated. 3 and 4 are still read (a 4 is hand-built in the test from a 3 through libzstd), 1 and 2 stay superseded, and `CHIMERA_HISTORY_RAW=1` still writes 3. A spilled stretch is copied in one body at a time - read raw, packed, written - so an anchor is the most that is held whole meanwhile; the frontend spills nothing.
+`ChimeraHistory4` was 3's layout as one zstd stream, and with the stretches
+already packed in memory a save had to decode every frame and encode it again
+into that stream, and a load had to decode the stream and pack every stretch
+again in line. `ChimeraHistory5` writes each body as it is held: a record is
+`raw length, held length, bytes`, and held < raw says the bytes are a zstd
+frame (a packed body is only ever kept when it shrank, so the two lengths are
+the flag and there is no other). A body still raw at the save - the newest
+stretch, one that would not shrink - is packed on the way out, so the file is
+no bigger than 4 was. The file itself is not compressed; its bodies are. A
+load takes a frame as it is, without decoding it: one that will not decode is
+found by the restore that needs it, which drops that stretch and says so, as
+any chain that will not walk is treated. 3 and 4 were still read then, and
+`CHIMERA_HISTORY_RAW=1` still wrote 3; since format 3 of savestates
+(2026-12-15) only 5 is read and written, and 1 to 4 are versions no longer
+read (see "Format 3" below). A spilled stretch is copied in one body at a time
+- read raw, packed, written - so an anchor is the most that is held whole
+meanwhile; the frontend spills nothing.
 
 **Measured, Oblivion (PS3) on the GTX 1060**, 2400 frames under an 8 GB budget, the same history written by both writers, then loaded by a fresh process that seeks back to 1500 through it:
 
@@ -1201,7 +1347,14 @@ Every state file the engine writes carries the build that wrote it (`ce_state_wr
 
 ### 3. The format number, which is the one that decides
 
-`chimera::kStateFormat` in `source/engine/source/state_format.hpp`, currently **2**, is the shape of a machine state as a build writes it, and `chimera::kOldestReadableStateFormat`, currently **1**, the oldest one it still reads (2026-10-18). A change that only adds to a state, which the new reader takes as optional, raises the first and leaves the second: the new build reads the old states, and an old build, which reads only its own number, refuses the new ones by name before it touches its machine. A change the new reader cannot take raises both. They are checked in three places:
+`chimera::kStateFormat` in `source/engine/source/state_format.hpp`, currently
+**3**, is the shape of a machine state as a build writes it, and
+`chimera::kOldestReadableStateFormat`, currently **2**, the oldest one it still
+reads (2026-10-18). A change that only adds to a state, which the new reader
+takes as optional, raises the first and leaves the second: the new build reads
+the old states, and an old build, which reads only its own number, refuses the
+new ones by name before it touches its machine. A change the new reader cannot
+take raises both. They are checked in three places:
 
 - **State files** (`ce_session_state_save_file` / `_load_file` - a TAStudio branch's state). The header is `"CESTATE2"`, a u32 format, a u32 writer length and the writer, then the compressed flag, the tag and the machine. A load that meets another format returns 2 - the machine was never offered the state and is untouched - with a sentence naming both formats and both builds. Any format from the oldest readable to the current one loads.
 - **The greenzone history** (`history.bin`). The format rides in the history's machine id, which already carries the sandbox's machine hash. The id now also ends with a hash of the movie the states were made from (2026-12-03, below). A history of a format this build cannot read does exactly what a history of another machine does: it is dropped, quietly, and rebuilt by playing. One whose movie hash is not this movie's, or which has none because a Chimera from before that wrote it, is dropped the same way, with a line on standard error and `CE_HISTORY_OTHER_MOVIE` or `CE_HISTORY_NO_MOVIE` as the answer. That is the contract for losing a cache - it costs recomputation, never work. One of an older format it still reads is kept.
@@ -1209,11 +1362,150 @@ Every state file the engine writes carries the build that wrote it (`ce_state_wr
 
 ### Format 2 (2026-10-18)
 
-miniBox added two records to every state and delta that day: the core's floating-point control words (`GuestFpuState1`, before the thread set) and its open files and random stream (`OpenFileTable1`, after it). This build reads states without them; a build from before cannot read states with them, and without a new number it failed half way through such a state, after the memory was replaced (found by the engine analysis of 2026-10-18). Format 2 makes it refuse them by name, and a format-1 state or history is still read here. Both records are in `kStateLayout`, and the test checks miniBox still writes them.
+miniBox added two records to every state and delta that day: the core's
+floating-point control words (`GuestFpuState1`, before the thread set) and its
+open files and random stream (`OpenFileTable1`, after it). This build reads
+states without them; a build from before cannot read states with them, and
+without a new number it failed half way through such a state, after the memory
+was replaced (found by the engine analysis of 2026-10-18). Format 2 makes it
+refuse them by name, and a format-1 state or history is still read here. Both
+records are in `kStateLayout`, and the test checks miniBox still writes them.
+Since format 3 (below), format 1 is no longer read.
+
+### Format 3 (2026-12-15)
+
+Nothing in a state changed. Format 3 removes readers of old files, as the rule
+"no code for old formats" asks (user-decided, 2026-12-15: the recommended
+answer, accepted with the others):
+
+- **Format 1 is no longer read.** A state file from before states carried a
+  number starts with `"CESTATE1"`; those were written before 2026-09-20. It is
+  refused by that name, and nothing after the name is read: the sentence says
+  it was written in format 1 by "a build from before states said which". A
+  branch whose state is such a file is replayed from the movie to its frame,
+  as a branch whose state is missing is, so no input is lost, and its state is
+  written again in today's format.
+- **The history files `ChimeraHistory3` and `ChimeraHistory4` are no longer
+  read**, and `CHIMERA_HISTORY_RAW=1`, which wrote 3, is gone. They are
+  dropped as 1 and 2 are, a version no longer read, and the history is rebuilt
+  by playing. Only `ChimeraHistory5` is read and written.
+- **The oldest readable format is 2.** A format-2 state file still loads, and
+  a history saved under format 2 (`#f2` in its id) is still kept, so the
+  histories and branch states people have today keep working.
+- **A saved history holds the markers' states kept beside it** (user-decided,
+  2026-12-15; see "A marker's frame is always in the greenzone"): after its
+  stretches, a count, then for each its frame, in order, its body and its
+  note, as a stretch's anchor is written; only the frames still pinned are
+  written. A history saved under format 2 ends after its stretches and is
+  read as holding none. A damaged part there drops the whole history, as a
+  damaged stretch does. This part shares format 3 with the readers removed
+  above only because both reach people in the same release: a build with the
+  removal alone reads the stretches and ignores the part. Released apart,
+  the second change would have needed a number of its own.
+
+Older builds read only up to their own number, so a build from before this
+refuses a state saved by this one, by its number, before it touches the
+machine; and it drops a history saved by this one as another machine's.
+
+### The movie a history was made from (2026-12-01)
+
+A state is made by the movie's input, and the machine's id says nothing about
+input. So a stored history (`history.bin`) also says which movie made it.
+
+- **Where.** In the file's id, after the machine's hash and the format number:
+  `<machine>@<hash>#f3#movie=<40 hex digits>`. The file's layout and its
+  version (`ChimeraHistory5`) are unchanged. An older Chimera compares the whole id,
+  so it takes a new file for another machine's. It does not use it, and says
+  nothing. The history that Chimera writes when it closes has no movie hash.
+- **What it covers.** SHA-1 of what the machine is given: the names of its
+  buttons and analog controls, the number of rows, then each row as Chimera
+  reads it for the machine (a bit for each button, 32 bits for each analog
+  control, in the machine's order). Every number is written low byte first,
+  so every system and processor gets the same hash. It is not a hash of the
+  text: other letters, spaces, line ends or column orders that give the
+  machine the same input do not change it. Reading the same text by other
+  columns does. Markers, branches, hidden columns and other project details
+  are not part of it. Reset, power and disk controls are buttons or analog
+  controls of a core, so they are covered. The machine's id covers the core's
+  package, its settings, firmware and files, and the clock's start.
+- **All of it or none** (user-decided, 2026-12-01). The whole movie is
+  hashed, whatever part was played. A project that opens with any row
+  changed keeps none of its stored history.
+- **When it is worked out.** `ce_session_history_save` and `_save_later` are
+  given the movie to save for, which at a close is the one in the project's
+  file. They first hash it, and find how many rows it shares with the
+  session's movie from the start, under the movie's lock. They then take in edits
+  that the machine has not caught up with yet, drop the states past those
+  shared rows or edits, and only then take the list of states to write. An edit made by
+  another thread in between can only drop more states. One made while the
+  file is written changes neither the states nor the hash. Closing without
+  saving therefore keeps the states up to the first unsaved change, as
+  before, and saves them as the file's movie's: they are states of both
+  movies.
+- **When it is checked.** At the start of `ce_session_history_load`, from the
+  id alone, before any state in the file is read or the session's own are
+  touched. A file with no hash returns `CE_HISTORY_NO_MOVIE`, and another
+  movie's returns `CE_HISTORY_OTHER_MOVIE`. Each writes a line to standard
+  error, which is how runs without a window say it. The window deletes the
+  file and says why in its status line, so it says it once. A file with no
+  hash is reported before its machine is compared. A file that has a hash but
+  is another machine's is still dropped without a word, and a damaged one is
+  still not used.
+- **Not covered here.** What the movie does not hold, such as an address
+  frozen or memory written, is the next section's. Branches' states are not
+  in this file.
+
+### The machine changed outside its movie (user-decided, 2026-12-02)
+
+A state is the movie's only if nothing else changed the machine. Some things
+do: an address frozen (written before every frame), memory, a bus, a game
+property or a register written by a person, a script or an agent, a state a
+script or an agent loads, a request from a core's own window to set
+something, run a command or take a file, and a call of a core's own Lua
+function its package says changes the machine. The session records the first frame
+on which any of them changed the machine (`ce_session_changed_at`). A saved
+history keeps the states before that frame and none from it on. Within the
+session nothing is dropped: the person sees the machine they changed.
+
+All of these go through one engine function, `changedOutsideMovie`, and the
+engine's own C functions are the only callers:
+
+| What changes the machine | Where it is recorded |
+|---|---|
+| memory (Lua `memory.write*`, RAM Search, RAM Watch, the hex editor, MCP `write_memory`) | `ce_session_domain_write` |
+| a bus | `ce_session_bus_poke`, which a write to a bus domain calls |
+| a game property (the Game window, RAM Watch, MCP `set_property`) | `ce_session_property_set`, `_set_text` |
+| a register (the debugger, scripts, MCP `set_register`) | `ce_session_register_set` |
+| an address or a property frozen | the engine's own frame step, on each frame it writes |
+| a state loaded by a script, an MCP snapshot, `chimera-run --state` | `ce_session_load_state`, `ce_session_state_load_file`, and the frame `ce_session_movie_at` then gives |
+| a core window's request other than `describe` or `get` | `ce_session_window_request`, `_window_file` |
+| a core's own Lua function declared `"writes": true` (issue 711), called by a script or an agent | `ce_session_call_function` |
+
+A state the movie made is loaded with `ce_session_load_movie_state` or
+`ce_session_movie_state_load_file`, which record nothing: a branch's own state,
+the machine put back after a long seek, an encode or a look at the frames ahead
+(the MCP server's `try_input`, TAStudio's preview of what follows), and a branch
+state the greenzone restores from while it is off. Settings applied without a
+restart are those a core does not mark `sync`, which do not change what it
+emulates, and are not recorded.
+
+`tools/check-machine-changes.py` (the meson test `machine changes`) keeps it
+so. Every engine function that takes a session it may change has to be in one
+of its lists; one that changes the machine has to call `changedOutsideMovie`;
+the engine's own ways into the machine (a domain's pointer, a bus poke, a
+register, a property, a state load, a window's request, a core function's
+call) may be used only in
+the functions named for them; and nothing outside the engine may write
+through a domain's pointer.
 
 ### States written before format numbers
 
-They have no format number. A state file written by an older build carries the old magic `"CESTATE1"` and is read as **format 1** - because 1 is what the layout was on the day the number arrived. Format 1 is still read, so every state an older Chimera wrote still loads. Raising the oldest readable format past 1 is what will start refusing them, by name ("written by a build from before states said which").
+They have no format number. A state file written by an older build carries the
+old magic `"CESTATE1"` and counts as **format 1**, because 1 is what the layout
+was on the day the number arrived. Format 1 was read until format 3
+(2026-12-15). Since then such a file is refused by its name ("written in
+savestate format 1 by a build from before states said which"), and a branch
+whose state it is replays from the movie to its frame.
 
 A `history.bin` written before this change has no format in its id and is dropped once, on the first open after it - one greenzone rebuilt by replaying, which is the same cost as opening the project on a new core build.
 

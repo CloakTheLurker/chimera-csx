@@ -36,6 +36,12 @@ namespace Chimera.Client.Common
 		public string Condition { get; init; } = "";
 
 		/// <summary>
+		/// Whether some declaration of this id requires the file: a row is
+		/// optional only when every declaration of its id is (upstream dac3b6bf).
+		/// </summary>
+		public bool Required { get; init; } = true;
+
+		/// <summary>
 		/// For a row with no file: how many different files its size and name hints
 		/// point at. Two or more, and the person chooses one (issue 349).
 		/// </summary>
@@ -57,7 +63,7 @@ namespace Chimera.Client.Common
 			CoreFirmwareState.Unrecognised => "right size, a dump the core has never seen - used anyway",
 			CoreFirmwareState.Custom => $"not the {Decl.Size} bytes the core expects - used anyway",
 			CoreFirmwareState.Unreadable => "chosen file is gone",
-			_ => Candidates >= 2 ? $"{Candidates} candidates - choose one with Set..." : "not found",
+			_ => Candidates >= 2 ? $"{Candidates} candidates - choose one with Set..." : Required ? "not found" : "not found (optional)",
 		};
 
 		public string WhereText => Where switch
@@ -183,16 +189,41 @@ namespace Chimera.Client.Common
 				.ThenBy(static g => g.Key, StringComparer.OrdinalIgnoreCase))
 			{
 				var first = sameCore.First();
+				// every declaration any version makes, once: what a row stands for
+				// (its id's required-ness and the condition a requiring declaration carries)
+				var declared = sameCore
+					.Select(declarationsOf)
+					.Select(static d => (d.Decls, d.Raw))
+					.ToList();
+				string ConditionOf((IReadOnlyList<CoreFirmwareDecl> Decls, JArray Raw) d, int i)
+					=> i < d.Raw.Count && d.Raw[i] is JObject o && o["requiredWhen"] is { } when ? ConditionText(when) : "";
+				var byId = new Dictionary<string, List<(bool Required, string Condition)>>(StringComparer.OrdinalIgnoreCase);
+				foreach (var d in declared)
+				{
+					for (var i = 0; i < d.Decls.Count; i++)
+					{
+						if (!byId.TryGetValue(d.Decls[i].Id, out var list)) list = byId[d.Decls[i].Id] = new();
+						list.Add((d.Decls[i].Required, ConditionOf(d, i)));
+					}
+				}
+				(bool Required, string Condition) StandingFor(string id, string ownCondition)
+				{
+					var required = byId[id].Where(static e => e.Required).ToList();
+					if (required.Count is 0) return (false, ownCondition);
+					var conditions = required.Select(static e => e.Condition).Distinct().ToList();
+					return (true, conditions.Count is 1 ? conditions[0] : "");
+				}
 				List<FirmwareSurveyRow> rows = new();
 				HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-				foreach (var package in sameCore)
+				foreach (var (decls, raw) in declared)
 				{
-					var (decls, raw) = declarationsOf(package);
 					for (var i = 0; i < decls.Count; i++)
 					{
 						var decl = decls[i];
 						if (!seen.Add($"{decl.Id}#{string.Join(",", decl.KnownSha1s)}")) continue;
 						var entry = CoreFirmwareStore.Describe(config, first.Name, decl, index);
+						var ownCondition = i < raw.Count && raw[i] is JObject o && o["requiredWhen"] is { } when ? ConditionText(when) : "";
+						var standing = StandingFor(decl.Id, ownCondition);
 						rows.Add(new FirmwareSurveyRow
 						{
 							CoreName = first.Name,
@@ -203,7 +234,8 @@ namespace Chimera.Client.Common
 							Where = entry.Path is null ? FirmwareWhere.Nowhere
 								: IsUnder(firmwareFolder, entry.Path) ? FirmwareWhere.FirmwareFolder
 								: FirmwareWhere.Chosen,
-							Condition = i < raw.Count && raw[i] is JObject o && o["requiredWhen"] is { } when ? ConditionText(when) : "",
+							Condition = standing.Condition,
+							Required = standing.Required,
 							Candidates = entry.Path is null ? FirmwareLocator.HintCandidates(decl, index).Count : 0,
 						});
 					}

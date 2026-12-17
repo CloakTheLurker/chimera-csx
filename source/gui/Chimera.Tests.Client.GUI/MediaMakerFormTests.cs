@@ -65,7 +65,7 @@ namespace Chimera.Tests.Client.GUI
 		{
 			using MediaMakerForm form = new();
 			form.Show();
-			var combo = form.Controls.OfType<ComboBox>().Single();
+			var combo = form.Controls.OfType<ComboBox>().First(static c => c.Items.Count is 3);
 			Assert.AreEqual(3, combo.Items.Count);
 			Assert.AreEqual(0, combo.SelectedIndex);
 			CollectionAssert.AllItemsAreNotNull(combo.Items.Cast<object>().ToList());
@@ -160,6 +160,36 @@ namespace Chimera.Tests.Client.GUI
 			Assert.AreEqual(1, a[3], "the count the recipe asks for, big-endian at 0");
 			Assert.IsTrue(b.Take(32768).All(static x => x is 0), "no recipe: a system area of zeros");
 			Assert.IsTrue(a.Skip(32768).SequenceEqual(b.Skip(32768)), "and past it the same image");
+		}
+
+		/// <summary>
+		/// A blank floppy needs no folder: the size and the output are the whole
+		/// ask, the image is the size asked for, and a raw sector write lands in
+		/// it (upstream 28494b3c).
+		/// </summary>
+		[TestMethod]
+		public void ABlankFloppyCanBeMadeWithNoFolder()
+		{
+			var dir = Path.Combine(Path.GetTempPath(), "chimera-mediamaker-tests");
+			Directory.CreateDirectory(dir);
+			var output = Path.Combine(dir, "blank720.img");
+
+			Assert.IsTrue(Chimera.Emulation.Common.Engine.ChimeraEngine.MakeFloppy(
+				null, output, 720, "0:0:1=DEADBEEF", null, out var sha1, out var error), error);
+			Assert.AreEqual(737280, new FileInfo(output).Length, "720 KB exactly");
+			Assert.AreEqual("DEADBEEF", BitConverter.ToString(File.ReadAllBytes(output), 0, 4).Replace("-", ""),
+				"sector 0:0:1 is the first sector, written at offset 0");
+			Assert.AreEqual(40, sha1.Length);
+
+			using MediaMakerForm form = new();
+			form.Show();
+			form.SetFormat(2); // the floppy
+			form.SetFloppySizeForTest(360);
+			Assert.AreEqual(360, form.FloppySizeKb);
+			var make = form.Controls.OfType<Button>().Single(b => b.Text == "Make");
+			Assert.IsFalse(make.Enabled, "still nothing to make it into");
+			form.SetOutputForTest(Path.Combine(dir, "blank360.img"));
+			Assert.IsTrue(make.Enabled, "a blank floppy asks only for where to write it");
 		}
 
 		/// <summary>

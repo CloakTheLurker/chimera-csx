@@ -636,6 +636,9 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_media_make(string folder, string outPath, int format, IntPtr progress, IntPtr user);
 
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_media_make_floppy(string? folder, string outPath, int sizeKb, string? sectorWrites, IntPtr progress, IntPtr user);
+
 		/// <summary>1 when the folder is what the recipe (a package's media declaration, as JSON) is for, 0 when not, -1 when the recipe cannot be read.</summary>
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_media_recipe_applies([MarshalAs(UnmanagedType.LPUTF8Str)] string recipeJson, string folder);
@@ -923,6 +926,12 @@ namespace Chimera.Emulation.Common.Engine
 		/// <summary>A state the movie made, in a file: no change of the machine unless it will not load (upstream e040f65d).</summary>
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_movie_state_load_file(IntPtr session, string utf8Path, byte[] tagOut, uint tagCap, ref uint tagLenOut);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_movie_set_range(IntPtr session, long first, long count, byte[]? pressed, int[]? axes);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_session_movie_lines(IntPtr session, long first, long last, ref ulong lenOut);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_session_drive_media_name(IntPtr session, int index, int media);
@@ -1664,6 +1673,30 @@ namespace Chimera.Emulation.Common.Engine
 			// the delegate must outlive the call it was handed to
 			GC.KeepAlive(shim);
 
+			sha1 = ok ? PtrToStringUtf8(Instance.ce_media_last_sha1()) ?? "" : "";
+			error = ok ? "" : PtrToStringUtf8(Instance.ce_media_last_error()) ?? "the pack failed";
+			return ok;
+		}
+
+		/// <summary>
+		/// A FAT12 floppy of a standard size (1440, 1200, 720 or 360 KB), from a
+		/// folder - or blank when there is none - with optional raw sector writes
+		/// ("C:H:S=HEX;C:H:S:OFFSET=HEX") laid over it before hashing.
+		/// </summary>
+		public static bool MakeFloppy(string? folder, string outPath, int sizeKb, string? sectorWrites,
+			Func<string, ulong, ulong, ulong, ulong, bool>? progress,
+			out string sha1, out string error)
+		{
+			MediaProgressFn? shim = null;
+			var handle = IntPtr.Zero;
+			if (progress is not null)
+			{
+				shim = (file, done, total, filesDone, filesTotal, _) =>
+					progress(PtrToStringUtf8(file) ?? "", done, total, filesDone, filesTotal) ? 1 : 0;
+				handle = Marshal.GetFunctionPointerForDelegate(shim);
+			}
+			var ok = Instance.ce_media_make_floppy(folder, outPath, sizeKb, sectorWrites, handle, IntPtr.Zero) is not 0;
+			GC.KeepAlive(shim);
 			sha1 = ok ? PtrToStringUtf8(Instance.ce_media_last_sha1()) ?? "" : "";
 			error = ok ? "" : PtrToStringUtf8(Instance.ce_media_last_error()) ?? "the pack failed";
 			return ok;
@@ -3521,10 +3554,11 @@ namespace Chimera.Emulation.Common.Engine
 		/// The firmware decision tree (docs/project.md): which declared entries
 		/// the project's decisions call for - every one REQUIRED, each nailed to
 		/// one exact file (the index says which declaration entry, so same-id
-		/// variants resolve). Takes the package's raw "firmware" array, the slot
+		/// variants resolve; an entry that says "required": false answers
+		/// false there, and only the JSON value false does). Takes the package's raw "firmware" array, the slot
 		/// map, and the EFFECTIVE (defaults-overlaid) settings.
 		/// </summary>
-		public static System.Collections.Generic.IReadOnlyList<(string Id, int Index)> Evaluate(
+		public static System.Collections.Generic.IReadOnlyList<(string Id, int Index, bool Required)> Evaluate(
 			string declJson, string slotsJson, string settingsJson)
 		{
 			var decl = Encoding.UTF8.GetBytes(declJson ?? "[]");
@@ -3537,12 +3571,12 @@ namespace Chimera.Emulation.Common.Engine
 				settings, (ulong)settings.LongLength,
 				ref len);
 			var text = ChimeraEngine.PtrToStringUtf8(result, len);
-			System.Collections.Generic.List<(string, int)> outList = new();
+			System.Collections.Generic.List<(string, int, bool)> outList = new();
 			foreach (var item in Newtonsoft.Json.Linq.JArray.Parse(text))
 			{
 				var id = item.Value<string>("id");
 				if (id is null) continue;
-				outList.Add((id, item.Value<int?>("index") ?? -1));
+				outList.Add((id, item.Value<int?>("index") ?? -1, item.Value<bool?>("required") ?? true));
 			}
 			return outList;
 		}

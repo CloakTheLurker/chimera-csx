@@ -281,12 +281,81 @@ Advice earned the hard way:
   - stick fully down (9999): (0.9999 - 0.1) / 0.9 = 0.9999, times -0.4, times 128: **-51**, back;
   - stick within 1000 of the centre: the control stays at **0**.
 
-  With `"Mult": 0.4` the same stick walks backwards when pushed up. The UZDoom core shipped that by mistake, for walking and for looking up and down (Chimera issue 748, fixed in the core). Keys on such a control follow the same sign: with `Mult` negative, the key that walks forward is `ButtonBindNegative`. Check every axis, not only Y, against what the game's own number means (Doom's turn is positive to the left, so its X binding is negative too), and test each direction: hold it and see that the game goes the way the key for that direction goes.
-- **`version` and `versionDate`** are not yours to write: `build-package.sh` stamps both into the packaged `waterbox.config` - the commit, and the date of that commit in UTC (never the build's date, which would make one commit two packages). The frontend shows them together wherever a version is listed.
-- **`file_slots.json`** - what the wizard asks for. Think about what the project IS: usually the game, with the machine's ROM as firmware, because one ROM serves every game.
-- **Firmware** is declared by the core, resolved and remembered by the frontend, and mounted in the guest under its ID - `fopen("sym.rom")`. A firmware needed only in some cases carries `requiredWhen` (`{"slot": "game", "extension": "blz"}`, a setting's value, `any`/`all`/`not`). Optional firmware does not exist; if it is not always needed, spell the condition. An entry that pins no `sha1` (a dump every console writes differently) can list `nameHints`, pieces of a file name that mark it (`["7i"]`, `["nand"]`): when its `name` finds nothing, the one file of its `size` whose name holds a hint answers it, and with several the person chooses (issue 349). One ROM dumped several ways has several `sha1s`: a file with any of them answers the entry, and the core must then load every one. An item of `sha1s` may be `{"sha1": "...", "label": "<key>"}` - a known dump with its name, a key of the package's own words like the entry's `label`; New Project and the firmware window show the name of the dump they found, and an older Chimera skips such an item, so a file with that hash is refused there. An entry with `"acceptAny": true` takes any file of its `size` (user-decided, 2026-12-04): its `sha1` and `sha1s` are then the known good dumps, found by hash, used as the core's own and named (the `sha1` by the entry's `label`), and any other file of that size is used as the person's own - New Project says so in one line, the project pins that file's hash so a movie replays with the same file, and Chimera remembers it under that hash. A file of another size is refused. Use it for a BIOS that exists in many versions and dumps, where no list of hashes can be complete; the core must then run with whatever file it is given, and say plainly when it cannot. The contract tests require such an entry to declare its `size` and at least one known dump. An older Chimera ignores the key and takes only the listed dumps, as an entry without it does.
-- **`package-licenses.json` is not optional.** Every component, its terms, its source link, and its licence text travel with the package; the bundle's LICENSES.md is computed from them, and a package that declares nothing stops the build. If you compile someone's code in - a whole Mesa, say - declare it.
-- **A setting's `type`** decides what the settings grid lets a person enter and what the core reads from the `settings` file (issue 358):
+  With `"Mult": 0.4` the same stick walks backwards when pushed up. The
+  UZDoom core shipped that by mistake, for walking and for looking up and
+  down (Chimera issue 748, fixed in the core's commit 8cdbc5c). Keys on such
+  a control follow the same sign: with `Mult` negative, the key that walks
+  forward is `ButtonBindNegative`. Check every axis, not only Y, against
+  what the game's own number means (Doom's turn is positive to the left, so
+  its X binding is negative too), and test each direction: hold it and see
+  that the game goes the way the key for that direction goes. The UZDoom
+  core's `waterbox/tests/sticks.py` does that.
+- **`runsOn` is required.** In the top level of the packaged `waterbox.config`,
+  declare a nonempty array of host systems, for example
+  `"runsOn": ["windows-x86_64", "linux-x86_64"]`. The only accepted names are
+  `windows-x86_64`, `windows-aarch64`, `linux-x86_64`, `linux-aarch64`,
+  `macos-x86_64` and `macos-aarch64`. Chimera refuses a package when the array
+  is missing, empty, or contains an unknown name, and opens it only on a host
+  it lists. The Linux container used to build a package is not necessarily the
+  host it runs on, and the package's filename does not declare its systems.
+  List only what the core has been built for and is meant to run on: one
+  `waterbox.config` can serve both CPUs' packages, so it names both CPUs if
+  the core is built for both. Leave a system out when the core cannot run
+  there (Ikemen GO has no `macos-x86_64`: its Go code reads thread-local
+  variables in a way an Intel Mac cannot rewrite). If the config is generated,
+  add `runsOn` to the generator, and check the `waterbox.config` inside the
+  finished `.chimeraCore` archive. `publish-core.sh` refuses a package that
+  lists no system for its own CPU.
+- **`version` and `versionDate`** are not yours to write: `build-package.sh`
+  stamps both into the packaged `waterbox.config` - the commit, and the date of
+  that commit in UTC (never the build's date, which would make one commit two
+  packages). The frontend shows them together wherever a version is listed.
+- **`file_slots.json`** - what the wizard asks for. Think about what the
+  project IS: usually the game, with the machine's ROM as firmware, because one
+  ROM serves every game.
+- **Firmware** is declared by the core, resolved and remembered by the
+  frontend, and mounted in the guest under its ID - `fopen("sym.rom")`. A
+  firmware needed only in some cases carries `requiredWhen`
+  (`{"slot": "game", "extension": "blz"}`, a setting's value, `any`/`all`/`not`).
+  A file the core can start without (a memory chip's contents it makes up
+  when none is given) says `"required": false`: New Project, the Firmware
+  window and a project's open show it as optional and do not ask for it.
+  Only the JSON value `false` makes it optional. A file needed in some
+  cases and not others is a `requiredWhen` condition, not an optional file.
+  An entry that pins no `sha1` (a dump every console writes differently) can
+  list `nameHints`, pieces of a file name that mark it (`["7i"]`, `["nand"]`):
+  when its `name` finds nothing, the one file of its `size` whose name holds a
+  hint answers it, and with several the person chooses (issue 349).
+  An entry that pins a `sha1` may also list `sha1s`, the hashes of other dumps
+  of the same file (`"sha1s": ["DF5A0D2D..."]`), for a ROM that dumpers write
+  in more than one way: a file with any of them is found and is taken as the
+  core's own. `sha1` stays the one the core was tested with; the core must
+  then load every listed dump correctly (ares trims a Game Boy Color boot ROM
+  dumped with the cartridge header's gap).
+  An item of `sha1s` may also be `{"sha1": "...", "label": "<key>"}`: a known
+  dump with its name, a key of the package's tables like the entry's own
+  `label` (docs/translations.md). Chimera finds it like any other, and New
+  Project and the Firmware window show the name of the dump they found. An older
+  Chimera skips such an item, so a file with that hash is refused there.
+  An entry with `"acceptAny": true` takes any file the person gives, as long
+  as it is the entry's `size` (user-decided, 2026-12-04). Use it for a BIOS
+  that exists in many versions and dumps, where no list of hashes can be
+  complete. Its `sha1` and `sha1s` are then the known good dumps, each of
+  the entry's `size`: found by hash, taken as the core's own, and named (the
+  `sha1` by the entry's `label`). Any other file of the right size is used as the person's own:
+  New Project says so in one line, the project pins that file's hash so a
+  movie replays with the same file, and Chimera remembers it under that hash.
+  A file of another size is refused. The core must then run with whatever
+  file it is given, and say plainly when it cannot. The contract tests
+  require such an entry to declare its `size` and at least one known dump.
+  An older Chimera ignores the key and takes only the listed dumps. An entry
+  without `acceptAny` takes only its listed dumps, as before.
+- **`package-licenses.json` is not optional.** Every component, its terms, its
+  source link, and its licence text travel with the package; the bundle's
+  LICENSES.md is computed from them, and a package that declares nothing stops
+  the build. If you compile someone's code in - a whole Mesa, say - declare it.
+- **A setting's `type`** decides what the settings grid lets a person enter
+  and what the core reads from the `settings` file (issue 358):
   - `bool`, `string`, `float`, and `enum` (one of its `options`).
   - The whole numbers hold what their C types hold: `int` from -2147483648 to 2147483647, `uint` from 0 to 4294967295, `long` and `ulong` 64 bits with and without a sign. `min` and `max` narrow any of them. Every digit reaches the core, past the 2^53 a JSON reader that turns numbers into doubles keeps. Read them with `wbx_setting_long`, and a `ulong` with `wbx_setting_ulong`.
   - `datetime` is a date and time in UTC. The grid shows it, and takes it typed, as `2000-01-01 00:00:00`. The core reads the number of seconds since 1970-01-01 00:00:00, a 64-bit whole number, so 2038 is no limit. Its `default`, `min` and `max` are written as that number. A core that already reads a clock as seconds in an `int` setting can change the type to `datetime` and nothing else: the values stay the same.

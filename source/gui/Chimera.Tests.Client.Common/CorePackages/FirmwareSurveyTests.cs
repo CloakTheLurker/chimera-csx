@@ -299,6 +299,36 @@ namespace Chimera.Tests.Client.Common
 			Assert.AreEqual("needs no firmware", groups[0].Summary);
 		}
 
+		/// <summary>
+		/// A row stands for every declaration of its id: it is optional only when
+		/// all of them are, and it shows the condition of a declaration that
+		/// requires it (upstream dac3b6bf, 8b1d10c5). Two requiring declarations
+		/// with different conditions show none.
+/// </summary>
+		[TestMethod]
+		public void ARowIsOptionalOnlyWhenEveryDeclarationOfItsIdIs()
+		{
+			var optional = Unpinned("card", "card.bin", 16);
+			optional.Required = false;
+			var required = Unpinned("card", "cardwear.bin", 16);
+			var optionalOnly = Unpinned("chip", "chip.bin", 16);
+			optionalOnly.Required = false;
+			var raw = JArray.Parse("""[{"requiredWhen":{"setting":"clock","is":1}},{"requiredWhen":{"setting":"rtc","is":1}},{"requiredWhen":{"setting":"clock","is":1}}]""");
+			var declared = new Dictionary<string, (IReadOnlyList<CoreFirmwareDecl>, JArray)>
+			{
+				["Core"] = ([optional, required, optionalOnly], raw),
+			};
+			var rows = Survey(new Config(), [Package("Core")], declared, _firmware).Single().Rows;
+
+			var card = rows.Single(static r => r.Decl.Id == "card");
+			Assert.IsTrue(card.Required, "one requiring declaration makes the row required");
+			Assert.AreEqual("rtc = 1", card.Condition, "and its condition is the requiring declaration's");
+
+			var chip = rows.Single(static r => r.Decl.Id == "chip");
+			Assert.IsFalse(chip.Required, "every declaration optional makes the row optional");
+			Assert.AreEqual("not found (optional)", chip.StatusText);
+		}
+
 		[TestMethod]
 		public void ConditionsAreSaidInWords()
 		{

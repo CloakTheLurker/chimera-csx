@@ -189,7 +189,7 @@ namespace Chimera.Emulation.Common.Waterbox
 			List<CoreFirmwareDecl> used = new();
 			FirmwareInUse = used;
 			var needed = new List<CoreFirmwareDecl>();
-			foreach (var (id, index) in applicable)
+			foreach (var (id, index, _) in applicable)
 			{
 				var decl = index >= 0 && index < Firmware.Count ? Firmware[index] : null;
 				if (decl is null || decl.Id != id) decl = Firmware.FirstOrDefault(d => d.Id == id);

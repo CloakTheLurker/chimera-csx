@@ -47,6 +47,19 @@ namespace Chimera.Client.GUI
 		private readonly TextBox _folder;
 		private readonly TextBox _output;
 		private readonly ComboBox _format;
+		private readonly ComboBox _floppySize;
+		private readonly TextBox _sectorWrites;
+		private readonly Label _floppySizeCaption;
+		private readonly Label _sectorWritesCaption;
+
+		/// <summary>The standard FAT12 sizes the floppy shape offers, in KB.</summary>
+		private static readonly (string Label, int Kb)[] FloppySizes =
+		{
+			("1.44 MB (3.5\")", 1440),
+			("1.2 MB (5.25\")", 1200),
+			("720 KB (3.5\")", 720),
+			("360 KB (5.25\")", 360),
+		};
 		private readonly ProgressBar _bar;
 		private readonly Label _current;
 		private readonly Label _result;
@@ -70,8 +83,8 @@ namespace Chimera.Client.GUI
 				"A disc, which is what the disc-based cores want. Long names are kept in the "
 				+ "Joliet tree. A single file of 4 GiB or more cannot be described by this format."),
 			("Floppy disk, FAT12 (.img)", 2, ".img",
-				"A 1.44 MB floppy with 8.3 names. What does not fit is refused rather than "
-				+ "quietly left out."),
+				"A floppy disk (360 KB to 1.44 MB) with 8.3 names. Leave Folder empty for a "
+				+ "blank disk; what does not fit is refused rather than quietly left out."),
 		};
 
 		/// <summary>One installed core's recipe, and the core that declares it.</summary>
@@ -151,6 +164,31 @@ namespace Chimera.Client.GUI
 			_formatHelp = Note("", margin + labelWidth, y, fieldWidth, UIHelper.ScaleY(32));
 			Controls.Add(_formatHelp);
 			y += UIHelper.ScaleY(36);
+
+			// the floppy's own choices, shown only for that shape: its size, and any
+			// raw sector writes to lay over the files (copy-protection key disks)
+			_floppySizeCaption = Caption("Floppy size", margin, y, labelWidth);
+			Controls.Add(_floppySizeCaption);
+			_floppySize = new ComboBox
+			{
+				DropDownStyle = ComboBoxStyle.DropDownList,
+				Location = new(margin + labelWidth, y - UIHelper.ScaleY(1)),
+				Width = UIHelper.ScaleX(180),
+			};
+			foreach (var (label, _) in FloppySizes) _floppySize.Items.Add(label);
+			_floppySize.SelectedIndex = 0;
+			Controls.Add(_floppySize);
+			y += row;
+
+			_sectorWritesCaption = Caption("Sector writes", margin, y, labelWidth);
+			Controls.Add(_sectorWritesCaption);
+			_sectorWrites = new TextBox
+			{
+				Location = new(margin + labelWidth, y),
+				Width = fieldWidth,
+			};
+			Controls.Add(_sectorWrites);
+			y += row;
 
 			// what a core's recipe recognised the folder as; empty for most folders
 			_recognised = Note("", margin + labelWidth, y, fieldWidth, UIHelper.ScaleY(32));
@@ -279,6 +317,23 @@ namespace Chimera.Client.GUI
 		/// <summary>Chooses a shape by its place in the box (for the tests).</summary>
 		public void SetFormat(int index) => _format.SelectedIndex = index;
 
+		/// <summary>The floppy size chosen, in KB (for the tests).</summary>
+		public int FloppySizeKb => FloppySizes[Math.Max(0, _floppySize.SelectedIndex)].Kb;
+
+		/// <summary>Chooses a floppy size by KB (for the tests).</summary>
+		public void SetFloppySizeForTest(int kb)
+		{
+			for (var i = 0; i < FloppySizes.Length; i++)
+				if (FloppySizes[i].Kb == kb) _floppySize.SelectedIndex = i;
+		}
+
+		/// <summary>Sets the output name as Save as... does (for the tests).</summary>
+		public void SetOutputForTest(string path)
+		{
+			_output.Text = path;
+			UpdateEnabled();
+		}
+
 		private static Label Caption(string text, int x, int y, int width) => new()
 		{
 			AutoSize = false,
@@ -301,6 +356,9 @@ namespace Chimera.Client.GUI
 		private void FormatChanged()
 		{
 			_formatHelp.Text = Chosen.Help;
+			var floppy = Chosen.Format is 2;
+			_floppySizeCaption.Visible = _floppySize.Visible = floppy;
+			_sectorWritesCaption.Visible = _sectorWrites.Visible = floppy;
 			// keep the suggested name in step with the shape being made
 			if (_output.Text.Length != 0 && _folder.Text.Length != 0)
 				_output.Text = Path.ChangeExtension(_output.Text, Chosen.Extension);
@@ -356,7 +414,9 @@ namespace Chimera.Client.GUI
 
 		private void UpdateEnabled()
 		{
-			_make.Enabled = _running || (_folder.Text.Length != 0 && _output.Text.Length != 0);
+			// a blank floppy needs no folder: the size and the output are the whole ask
+			var blankFloppy = Chosen.Format is 2 && Recognised is null;
+			_make.Enabled = _running || ((blankFloppy || _folder.Text.Length != 0) && _output.Text.Length != 0);
 			_make.Text = _running ? "Cancel" : "Make";
 		}
 
@@ -376,7 +436,9 @@ namespace Chimera.Client.GUI
 			// The folder may already hold a disc image or an archive from an earlier
 			// pack; the new file would contain it, and the next one would contain both
 			// (upstream #637). Asked before anything is read or written.
-			var earlier = ChimeraEngine.EarlierMediaImages(_folder.Text);
+			var earlier = _folder.Text.Length is 0
+				? (IReadOnlyList<string>)[ ]
+				: ChimeraEngine.EarlierMediaImages(_folder.Text);
 			if (earlier.Count != 0 && !ConfirmPackingEarlierImages(earlier)) return;
 
 			_running = true;
@@ -388,6 +450,8 @@ namespace Chimera.Client.GUI
 			var folder = _folder.Text;
 			var output = _output.Text;
 			var format = Chosen.Format;
+			var floppyKb = FloppySizeKb;
+			var sectorWrites = _sectorWrites.Text.Trim();
 			// what the folder was recognised as travels with it: the recipe is
 			// the core's, and the engine does what it says
 			var recipe = Recognised?.Json;
@@ -403,7 +467,34 @@ namespace Chimera.Client.GUI
 			var error = "";
 			await Task.Run(() =>
 			{
-				ok = ChimeraEngine.MakeMedia(folder, output, format, recipe,
+				ok = format is 2 && recipe is null
+					? ChimeraEngine.MakeFloppy(folder.Length is 0 ? null : folder, output, floppyKb,
+						sectorWrites.Length is 0 ? null : sectorWrites,
+						(file, done, total, filesDone, filesTotal) =>
+						{
+							if (token.IsCancellationRequested) return false;
+							var now = DateTime.UtcNow;
+							if ((now - lastPaint).TotalMilliseconds >= 50)
+							{
+								lastPaint = now;
+								var fraction = total == 0 ? 0 : (int)(done * 1000 / total);
+								try
+								{
+									BeginInvoke(() =>
+									{
+										_bar.Value = Math.Min(1000, fraction);
+										_current.Text = $"{file}  ({filesDone} of {filesTotal})";
+									});
+								}
+								catch (Exception)
+								{
+									return false;
+								}
+							}
+							return true;
+						},
+						out sha1, out error)
+					: ChimeraEngine.MakeMedia(folder, output, format, recipe,
 					(file, done, total, filesDone, filesTotal) =>
 					{
 						if (token.IsCancellationRequested) return false;

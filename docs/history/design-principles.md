@@ -6014,3 +6014,47 @@ engine compiles for Windows. The GL tests ran on Mesa's software
 renderer. Not proved here: a real graphics card, the copy call's benefit
 on Windows, and RPCS3 with the trailer (its fetch code was read upstream,
 not run here).
+
+## Savestate format 3, firmware required everywhere, and the new exports (2026-12-17, upstream c4363f7b, fd2069a6, 5e6a3411, aef7751b, dac3b6bf, 8b1d10c5, 476699e3, b3af145a, a84e1d71, 1c20e549, 28494b3c)
+
+Savestates are format 3: format 1 states (the `CESTATE1` magic, everything
+before 2026-10-18) are refused by name and nothing after the name is read,
+history files of versions 3 and 4 are dropped like 1 and 2, and format 2
+still reads. A marker set at or behind the greenzone's end keeps its whole
+state beside the history, saved with it, used with the greenzone on or off,
+dropped by an edit before it and, once unpinned, at the next frame played
+without leaving a hole on replay. An entry that says `"required": false`
+is optional everywhere - the engine answers `required` for each applying
+entry and only the JSON `false` makes it so - and this window reads that
+answer for its firmware page and its not-saved gate; a survey row is
+optional only when every declaration of its id is, and shows the requiring
+declaration's condition. The engine gains `ce_session_movie_lines` and
+`ce_session_movie_set_range` (a range written as one journal write, in
+pieces of 65,536 frames for the largest edits, refusing counts beyond
+2^31), the shared new-project rules behind `ce_package_settings` and the
+`ce_package_*` slot calls that chimera-run's `--new-project` now uses, and
+`ce_media_make_floppy`: standard FAT12 sizes (1440, 1200, 720, 360 KB),
+blank floppies, and raw sector writes, with the Media Maker window showing
+the size and sector-writes fields for the floppy shape.
+
+Adapted to this fork where its shapes differ. The engine's refusal
+sentences are literals here, as its other sentences are. The survey's
+row rules are this fork's own (rows are per declaration here, grouped by
+id for the required-ness and condition). The movie-edit calls the engine
+gained beyond lines and set_range (get/set/insert/remove and the journal
+wrappers) are kept, with the movie lock and edit counting they need; this
+window still edits through its own movie model, so `ce_session_movie_lines`
+and `ce_session_movie_set_range` are bound but not yet driven from the
+piano roll. Measured here: the Linux engine suite is 32 of 35 - the media
+test cannot run on this `/mnt/c` share (Windows 8.3 aliasing eats its
+`LONGNA~2.TXT` fixture; it passes on ext4), `engine_sha1` is the known
+filesystem pair, and `engine_state_history` passes with the timeout
+multiplier. The witness is 131 passed and 1 failed (`E:core-working`, the
+known compile-cache timeout on the share). The gateway tests pass:
+`FirmwareSurveyTests` 13 of 13 - the new row test seen to fail with the
+required-ness taken back, then restored - and the wizard firmware and
+media maker tests 28 of 28. With the oldest readable format put back to
+1, `engine_state_format` fails, as it should; restored, it passes. The
+engine compiles for Windows. Not proved here: a format 1 state from a
+real older build (only fixtures), a blank floppy booted by a machine, and
+the C# piano roll on the new range calls.

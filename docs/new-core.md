@@ -111,9 +111,19 @@ Optional, last, and never the only renderer: a core must run with no GPU. [gpu-b
 
 ## 8. The gates
 
-A game runs only in a project (user-decided, 2026-10-26). A gate makes one with `chimera-run --new-project <out.chimeraProject> <package> <game> [<movie>]` (the game in the slot that takes its kind of file, or `--file
-<slot>=<path>` for each; `--settings`, `--firmware`, `--clock-start`) and runs
-it with `chimera-run --project <out.chimeraProject> <package>`. The form that takes a game file directly goes once every core's tests have moved.
+A game runs only in a project (user-decided, 2026-10-26). A gate makes one
+with `chimera-run --new-project <out.chimeraProject> <package> <game>
+[<movie>]` (the game in the slot that takes its kind of file, or `--file
+<slot>=<path>` for each; `--movie <movie>` when there is no game file;
+`--settings`, `--firmware`, `--clock-start`) and runs
+it with `chimera-run --project <out.chimeraProject> <package>`. There is no
+other form: chimera-run refuses a game file given alone. A core's suggested
+settings are asked the same way (`--project ... --suggest`).
+The project it makes is the one New Project makes for the same choices
+(2026-12-15): the settings that apply to the machine, each at that
+machine's own default unless `--settings` gives it, and the game in the slot
+New Project puts it in. The machine is picked from the game's kind of file
+only when `--settings` does not name it.
 
 Three, and a core is not done with fewer:
 

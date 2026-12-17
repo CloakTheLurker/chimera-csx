@@ -277,12 +277,15 @@ namespace Chimera.Client.GUI
 			/// </summary>
 			public bool PickedByHand;
 
+			/// <summary>Whether the decisions call for this file or merely allow it ("required": false).</summary>
+			public bool Required = true;
+
 			/// <summary>
 			/// A file was chosen - or the core said it can start without one
 			/// (Required false), in which case absent is a fine answer and
 			/// the wizard must not stand in the way.
 			/// </summary>
-			public bool Satisfied => ChosenPath is not null || Decl?.Required == false;
+			public bool Satisfied => ChosenPath is not null || !Required;
 
 			/// <summary>Points this requirement at a file, and records what that file is to the declaration.</summary>
 			public void Choose(string path, string? sha1, long size, bool gameCore)
@@ -1438,7 +1441,7 @@ namespace Chimera.Client.GUI
 			return Chimera.Emulation.Common.Engine.EngineFirmware.Evaluate(
 				declJson,
 				CurrentSlotsJson(),
-				Newtonsoft.Json.JsonConvert.SerializeObject(effective)).Count is not 0;
+				Newtonsoft.Json.JsonConvert.SerializeObject(effective)).Any(static e => e.Required);
 		}
 
 		private void UpdateNavLabels()
@@ -3227,7 +3230,7 @@ namespace Chimera.Client.GUI
 		{
 			_cfg = cfg;
 			_firmwareIndex = index ?? [ ];
-			BuildFirmwareNeeds(needed);
+			BuildFirmwareNeeds(needed.Select(static n => (n.Id, n.Index, true)).ToList());
 			ApplySeededFirmware();
 			RenderFirmwareRows();
 			ShowPage(3);
@@ -3465,7 +3468,7 @@ namespace Chimera.Client.GUI
 			return kept;
 		}
 
-		private void BuildFirmwareNeeds(IReadOnlyList<(string Id, int Index)> needed)
+		private void BuildFirmwareNeeds(IReadOnlyList<(string Id, int Index, bool Required)> needed)
 		{
 			var decls = FirmwareDecls();
 			var handPicked = HandPickedFirmware();
@@ -3475,6 +3478,7 @@ namespace Chimera.Client.GUI
 				FirmwareNeed need = new()
 				{
 					Id = entry.Id,
+					Required = entry.Required,
 					Decl = entry.Index >= 0 && entry.Index < decls.Count && decls[entry.Index].Id == entry.Id
 						? decls[entry.Index]
 						: decls.FirstOrDefault(d => d.Id == entry.Id),

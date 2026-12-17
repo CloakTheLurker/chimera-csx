@@ -47,7 +47,41 @@ When that file looks like an earlier image or archive (its name ends in .iso, .z
 
 **A question before packing a folder that holds a packed game.** When Make is pressed and the folder holds, at any depth, files whose names look like an earlier image or archive (the same rule as above: .iso, .zip, .img, .7z, .rar, or "(Media Maker" in the name; .bin is not on the list), nothing is written yet. The window asks, naming the first five and how many more, and packs only when the person chooses OK: Cancel writes nothing. Packing anyway packs everything, those files included, as before - nothing is ever left out because of its name. When there are no such files there is no question. The rule and the search are the engine's (`ce_media_earlier_images`: the relative paths, sorted, one per line), so the window, Lua and the tests find the same files (upstream issue 637).
 
-**FAT12 floppy (.img).** 2880 sectors of 512 bytes, two copies of a 12-bit allocation table of 9 sectors each, a root directory of exactly 224 entries, one sector per cluster, data from sector 33. Names are 8.3, made deterministically with `~n` counters where they collide, past any name already given. What does not fit is refused rather than quietly left out. The boot sector carries a small program of our own (since 2026-10-15): a machine that boots from the floppy is told it holds files and no system, and a key starts the boot again, as with a DOS data floppy. Before, it held zeros, which a machine ran into whatever followed.
+**A question before packing a folder that holds a packed game (issue 637).**
+When Make is pressed and the folder holds, at any depth, files whose names look
+like an earlier image or archive (the same rule as above: .iso, .zip, .img, .7z,
+.rar, or "(Media Maker" in the name; .bin is not on the list), nothing is written
+yet. The window asks: "This folder already holds files that look like a packed
+game", with the first five names and "and N more", "They will be packed inside
+the new file. Pack anyway?", and the buttons Pack anyway and Cancel. Cancel
+writes nothing. Pack anyway packs everything, those files included, as before:
+nothing is ever left out because of its name. When there are no such files, there
+is no question. The folder picker shows only folders, so a person could not see
+such a file there.
+
+The rule and the search are the engine's (`ce_media_earlier_images` in the C
+interface: the relative paths, sorted, one per line). The `mediaMaker` view
+model searches in its worker, so a big folder does not hold the window, and
+exposes `packQuestion` (the words, "" while none is asked); `answerPack` with
+true or false answers it. A script does the same: `make`, wait for `packQuestion`
+to be set, then `answerPack`. Choosing another folder, file or shape drops the
+question. The search skips links and reads no file, as packing does.
+
+**FAT12 floppy (.img).** Standard PC floppy geometries of 1440 KB (80x2x18,
+1 sector/cluster, 9-sector FATs, 224 root entries, media `F0`), 1200 KB
+(80x2x15, 1 sector/cluster, 7-sector FATs, 224 root entries, media `F9`),
+720 KB (80x2x9, 2 sectors/cluster, 3-sector FATs, 112 root entries, media
+`F9`), and 360 KB (40x2x9, 2 sectors/cluster, 2-sector FATs, 112 root entries,
+media `FD`). Names are 8.3, made deterministically with `~n` counters where
+they collide, past any name already given. What does not fit is refused rather
+than quietly left out. Leave the Folder empty to create a formatted blank
+floppy; pass optional `;`-separated `C:H:S=HEX` or `C:H:S:OFFSET=HEX` sector
+writes (through `ce_media_make_floppy` or the Media Maker window) to patch raw
+bytes into specific sectors after formatting, e.g. `38:0:3=0606;39:0:3=0606`
+for copy-protection key disks. The boot sector carries a small program of our
+own (since 2026-10-15): a machine that boots from the floppy is told it holds
+files and no system, and a key starts the boot again, as with a DOS data
+floppy. Before, it held zeros, which a machine ran into whatever followed.
 
 ## The PlayStation 3 exception
 
@@ -59,8 +93,10 @@ An image built from a decrypted dump has exactly one region and it is not encryp
 
 The packing is the engine's, because every row of that table is a correctness question and correctness belongs where the tests are:
 
-- `media_maker.hpp` - `MediaFormat`, `MediaEntry`, `MediaProgress`, `mediaCollect`, `mediaMake`, and one `mediaWrite*` per shape.
-- `media_maker.cpp` - the walk, the sort, the zip writer, and the C ABI: `ce_media_make`, `ce_media_last_sha1`, `ce_media_last_error`.
+- `media_maker.hpp` - `MediaFormat`, `MediaEntry`, `MediaProgress`,
+  `mediaCollect`, `mediaMake`, and one `mediaWrite*` per shape.
+- `media_maker.cpp` - the walk, the sort, the zip writer, and the C ABI:
+  `ce_media_make`, `ce_media_make_floppy`, `ce_media_last_sha1`, `ce_media_last_error`.
 - `media_iso.cpp`, `media_fat12.cpp` - a shape each.
 - `sha1.hpp` - `Sha1Stream`, so the digest is taken as the bytes go out rather than by reading a 15 GB file back.
 

@@ -1,8 +1,8 @@
-/* media_fat12.cpp - a 1.44 MB floppy image, written reproducibly.
+/* media_fat12.cpp - FAT12 floppy images (1.44 MB, 1.2 MB, 720 KB, 360 KB), written reproducibly.
  *
- * The oldest format here and the least forgiving: 2880 sectors of 512 bytes,
- * two copies of a 12-bit allocation table, a root directory of exactly 224
- * entries, and 8.3 names in a character set that predates lowercase being
+ * The oldest format here and the least forgiving: standard IBM PC floppy
+ * geometries with two copies of a 12-bit allocation table, a fixed root
+ * directory, and 8.3 names in a character set that predates lowercase being
  * uncontroversial. What fits, fits; what does not is refused with the number,
  * because a floppy that silently held two thirds of a game would be worse than
  * no floppy.
@@ -33,6 +33,7 @@
 #include <set>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -40,14 +41,97 @@ namespace chimera {
 namespace {
 
 constexpr uint32_t kSectorSize = 512;
-constexpr uint32_t kTotalSectors = 2880; /* 1.44 MB */
 constexpr uint32_t kReserved = 1;
 constexpr uint32_t kFatCount = 2;
-constexpr uint32_t kSectorsPerFat = 9;
-constexpr uint32_t kRootEntries = 224;
-constexpr uint32_t kRootSectors = kRootEntries * 32 / kSectorSize; /* 14 */
-constexpr uint32_t kFirstDataSector = kReserved + kFatCount * kSectorsPerFat + kRootSectors;
-constexpr uint32_t kClusterCount = kTotalSectors - kFirstDataSector; /* 1 sector per cluster */
+
+struct Fat12Geometry
+{
+	uint32_t sizeKb;
+	uint32_t totalSectors;
+	uint32_t cyls;
+	uint32_t heads;
+	uint32_t spt;
+	uint32_t spc;
+	uint32_t rootEntries;
+	uint32_t sectorsPerFat;
+	uint8_t media;
+	const char *label;
+};
+
+constexpr Fat12Geometry kFloppyGeometries[] = {
+	{1440, 2880, 80, 2, 18, 1, 224, 9, 0xF0, "1.44 MB"},
+	{1200, 2400, 80, 2, 15, 1, 224, 7, 0xF9, "1.2 MB"},
+	{ 720, 1440, 80, 2,  9, 2, 112, 3, 0xF9, "720 KB"},
+	{ 360,  720, 40, 2,  9, 2, 112, 2, 0xFD, "360 KB"},
+};
+
+const Fat12Geometry *findFloppyGeometry(uint32_t sizeKb)
+{
+	for (const Fat12Geometry &g : kFloppyGeometries)
+		if (g.sizeKb == sizeKb) return &g;
+	return nullptr;
+}
+
+std::string_view trimAscii(std::string_view s)
+{
+	while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
+		s.remove_prefix(1);
+	while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
+		s.remove_suffix(1);
+	return s;
+}
+
+bool parseUnsigned(std::string_view s, uint32_t &out)
+{
+	s = trimAscii(s);
+	if (s.empty()) return false;
+	uint64_t val = 0;
+	if (s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+	{
+		s.remove_prefix(2);
+		if (s.empty()) return false;
+		for (char c : s)
+		{
+			uint32_t d = 0;
+			if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
+			else if (c >= 'a' && c <= 'f') d = static_cast<uint32_t>(c - 'a' + 10);
+			else if (c >= 'A' && c <= 'F') d = static_cast<uint32_t>(c - 'A' + 10);
+			else return false;
+			val = (val << 4) | d;
+			if (val > 0xFFFFFFFFull) return false;
+		}
+	}
+	else
+	{
+		for (char c : s)
+		{
+			if (c < '0' || c > '9') return false;
+			val = val * 10 + static_cast<uint32_t>(c - '0');
+			if (val > 0xFFFFFFFFull) return false;
+		}
+	}
+	out = static_cast<uint32_t>(val);
+	return true;
+}
+
+int hexNibble(char c)
+{
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+	return -1;
+}
+
+bool checkWriteInRange(const SectorWrite &w, const Fat12Geometry &g, std::string &error)
+{
+	if (w.cylinder >= g.cyls || w.head >= g.heads || w.sector == 0 || w.sector > g.spt ||
+		w.bytes.size() > kSectorSize || w.offset > kSectorSize - w.bytes.size())
+	{
+		error = std::string("sector write is outside a ") + g.label + " floppy (cylinders 0.." + std::to_string(g.cyls - 1) + ", heads 0.." + std::to_string(g.heads - 1) + ", sectors 1.." + std::to_string(g.spt) + ", 512 bytes each)";
+		return false;
+	}
+	return true;
+}
 
 /* 1980-01-01 00:00:00, which is also the earliest a FAT date field can say. */
 constexpr uint16_t kFatDate = (0 << 9) | (1 << 5) | 1;
@@ -143,9 +227,101 @@ void putEntry(std::vector<uint8_t> &v, const std::string &name11, bool dir, uint
 
 } // namespace
 
-bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &outPath,
-	const MediaProgress &progress, std::string &sha1Out, std::string &error)
+bool mediaParseSectorWrites(const std::string &spec, uint32_t sizeKb,
+	std::vector<SectorWrite> &out, std::string &error)
 {
+	out.clear();
+	const Fat12Geometry *geom = findFloppyGeometry(sizeKb);
+	if (geom == nullptr)
+	{
+		error = std::to_string(sizeKb) + " KB is not a standard FAT12 floppy size (1440, 1200, 720, 360)";
+		return false;
+	}
+	const std::string_view all = trimAscii(spec);
+	if (all.empty()) return true;
+
+	size_t pos = 0;
+	while (pos <= all.size())
+	{
+		size_t semi = all.find(';', pos);
+		if (semi == std::string_view::npos) semi = all.size();
+		const std::string_view item = trimAscii(all.substr(pos, semi - pos));
+		pos = semi + 1;
+		if (item.empty()) continue;
+
+		const size_t eq = item.find('=');
+		if (eq == std::string_view::npos)
+		{
+			error = std::string("sector write '") + std::string(item) + "' must be C:H:S=HEX or C:H:S:OFFSET=HEX";
+			return false;
+		}
+		const std::string_view lhs = trimAscii(item.substr(0, eq));
+		const std::string_view rhs = trimAscii(item.substr(eq + 1));
+
+		std::vector<std::string_view> parts;
+		size_t p = 0;
+		while (p <= lhs.size())
+		{
+			size_t colon = lhs.find(':', p);
+			if (colon == std::string_view::npos) colon = lhs.size();
+			parts.push_back(lhs.substr(p, colon - p));
+			p = colon + 1;
+		}
+		if (parts.size() != 3 && parts.size() != 4)
+		{
+			error = std::string("sector write '") + std::string(item) + "' must be C:H:S=HEX or C:H:S:OFFSET=HEX";
+			return false;
+		}
+
+		SectorWrite w;
+		if (!parseUnsigned(parts[0], w.cylinder) || !parseUnsigned(parts[1], w.head) ||
+			!parseUnsigned(parts[2], w.sector) || (parts.size() == 4 && !parseUnsigned(parts[3], w.offset)))
+		{
+			error = std::string("sector write '") + std::string(item) + "' must be C:H:S=HEX or C:H:S:OFFSET=HEX";
+			return false;
+		}
+
+		if (rhs.empty() || (rhs.size() % 2) != 0)
+		{
+			error = std::string("sector write '") + std::string(item) + "' needs an even number of hex bytes";
+			return false;
+		}
+		w.bytes.reserve(rhs.size() / 2);
+		for (size_t i = 0; i < rhs.size(); i += 2)
+		{
+			const int hi = hexNibble(rhs[i]), lo = hexNibble(rhs[i + 1]);
+			if (hi < 0 || lo < 0)
+			{
+				error = std::string("sector write '") + std::string(item) + "' needs an even number of hex bytes";
+				return false;
+			}
+			w.bytes.push_back(static_cast<uint8_t>((hi << 4) | lo));
+		}
+
+		if (!checkWriteInRange(w, *geom, error)) return false;
+		out.push_back(std::move(w));
+	}
+	return true;
+}
+
+bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &outPath,
+	const MediaProgress &progress, std::string &sha1Out, std::string &error,
+	const FloppyOptions &options)
+{
+	const Fat12Geometry *geom = findFloppyGeometry(options.sizeKb);
+	if (geom == nullptr)
+	{
+		error = std::to_string(options.sizeKb) + " KB is not a standard FAT12 floppy size (1440, 1200, 720, 360)";
+		return false;
+	}
+	for (const SectorWrite &w : options.writes)
+		if (!checkWriteInRange(w, *geom, error)) return false;
+
+	const uint32_t rootSectors = geom->rootEntries * 32 / kSectorSize;
+	const uint32_t firstDataSector = kReserved + kFatCount * geom->sectorsPerFat + rootSectors;
+	const uint32_t clusterBytes = geom->spc * kSectorSize;
+	const uint32_t clusterCount = (geom->totalSectors - firstDataSector) / geom->spc;
+
 	/* ---- the tree ---- */
 	Node root;
 	root.dir = true;
@@ -223,10 +399,10 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 	}
 
 	/* ---- does it fit ---- */
-	if (root.kids.size() > kRootEntries)
+	if (root.kids.size() > geom->rootEntries)
 	{
 		error = "the root of this folder holds " + std::to_string(root.kids.size()) +
-			" entries and a floppy's root directory has room for " + std::to_string(kRootEntries) +
+			" entries and a floppy's root directory has room for " + std::to_string(geom->rootEntries) +
 			". Put them in subdirectories, or use another format.";
 		return false;
 	}
@@ -240,22 +416,22 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 		if (d == &root) continue;
 		/* "." and ".." come first in every subdirectory */
 		const uint64_t bytes = (d->kids.size() + 2) * 32;
-		d->clusters = static_cast<uint32_t>(std::min<uint64_t>((bytes + kSectorSize - 1) / kSectorSize, kClusterCount + 1));
+		d->clusters = static_cast<uint32_t>(std::min<uint64_t>((bytes + clusterBytes - 1) / clusterBytes, clusterCount + 1));
 		needed += d->clusters;
 	}
 	for (Node *f : filesFlat)
 	{
-		const uint64_t clusters = (f->size + kSectorSize - 1) / kSectorSize;
-		f->clusters = static_cast<uint32_t>(std::min<uint64_t>(clusters, kClusterCount + 1));
+		const uint64_t clusters = (f->size + clusterBytes - 1) / clusterBytes;
+		f->clusters = static_cast<uint32_t>(std::min<uint64_t>(clusters, clusterCount + 1));
 		needed += clusters;
 	}
-	if (needed > kClusterCount)
+	if (needed > clusterCount)
 	{
-		const uint64_t have = uint64_t(kClusterCount) * kSectorSize;
+		const uint64_t have = uint64_t(clusterCount) * clusterBytes;
 		uint64_t want = 0;
 		for (const auto &e : files) want += e.size;
-		error = "this folder does not fit on a 1.44 MB floppy: " + std::to_string(want) +
-			" bytes of files need " + std::to_string(uint64_t(needed) * kSectorSize) +
+		error = std::string("this folder does not fit on a ") + geom->label + " floppy: " + std::to_string(want) +
+			" bytes of files need " + std::to_string(uint64_t(needed) * clusterBytes) +
 			" bytes of clusters, and the disk holds " + std::to_string(have) + ".";
 		return false;
 	}
@@ -275,9 +451,9 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 	}
 
 	/* ---- the image, built whole then written ----
-	 * 1.44 MB is small enough to assemble in memory, and assembling it means
-	 * every byte is set on purpose rather than left as whatever was there. */
-	std::vector<uint8_t> img(size_t(kTotalSectors) * kSectorSize, 0);
+	 * Floppy images are small enough to assemble in memory, and assembling it
+	 * means every byte is set on purpose rather than left as whatever was there. */
+	std::vector<uint8_t> img(size_t(geom->totalSectors) * kSectorSize, 0);
 
 	{
 		std::vector<uint8_t> boot;
@@ -285,15 +461,15 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 		const char *oem = "CHIMERA ";
 		boot.insert(boot.end(), oem, oem + 8);
 		put16(boot, kSectorSize);
-		boot.push_back(1);              /* sectors per cluster */
+		boot.push_back(static_cast<uint8_t>(geom->spc));
 		put16(boot, kReserved);
 		boot.push_back(kFatCount);
-		put16(boot, static_cast<uint16_t>(kRootEntries));
-		put16(boot, static_cast<uint16_t>(kTotalSectors));
-		boot.push_back(0xF0);           /* media descriptor: 1.44 MB */
-		put16(boot, static_cast<uint16_t>(kSectorsPerFat));
-		put16(boot, 18);                /* sectors per track */
-		put16(boot, 2);                 /* heads */
+		put16(boot, static_cast<uint16_t>(geom->rootEntries));
+		put16(boot, static_cast<uint16_t>(geom->totalSectors));
+		boot.push_back(geom->media);
+		put16(boot, static_cast<uint16_t>(geom->sectorsPerFat));
+		put16(boot, static_cast<uint16_t>(geom->spt));
+		put16(boot, static_cast<uint16_t>(geom->heads));
 		put32(boot, 0);                 /* hidden sectors */
 		put32(boot, 0);                 /* large sector count */
 		boot.push_back(0);              /* drive number */
@@ -335,8 +511,8 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 	}
 
 	/* ---- the allocation table ---- */
-	std::vector<uint16_t> fat(kClusterCount + 2, 0);
-	fat[0] = 0xFF0;
+	std::vector<uint16_t> fat(clusterCount + 2, 0);
+	fat[0] = static_cast<uint16_t>(0xF00u | geom->media);
 	fat[1] = 0xFFF;
 	auto chain = [&](uint32_t first, uint32_t count) {
 		for (uint32_t i = 0; i < count; i++)
@@ -348,7 +524,7 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 		if (f->size) chain(f->firstCluster, f->clusters);
 
 	{
-		std::vector<uint8_t> packed(kSectorsPerFat * kSectorSize, 0);
+		std::vector<uint8_t> packed(geom->sectorsPerFat * kSectorSize, 0);
 		/* Entries are packed in pairs, and a 1.44 MB disk has an odd number of
 		 * them (2849): the last, the disk's last cluster, went unwritten and
 		 * read as free - a file that filled the disk lost its end of chain. */
@@ -363,12 +539,12 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 			packed[at + 2] = static_cast<uint8_t>((b >> 4) & 0xFF);
 		}
 		for (uint32_t c = 0; c < kFatCount; c++)
-			std::memcpy(img.data() + size_t(kReserved + c * kSectorsPerFat) * kSectorSize,
+			std::memcpy(img.data() + size_t(kReserved + c * geom->sectorsPerFat) * kSectorSize,
 				packed.data(), packed.size());
 	}
 
 	auto clusterAt = [&](uint32_t cluster) {
-		return img.data() + size_t(kFirstDataSector + (cluster - 2)) * kSectorSize;
+		return img.data() + size_t(firstDataSector + (cluster - 2) * geom->spc) * kSectorSize;
 	};
 
 	/* ---- directories ---- */
@@ -377,8 +553,8 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 		for (const auto &k : root.kids)
 			putEntry(rootDir, k->shortName, k->dir, k->firstCluster,
 				k->dir ? 0 : static_cast<uint32_t>(k->size));
-		rootDir.resize(size_t(kRootSectors) * kSectorSize, 0);
-		std::memcpy(img.data() + size_t(kReserved + kFatCount * kSectorsPerFat) * kSectorSize,
+		rootDir.resize(size_t(rootSectors) * kSectorSize, 0);
+		std::memcpy(img.data() + size_t(kReserved + kFatCount * geom->sectorsPerFat) * kSectorSize,
 			rootDir.data(), rootDir.size());
 	}
 	for (Node *d : dirs)
@@ -390,7 +566,7 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 		for (const auto &k : d->kids)
 			putEntry(v, k->shortName, k->dir, k->firstCluster,
 				k->dir ? 0 : static_cast<uint32_t>(k->size));
-		v.resize(size_t(d->clusters) * kSectorSize, 0);
+		v.resize(size_t(d->clusters) * clusterBytes, 0);
 		std::memcpy(clusterAt(d->firstCluster), v.data(), v.size());
 	}
 
@@ -421,6 +597,13 @@ bool mediaWriteFat12(const std::vector<MediaEntry> &files, const std::string &ou
 			error = "cancelled";
 			return false;
 		}
+	}
+
+	/* ---- raw sector writes (copy-protection key sectors, etc.) ---- */
+	for (const SectorWrite &w : options.writes)
+	{
+		const size_t lba = (size_t(w.cylinder) * geom->heads + w.head) * geom->spt + (w.sector - 1);
+		std::memcpy(img.data() + lba * kSectorSize + w.offset, w.bytes.data(), w.bytes.size());
 	}
 
 	/* under a name of its own, moved over the image when all of it is on the

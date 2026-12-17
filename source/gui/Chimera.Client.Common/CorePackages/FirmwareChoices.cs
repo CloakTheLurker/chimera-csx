@@ -52,7 +52,7 @@ namespace Chimera.Client.Common
 				{
 					Dictionary<string, object> with = new(effective.ToDictionary(static kv => kv.Key, static kv => kv.Value)) { [name] = value };
 					var needs = EngineFirmware.Evaluate(rawFirmwareJson, slotsJson, JsonConvert.SerializeObject(with));
-					return (Value: value, Needs: new HashSet<(string, int)>(needs));
+					return (Value: value, Needs: new HashSet<(string, int)>(needs.Select(static n => (n.Id, n.Index))));
 				}).ToList();
 				// what every value calls for is not this setting's doing
 				HashSet<(string, int)> common = new(asked[0].Needs);

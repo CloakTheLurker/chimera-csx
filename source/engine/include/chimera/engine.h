@@ -446,7 +446,7 @@ enum
 {
 	CE_MEDIA_ZIP_STORED = 0, /* one file, no compression: read by seeking */
 	CE_MEDIA_ISO9660 = 1,    /* ISO 9660 + Joliet, the disc the cores read */
-	CE_MEDIA_FAT12 = 2,      /* a 1.44 MB floppy image */
+	CE_MEDIA_FAT12 = 2,      /* a FAT12 floppy image */
 };
 
 /* Called as the pack runs, often enough to drive a bar and name the file being
@@ -461,6 +461,13 @@ typedef int32_t (*ce_media_progress_fn)(const char *file, uint64_t bytes_done,
  * last error are the caller's until the next call. */
 CE_API int32_t ce_media_make(const char *folder, const char *out_path, int32_t format,
 	ce_media_progress_fn progress, void *user);
+
+/* Like ce_media_make for CE_MEDIA_FAT12, with a standard floppy size in KB
+ * (1440, 1200, 720, or 360) and optional raw sector writes separated by ';',
+ * each C:H:S=HEX or C:H:S:OFFSET=HEX. `folder` may be NULL or "" for a blank
+ * floppy; ce_media_last_sha1 and ce_media_last_error apply as above. */
+CE_API int32_t ce_media_make_floppy(const char *folder, const char *out_path, int32_t size_kb,
+	const char *sector_writes, ce_media_progress_fn progress, void *user);
 
 /* A RECIPE is what a core says its media needs beyond the files: one object of
  * the "media" array in its package's waterbox.config, handed over as the JSON
@@ -524,13 +531,14 @@ CE_API const char *ce_firmware_record_line(const char *pairs, uint64_t *len_out)
  *   {"setting": name, "is": v}      the setting has that value
  *   {"setting": name, "in": [v..]}  ...one of those values
  *   {"all": [c..]} {"any": [c..]} {"not": c}
- * Every applying entry is REQUIRED - the decisions nail each requirement
- * to one exact file or to nothing; variants of one id are separate
- * entries with disjoint conditions (a sync setting picks between them),
- * and optional firmware does not exist. An entry without a condition
- * always applies. Malformed conditions evaluate false. Returns a JSON
- * array [{"id":..,"index":n}] in declaration order, n being the
- * position in decl_json (thread-local; invalidated by the next call). */
+ * Variants of one id are separate entries with disjoint conditions (a
+ * sync setting picks between them). An entry without a condition always
+ * applies. Malformed conditions evaluate false. An applying entry is
+ * required unless it says "required": false (the JSON value false, nothing
+ * else): such an entry is optional, and the core starts without it.
+ * Returns a JSON array [{"id":..,"index":n,"required":b}] in declaration
+ * order, n being the position in decl_json (thread-local; invalidated by
+ * the next call). */
 CE_API const char *ce_firmware_evaluate(
 	const char *decl_json, uint64_t decl_len,
 	const char *slots_json, uint64_t slots_len,
@@ -567,6 +575,60 @@ CE_API const char *ce_package_settings(
 	const char *config_json, uint64_t config_len,
 	const char *settings_json, uint64_t settings_len,
 	uint64_t *len_out);
+
+/* The machine of a package of several that these settings choose, by its
+ * place in the package's "machines" (the rule ce_package_settings states);
+ * -1 for a package of one machine. settings_json may be NULL or "". */
+CE_API int32_t ce_package_machine(
+	const char *config_json, uint64_t config_len,
+	const char *settings_json, uint64_t settings_len);
+
+/* The settings a project shows for these game files (slots_json, the slot
+ * map {"slot": ["name", ...]}) and these values: the declarations that apply
+ * to the machine the values choose and whose "exposedWhen" holds, judged on
+ * the settings the machine would start with (ce_package_settings). Returns
+ * [{"name":..,"index":n}], n being the place in the config's "settings"
+ * (thread-local; invalidated by the next call), or NULL when the config or
+ * the values are not a JSON object. */
+CE_API const char *ce_package_settings_shown(
+	const char *config_json, uint64_t config_len,
+	const char *slots_json, uint64_t slots_len,
+	const char *settings_json, uint64_t settings_len,
+	uint64_t *len_out);
+
+/* The settings a new project records, the same for New Project, chimera-run
+ * --new-project and an agent: every setting ce_package_settings_shown gives,
+ * and the machine setting, each at the given value else the machine's
+ * default. A given value of a setting not shown is not in it. Returns the
+ * JSON object (thread-local; invalidated by the next call), or NULL as
+ * above. */
+CE_API const char *ce_package_new_project_settings(
+	const char *config_json, uint64_t config_len,
+	const char *slots_json, uint64_t slots_len,
+	const char *settings_json, uint64_t settings_len,
+	uint64_t *len_out);
+
+/* The kinds of file each slot of a file_slots.json (slots_json) takes on
+ * the machine these settings choose: the slot's "formats", narrowed to the
+ * ones the machine claims in its "extensions" when it claims any of them (a
+ * kind no machine claims stays). Lower case, no dot. Returns
+ * [{"id":..,"kinds":[..]}] in the slots' order (thread-local; invalidated by
+ * the next call). */
+CE_API const char *ce_package_slot_kinds(
+	const char *config_json, uint64_t config_len,
+	const char *slots_json, uint64_t slots_len,
+	const char *settings_json, uint64_t settings_len,
+	uint64_t *len_out);
+
+/* The slot a game file goes in when none is named: the first slot that
+ * takes its kind of file (ce_package_slot_kinds), else the first slot; ""
+ * when the package declares no slots. Thread-local, invalidated by the next
+ * call. */
+CE_API const char *ce_package_slot_for_file(
+	const char *config_json, uint64_t config_len,
+	const char *slots_json, uint64_t slots_len,
+	const char *settings_json, uint64_t settings_len,
+	const char *file_name);
 
 /* And gating the SLOTS themselves, within the file form (docs/project.md):
  * a slot in file_slots.json may carry "exposedWhen" over the CURRENT slot
@@ -1969,6 +2031,89 @@ CE_API int32_t ce_session_movie_entry_decode(
 CE_API int32_t ce_session_movie_entry_decode_wide(
 	const ce_session *s, const char *entry, uint8_t *states_out, int32_t *axes_out);
 
+/* ---- the movie, edited frame by frame (the window, issue 142)
+ *
+ * The session's movie is the one a piano roll edits: a frontend reads and
+ * writes a frame's input through these calls and never writes a line itself -
+ * the engine writes it, in the movie's own columns (its LogKey), widening the
+ * key for a control it does not name yet, as recording does (owner,
+ * 2026-10-22: the engine owns the movie).
+ *
+ * The calls below, ce_session_movie_length, ce_session_movie_text and
+ * ce_session_movie_lines may be called from any thread while another runs the
+ * machine: the movie has a lock of its own. Every other session call stays on
+ * one thread.
+ *
+ * An edit is honoured before the machine moves again: the next
+ * ce_session_movie_advance or ce_session_seek drops the stored states after
+ * the earliest frame edited, and when the machine is already past it, puts the
+ * machine back on a stored frame before the edit and plays the movie up to
+ * where it was - so the machine is always what the movie it has makes it. */
+
+/* A frame's buttons (states_out: ce_session_button_count bytes, 0/1 per
+ * button in config order, every one of them; may be NULL) and axes
+ * (ce_session_axis_count values; may be NULL). 0 read; 1 past the movie's
+ * end (nothing pressed, axes neutral); -1 the line cannot be read. */
+CE_API int32_t ce_session_movie_get(const ce_session *s, int64_t frame, uint8_t *states_out, int32_t *axes_out);
+/* Writes a frame's input: states (ce_session_button_count bytes; NULL for
+ * none pressed), axes (NULL for neutral). A frame past the end lengthens the
+ * movie with empty frames up to it. A session with no movie gets one, in play
+ * mode, naming its columns as a recording does. 0, or -1 for a frame before 0. */
+CE_API int32_t ce_session_movie_set(ce_session *s, int64_t frame, const uint8_t *states, const int32_t *axes);
+/* `count` frames' input from `first` on, as `count` calls of _set would write
+ * them, but under one take of the movie's lock and in one write to its
+ * journal, so a paste of many frames is not a flush of the journal for each
+ * one: states, count * ce_session_button_count bytes, frame after frame (NULL
+ * for none pressed); axes, count * ce_session_axis_count values (NULL for
+ * neutral). 0, or -1 for a frame before 0, a count below 0, or a count or a
+ * gap before `first` past the movie's end of more than 2^31 frames.
+ * The movie's lock is held for the whole call, and the machine's thread waits
+ * for it before each frame it plays; the call also makes a copy of every
+ * frame's line. So a caller writes a very large range in pieces: the window
+ * writes 65,536 frames a call, one journal write and flush a piece. */
+CE_API int32_t ce_session_movie_set_range(ce_session *s, int64_t first, int64_t count, const uint8_t *states, const int32_t *axes);
+/* Shortens the movie, or lengthens it with empty frames (their journal lines
+ * in one write and flush for every 65,536 frames). */
+CE_API void ce_session_movie_resize(ce_session *s, int64_t frames);
+/* `count` empty frames put in at `frame` (the frames from it move later),
+ * and `count` frames taken out from `frame` (the ones after move earlier).
+ * Either is an edit from `frame`, honoured as _set's are. Any thread. */
+CE_API void ce_session_movie_insert(ce_session *s, int64_t frame, int64_t count);
+CE_API void ce_session_movie_remove(ce_session *s, int64_t frame, int64_t count);
+/* The whole movie as ce_movie_log_serialize writes it (the [Input] block), to
+ * save or to keep as a branch; ce_session_movie_load takes it back. Belongs to
+ * the calling thread until its next call of this. */
+CE_API const char *ce_session_movie_text(ce_session *s, uint64_t *len_out);
+/* The movie's lines from `first` to `last` (those of them it has), each as
+ * ce_movie_log_entry gives it and followed by a line end, read under the
+ * movie's lock without writing out the whole movie, so one line costs the same
+ * however long the movie is. Any thread; belongs to the calling thread until
+ * its next call of this. */
+CE_API const char *ce_session_movie_lines(ce_session *s, int64_t first, int64_t last, uint64_t *len_out);
+/* The movie's columns (its LogKey, "#P1 Up|P1 Down|...|"), "" when it has
+ * none: what ce_movie_log_key gives for ce_session_movie_text parsed back,
+ * without writing out the whole movie, so it costs the same however long the
+ * movie is (issue 548). Any thread; belongs to the calling thread until its
+ * next call of this. */
+CE_API const char *ce_session_movie_key(ce_session *s);
+
+/* The input journal of the session's own movie (owner, 2026-10-24): what
+ * ce_movie_log_journal_open_with does for a log a frontend holds, done on the
+ * movie the session keeps, so that every change to it - an edit from any
+ * thread, a frame recorded, a movie loaded over it - is on its way to the disk
+ * the moment it is made. _journal_open writes the whole movie and the
+ * frontend's records (`frontend_image`, may be NULL) to `path` and appends
+ * from then on; a session with no movie yet gets an empty one. 0 on success.
+ * _journal_note appends one of the frontend's records; _journal_close stops
+ * appending and, with `remove` nonzero, deletes the journal; _journaling says
+ * whether one is being written. Freeing the session closes the journal and
+ * keeps the file. Any thread: they take the movie's lock. A journal is read
+ * back with ce_movie_log_journal_replay. */
+CE_API int32_t ce_session_movie_journal_open(ce_session *s, const char *path, const char *frontend_image);
+CE_API void ce_session_movie_journal_note(ce_session *s, const char *record);
+CE_API void ce_session_movie_journal_close(ce_session *s, int32_t remove);
+CE_API int32_t ce_session_movie_journaling(const ce_session *s);
+
 /* One frame under the movie. In play mode the input comes from the log
  * (buttons/axes are ignored) until the log runs out, which flips the mode to
  * finished; in record and finished modes the input is the caller's - the
@@ -2076,8 +2221,16 @@ CE_API uint32_t ce_session_greenzone_note(
  * than dropped. What deserves pinning is the caller's business - a marker
  * somebody wants to jump to instantly is the case this exists for, and nothing
  * the engine could work out for itself. Pinning a frame the history does not
- * hold is not an error; it takes effect if that frame is ever stored.
- * _unpin_all forgets the lot, for a caller rebuilding its set. */
+ * hold is not an error: the frame the machine stands on is stored at once
+ * (issue 578), and any other when the machine plays it. At or behind the end
+ * of the history, which only grows at its end, its whole state is kept beside
+ * the history instead (user-decided, 2026-12-15): offered by
+ * ce_session_greenzone_nearest and restored with the greenzone on or off,
+ * dropped by an edit before it, saved with the history while the frame is
+ * pinned, and taken once, so a caller that pins its set again takes no second
+ * copy. _unpin_all forgets the lot, for a caller rebuilding its set; a kept
+ * state whose frame is not pinned again is let go at the next frame played,
+ * not at the unpinning. */
 CE_API void ce_session_greenzone_pin(ce_session *s, int64_t frame, int32_t pinned);
 CE_API void ce_session_greenzone_unpin_all(ce_session *s);
 
@@ -2134,13 +2287,14 @@ CE_API void ce_session_greenzone_capture_period(ce_session *s, int64_t period);
 
 /* States kept in files outside the greenzone (a branch's, written by
  * ce_session_state_save_file), offered to ce_session_greenzone_nearest and
- * restored by ce_session_seek WHILE THE GREENZONE IS OFF (period 0), so that an
- * edit far behind the machine goes back to the nearest of them instead of frame
- * 0. The caller vouches that the file holds the movie's machine at `frame`; an
- * edit before `frame` drops it here, as it drops a stored state. _clear forgets
- * all of them. A file that does not load is forgotten and the restore fails,
- * once. While the greenzone is off a pinned frame is stored when the machine
- * plays it. */
+ * restored by ce_session_greenzone_restore and ce_session_seek WHILE THE
+ * GREENZONE IS OFF (period 0), so that an edit far behind the machine goes back
+ * to the nearest of them instead of frame 0. The caller vouches that the file
+ * holds the movie's machine at `frame`; an edit before `frame` drops it here,
+ * as it drops a stored state. _clear forgets all of them. A file that does not
+ * load is forgotten and the restore fails, once. While the greenzone is off a
+ * pinned frame (ce_session_greenzone_pin) is stored when the machine plays it;
+ * a pinned frame's state kept beside the history is used on or off. */
 CE_API void ce_session_greenzone_external_add(ce_session *s, int64_t frame, const char *utf8_path);
 CE_API void ce_session_greenzone_external_clear(ce_session *s);
 
@@ -2159,7 +2313,8 @@ CE_API void ce_session_greenzone_band_goal(ce_session *s, int64_t goal);
 CE_API uint64_t ce_session_greenzone_disk_bytes(const ce_session *s);
 
 CE_API int32_t ce_session_greenzone_spill_failed(const ce_session *s);
-/* The nearest stored frame at or before frame; -1 when none is. */
+/* The nearest stored frame at or before frame, a pinned frame's state kept
+ * beside the history among them; -1 when none is. */
 CE_API int64_t ce_session_greenzone_nearest(const ce_session *s, int64_t frame);
 /* Drops stored states AFTER frame - an input edit at frame N makes every
  * later state a lie, while the state at N itself (inputs 0..N-1) still holds. */

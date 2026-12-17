@@ -9,7 +9,6 @@
 
 #include "../source/state_history.hpp"
 #include "../source/greenzone_shape.h"
-#include "../source/zstd_dyn.hpp"
 
 #include <algorithm>
 #include <array>
@@ -53,7 +52,9 @@ void write(const std::vector<uint8_t> &bytes)
 }
 
 /* One segment with an anchor at `anchorFrame` and links landing exactly where
- * `landings` says - which is how a thinned history looks on disk. */
+ * `landings` says - which is how a thinned history looks on disk. The layout
+ * is ChimeraHistory5's, whatever `magic` says: each body raw length, held
+ * length (the same: not packed), bytes. */
 std::vector<uint8_t> historyFile(const char *magic, const char *machineId,
 	int64_t anchorFrame, const std::vector<int64_t> &landings)
 {
@@ -64,6 +65,7 @@ std::vector<uint8_t> historyFile(const char *magic, const char *machineId,
 	put64(out, 1);                      /* one segment */
 	put64(out, static_cast<uint64_t>(anchorFrame));
 	put64(out, 4);                      /* an anchor of four bytes; nothing loads it here */
+	put64(out, 4);
 	out.insert(out.end(), { 1, 2, 3, 4 });
 	put64(out, 0);                      /* and no note */
 	put64(out, landings.size());
@@ -71,6 +73,7 @@ std::vector<uint8_t> historyFile(const char *magic, const char *machineId,
 	{
 		put64(out, static_cast<uint64_t>(at));
 		put64(out, 0);                  /* no note */
+		put64(out, 2);
 		put64(out, 2);
 		out.insert(out.end(), { 9, 9 });
 	}
@@ -318,7 +321,7 @@ int main(void)
 	}
 
 	{ // strides above one: every landing is offered, nothing between them is
-		write(historyFile("ChimeraHistory3", "machine", 8, { 10, 12, 16 }));
+		write(historyFile("ChimeraHistory5", "machine", 8, { 10, 12, 16 }));
 		chimera::StateHistory h;
 		assert(h.loadFrom(kPath, "machine", error));
 		assert(h.count() == 4);                        /* the anchor and three links */
@@ -335,7 +338,7 @@ int main(void)
 	}
 
 	{ // a history of another machine is dropped rather than refused
-		write(historyFile("ChimeraHistory3", "one machine", 0, { 1, 2 }));
+		write(historyFile("ChimeraHistory5", "one machine", 0, { 1, 2 }));
 		chimera::StateHistory h;
 		assert(h.loadFrom(kPath, "another machine", error));
 		assert(h.count() == 0);
@@ -349,26 +352,32 @@ int main(void)
 		h.configure(&api, nullptr, 64ull << 20);
 		h.capture(0);
 		assert(h.count() == 1);
-		write(historyFile("ChimeraHistory3", "one machine", 0, { 1, 2 }));
+		write(historyFile("ChimeraHistory5", "one machine", 0, { 1, 2 }));
 		assert(h.loadFrom(kPath, "another machine", error));
 		assert(h.count() == 1 && h.nearest(0) == 0);
-		write(historyFile("ChimeraHistory1", "machine", 0, { 1, 2 }));   /* a format no longer read */
-		assert(h.loadFrom(kPath, "machine", error) && h.count() == 1);
+		for (const char *older : { "ChimeraHistory1", "ChimeraHistory2", "ChimeraHistory3", "ChimeraHistory4" })
+		{
+			write(historyFile(older, "machine", 0, { 1, 2 }));   /* a format no longer read */
+			error.clear();
+			assert(h.loadFrom(kPath, "machine", error) && h.count() == 1 && error.empty());
+		}
 		write(historyFile("NotAHistory!!!!", "machine", 0, { 1, 2 }));   /* not a history: said, and nothing lost */
 		assert(!h.loadFrom(kPath, "machine", error) && h.count() == 1);
 	}
 
 	{ // one written in an older format this build still reads is kept (2026-10-18)
-		write(historyFile("ChimeraHistory3", "machine#f1", 0, { 1, 2 }));
+		write(historyFile("ChimeraHistory5", "machine#f2", 0, { 1, 2 }));
 		chimera::StateHistory h;
-		assert(h.loadFrom(kPath, "machine#f2", error, { "machine#f1" }));
+		assert(h.loadFrom(kPath, "machine#f3", error, { "machine#f2" }));
 		assert(h.count() == 3);
-		assert(h.loadFrom(kPath, "machine#f2", error));   /* and without the list, not taken: */
+		assert(h.loadFrom(kPath, "machine#f3", error));   /* and without the list, not taken: */
 		assert(h.count() == 3);                            /* what is held stays */
 	}
 
-	{ // and so is one an older build wrote: losing a cache costs replaying
-		for (const char *older : { "ChimeraHistory1", "ChimeraHistory2" })
+	{ // and so is one an older build wrote: losing a cache costs replaying.
+	  // 3 and 4 too, which were still read until 2026-12-15 (no code for old
+	  // formats): dropped, with no error
+		for (const char *older : { "ChimeraHistory1", "ChimeraHistory2", "ChimeraHistory3", "ChimeraHistory4" })
 		{
 			write(historyFile(older, "machine", 0, { 1, 2 }));
 			chimera::StateHistory h;
@@ -383,12 +392,12 @@ int main(void)
 		error.clear();
 		std::remove(kPath);
 		assert(chimera::StateHistory::savedId(kPath, id, error) == SavedId::Absent && id.empty() && error.empty());
-		for (const char *older : { "ChimeraHistory1", "ChimeraHistory2" })
+		for (const char *older : { "ChimeraHistory1", "ChimeraHistory2", "ChimeraHistory3", "ChimeraHistory4" })
 		{
 			write(historyFile(older, "machine", 0, { 1, 2 }));
 			assert(chimera::StateHistory::savedId(kPath, id, error) == SavedId::Superseded && id.empty() && error.empty());
 		}
-		for (const char *read : { "ChimeraHistory3", "ChimeraHistory5" })
+		for (const char *read : { "ChimeraHistory5" })
 		{
 			const std::vector<uint8_t> whole = historyFile(read, "machine#movie=1", 0, { 1, 2 });
 			write(whole);
@@ -418,22 +427,22 @@ int main(void)
 
 	{ // links that stand still or go backwards would offer frames they cannot
 	  // walk to, so the file is damaged rather than merely odd
-		write(historyFile("ChimeraHistory3", "machine", 0, { 4, 4 }));
+		write(historyFile("ChimeraHistory5", "machine", 0, { 4, 4 }));
 		chimera::StateHistory h;
 		assert(!h.loadFrom(kPath, "machine", error));
 		assert(h.count() == 0);
 
-		write(historyFile("ChimeraHistory3", "machine", 0, { 6, 3 }));
+		write(historyFile("ChimeraHistory5", "machine", 0, { 6, 3 }));
 		assert(!h.loadFrom(kPath, "machine", error));
 		assert(h.count() == 0);
 
-		write(historyFile("ChimeraHistory3", "machine", 10, { 9 }));
+		write(historyFile("ChimeraHistory5", "machine", 10, { 9 }));
 		assert(!h.loadFrom(kPath, "machine", error));
 		assert(h.count() == 0);
 	}
 
 	{ // a file that stops in the middle is damage, not a short history
-		auto bytes = historyFile("ChimeraHistory3", "machine", 0, { 1, 2, 3 });
+		auto bytes = historyFile("ChimeraHistory5", "machine", 0, { 1, 2, 3 });
 		bytes.resize(bytes.size() - 5);
 		write(bytes);
 		chimera::StateHistory h;
@@ -523,6 +532,355 @@ int main(void)
 	{ // A budget too small for even one snapshot in every band is MISSED rather
 	  // than a band emptied: whatever the budget, every band behind the frontier
 	  // still holds a frame to replay from (user-decided, 2026-09-15).
+		const chimera::HostApi api = fakeHost();
+		g_machine = Machine{};
+		chimera::StateHistory h;
+		h.configure(&api, nullptr, 64);   /* less than the anchor alone */
+		h.bands(0, 0, 0, 0, 1000);
+		h.bandGoal(1);                    /* bands of 4, 12, 28, 60, 124, 252 frames */
+		const int64_t kFrames = 240;
+		h.capture(0);
+		for (int64_t f = 1; f <= kFrames; f++)
+		{
+			h.beforeAdvance();
+			advance(f);
+			h.capture(f);
+		}
+		assert(h.bytes() > 64);           /* missed, and knowingly */
+		assert(h.nearest(0) == 0);
+		assert(h.nearest(kFrames) == kFrames);
+		std::vector<int64_t> members;
+		for (int64_t f = 1; f < kFrames; f++)   /* frame 0 and the frontier are kept on their own account */
+		{
+			if (h.nearest(f) != f) continue;
+			const int band = CeGreenzoneShape::bandOf(kFrames - f, 4, 1);
+			if (static_cast<size_t>(band) >= members.size()) members.resize(static_cast<size_t>(band) + 1, 0);
+			members[static_cast<size_t>(band)]++;
+		}
+		/* The tail stays exponential even when the budget cannot be met: between
+		 * any two frames it keeps, the gap is at most twice the width of the band
+		 * the older one is in. A band can be empty for a moment - its one frame
+		 * ages into the next before another arrives - but never a run of them:
+		 * counting frame 0 and the frontier as members once collapsed this to
+		 * just those two frames, a gap of the whole run. */
+		std::vector<int64_t> kept;
+		for (int64_t f = 0; f <= kFrames; f++) if (h.nearest(f) == f) kept.push_back(f);
+		assert(kept.size() >= 5);
+		for (size_t i = 0; i + 1 < kept.size(); i++)
+		{
+			const int band = CeGreenzoneShape::bandOf(kFrames - kept[i], 4, 1);
+			const int64_t width = CeGreenzoneShape::bandEnd(band, 4, 1) - (band == 0 ? 0 : CeGreenzoneShape::bandEnd(band - 1, 4, 1));
+			assert(kept[i + 1] - kept[i] <= 2 * width);
+		}
+		/* and it did thin as far as the rule lets it: at most two in any band */
+		for (int64_t m : members) assert(m <= 2);
+	}
+
+	{ // A pinned frame (a marker's) is stored whatever the period or the near
+	  // band's stride (owner, 2026-11-08): a history storing every 20th frame
+	  // stores frame 33 because it is pinned, and the machine restored there
+	  // is frame 33's; with no pin, 33 is not stored. Off (period 0), nothing.
+		const chimera::HostApi api = fakeHost();
+		for (int pass = 0; pass < 3; pass++)
+		{
+			g_machine = Machine{};
+			chimera::StateHistory h;
+			h.helpers(false);
+			h.configure(&api, nullptr, 64ull << 20);
+			if (pass == 2) { h.capturePeriod(1); h.maxNearStride(8); }
+			else h.capturePeriod(20);
+			if (pass != 1) h.pin(33, true);
+			std::vector<std::array<uint8_t, Machine::kCells>> truth(1);
+			std::memcpy(truth[0].data(), g_machine.cell, Machine::kCells);
+			h.capture(0);
+			for (int64_t f = 1; f <= 60; f++)
+			{
+				h.beforeAdvance();
+				advance(f);
+				std::array<uint8_t, Machine::kCells> at{};
+				std::memcpy(at.data(), g_machine.cell, Machine::kCells);
+				truth.push_back(at);
+				h.capture(f);
+			}
+			if (pass == 1)
+			{
+				assert(h.nearest(33) == 20);
+				continue;
+			}
+			assert(h.nearest(33) == 33);
+			assert(h.restore(33, error));
+			assert(std::memcmp(g_machine.cell, truth[33].data(), Machine::kCells) == 0);
+		}
+	}
+	{ // A marker set on the frame the machine stands on (issue 578): with a
+	  // period of 20 the machine on frame 45 has no state there, and pinning
+	  // 45 stores it at once, the machine restored there being frame 45's.
+	  // A pin of a frame the machine is not on stores nothing now. Off
+	  // (period 0), a pin on the machine's frame stores it too (issue 660).
+		const chimera::HostApi api = fakeHost();
+		for (int pass = 0; pass < 2; pass++)
+		{
+			g_machine = Machine{};
+			chimera::StateHistory h;
+			h.helpers(false);
+			h.configure(&api, nullptr, 64ull << 20);
+			h.capturePeriod(pass == 0 ? 20 : 0);
+			std::vector<std::array<uint8_t, Machine::kCells>> truth(1);
+			std::memcpy(truth[0].data(), g_machine.cell, Machine::kCells);
+			h.capture(0);
+			for (int64_t f = 1; f <= 45; f++)
+			{
+				h.beforeAdvance();
+				advance(f);
+				std::array<uint8_t, Machine::kCells> at{};
+				std::memcpy(at.data(), g_machine.cell, Machine::kCells);
+				truth.push_back(at);
+				h.capture(f);
+			}
+			assert(h.nearest(45) != 45);
+			h.pin(33, true);
+			assert(h.nearest(33) != 33);
+			h.pin(45, true);
+			if (pass == 1) assert(h.nearest(33) != 33);   /* off: 33 is not where the machine is */
+			assert(h.nearest(45) == 45);
+			if (pass == 1) continue;
+			/* the machine runs on from there as before, and 45 comes back as itself */
+			for (int64_t f = 46; f <= 60; f++)
+			{
+				h.beforeAdvance();
+				advance(f);
+				std::array<uint8_t, Machine::kCells> at{};
+				std::memcpy(at.data(), g_machine.cell, Machine::kCells);
+				truth.push_back(at);
+				h.capture(f);
+			}
+			assert(h.nearest(60) == 60);
+			assert(h.restore(45, error));
+			assert(std::memcmp(g_machine.cell, truth[45].data(), Machine::kCells) == 0);
+			assert(h.restore(60, error));
+			assert(std::memcmp(g_machine.cell, truth[60].data(), Machine::kCells) == 0);
+		}
+	}
+	{ // A marker behind the history's end (user-decided, 2026-12-15). The
+	  // history only grows at its end, so a pinned frame the machine stands on
+	  // behind it, after a seek back, had no state: it is kept beside the
+	  // history as a whole state. Three ways to be behind the end: a period
+	  // of 20, the greenzone off (with 90 pinned and stored first), and every
+	  // frame with the near band's stride skipping 45. Each time: pinned on
+	  // the machine's frame, 45 is offered and restores as itself; pinned
+	  // again it takes no second copy; a frame pinned ahead and then played
+	  // through (47) is kept too; it comes back from a saved history; an edit
+	  // at 45 keeps it and one before drops both.
+		const chimera::HostApi api = fakeHost();
+		for (int pass = 0; pass < 3; pass++)
+		{
+			g_machine = Machine{};
+			chimera::StateHistory h;
+			h.helpers(false);
+			h.configure(&api, nullptr, 64ull << 20);
+			if (pass == 0) h.capturePeriod(20);
+			if (pass == 2) { h.capturePeriod(1); h.fixNearStride(8); }
+			std::vector<std::array<uint8_t, Machine::kCells>> truth(1);
+			std::memcpy(truth[0].data(), g_machine.cell, Machine::kCells);
+			auto step = [&](int64_t f) {
+				h.beforeAdvance();
+				advance(f);
+				std::array<uint8_t, Machine::kCells> at{};
+				std::memcpy(at.data(), g_machine.cell, Machine::kCells);
+				if (truth.size() <= static_cast<size_t>(f)) truth.resize(static_cast<size_t>(f) + 1);
+				truth[static_cast<size_t>(f)] = at;
+				const uint8_t note[2] = { static_cast<uint8_t>(f & 0xFF), 0x5A };
+				h.capture(f, note, sizeof note);
+			};
+			h.capture(0);
+			if (pass == 1)
+			{
+				h.capturePeriod(0);
+				h.pin(90, true);
+			}
+			for (int64_t f = 1; f <= 100; f++) step(f);
+			if (pass == 1) assert(h.nearest(100) == 90);
+			assert(h.nearest(45) != 45 && h.nearest(47) != 47);
+			/* back to the stored frame before 45, and played to it: a replay */
+			const int64_t from = h.nearest(44);
+			assert(from >= 0 && from < 44);
+			assert(h.restore(from, error));
+			for (int64_t f = from + 1; f <= 45; f++) step(f);
+			assert(h.nearest(45) != 45);
+			const uint64_t before = h.bytes();
+			const int64_t counted = h.count();
+			h.pin(45, true);
+			assert(h.nearest(45) == 45);
+			assert(h.count() == counted + 1);
+			assert(h.bytes() > before);             /* counted in what the history holds */
+			const uint64_t once = h.bytes();
+			h.unpinAll();                            /* the window pins every marker again */
+			h.pin(45, true);
+			assert(h.bytes() == once && h.count() == counted + 1);
+			/* pinned ahead, then played through */
+			h.pin(47, true);
+			assert(h.nearest(47) != 47);
+			step(46);
+			step(47);
+			assert(h.nearest(47) == 47);
+			/* each restores as itself, and plays on as the movie */
+			for (int64_t f : { int64_t{45}, int64_t{47} })
+			{
+				assert(h.restore(f, error));
+				assert(std::memcmp(g_machine.cell, truth[static_cast<size_t>(f)].data(), Machine::kCells) == 0);
+				/* the note the capture was given rides along (a pin gives none) */
+				size_t len = 0;
+				const uint8_t *note = h.noteFor(f, len);
+				if (f == 47) assert(note != nullptr && len == 2 && note[0] == 47 && note[1] == 0x5A);
+				else assert(note == nullptr);
+			}
+			assert(h.restore(45, error));
+			step(46);
+			assert(std::memcmp(g_machine.cell, truth[46].data(), Machine::kCells) == 0);
+			/* saved with the history, and read back */
+			assert(h.saveTo("work-history-kept.bin", "fake", error));
+			chimera::StateHistory back;
+			back.helpers(false);
+			back.configure(&api, nullptr, 64ull << 20);
+			assert(back.loadFrom("work-history-kept.bin", "fake", error));
+			assert(back.nearest(45) == 45 && back.nearest(47) == 47 && back.count() == h.count());
+			assert(back.restore(45, error));
+			assert(std::memcmp(g_machine.cell, truth[45].data(), Machine::kCells) == 0);
+			{
+				size_t len = 0;
+				const uint8_t *note = back.noteFor(47, len);
+				assert(note != nullptr && len == 2 && note[0] == 47);
+			}
+			/* a file cut inside those states is damage */
+			{
+				std::ifstream in("work-history-kept.bin", std::ios::binary);
+				std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+				all.resize(all.size() - 3);
+				std::ofstream out("work-history-kept.bin", std::ios::binary | std::ios::trunc);
+				out.write(all.data(), static_cast<std::streamsize>(all.size()));
+			}
+			chimera::StateHistory cut;
+			cut.configure(&api, nullptr, 64ull << 20);
+			assert(!cut.loadFrom("work-history-kept.bin", "fake", error) && cut.count() == 0);
+			std::remove("work-history-kept.bin");
+			/* an edit at 45 keeps it, and drops 47; one before 45 drops it */
+			h.invalidateAfter(45);
+			assert(h.nearest(45) == 45 && h.nearest(47) == 45);
+			h.invalidateAfter(44);
+			assert(h.nearest(45) != 45);
+			if (pass == 1) assert(h.nearest(100) == from);
+		}
+	}
+	{ // Clear Greenzone keeps a pinned frame's kept state, and gives back one
+	  // whose frame is no longer pinned (user-decided, 2026-12-15)
+		const chimera::HostApi api = fakeHost();
+		g_machine = Machine{};
+		chimera::StateHistory h;
+		h.helpers(false);
+		h.configure(&api, nullptr, 64ull << 20);
+		h.capturePeriod(20);
+		h.capture(0);
+		for (int64_t f = 1; f <= 60; f++) { h.beforeAdvance(); advance(f); h.capture(f); }
+		assert(h.restore(20, error));
+		for (int64_t f = 21; f <= 25; f++) { h.beforeAdvance(); advance(f); h.capture(f); }
+		h.pin(25, true);
+		for (int64_t f = 26; f <= 30; f++) { h.beforeAdvance(); advance(f); h.capture(f); }
+		h.pin(30, true);
+		assert(h.nearest(25) == 25 && h.nearest(30) == 30);
+		h.pin(30, false);
+		h.clearKeeping(60);
+		assert(h.nearest(25) == 25 && h.nearest(30) == 25);
+		h.clear();
+		assert(h.nearest(25) == -1 && h.count() == 0 && h.bytes() == 0);
+	}
+	{ // A kept state outlives no marker (2026-12-15): a frame unpinned lets its
+	  // kept state go at the next frame played, with its bytes, and a save
+	  // writes only the pinned ones. The window's way of pinning (every marker
+	  // unpinned, then pinned again one by one, the machine's own frame among
+	  // them, which captures and evicts in the middle) loses none.
+		const chimera::HostApi api = fakeHost();
+		g_machine = Machine{};
+		chimera::StateHistory h;
+		h.helpers(false);
+		h.configure(&api, nullptr, 64ull << 20);
+		h.capturePeriod(20);
+		auto step = [&](int64_t f) { h.beforeAdvance(); advance(f); h.capture(f); };
+		h.capture(0);
+		for (int64_t f = 1; f <= 100; f++) step(f);
+		assert(h.restore(40, error));
+		for (int64_t f = 41; f <= 45; f++) step(f);
+		h.pin(45, true);
+		h.pin(47, true);
+		h.pin(50, true);
+		for (int64_t f = 46; f <= 50; f++) step(f);
+		assert(h.nearest(45) == 45 && h.nearest(47) == 47 && h.nearest(50) == 50);
+		const uint64_t three = h.bytes();
+		const int64_t counted = h.count();
+		/* unpinned and pinned again, the machine standing on 50: none lost, none taken twice */
+		h.unpinAll();
+		h.pin(45, true);
+		h.pin(47, true);
+		h.pin(50, true);
+		step(51);
+		assert(h.nearest(45) == 45 && h.nearest(47) == 47 && h.nearest(50) == 50);
+		assert(h.bytes() == three && h.count() == counted);
+		/* 47 unpinned: kept until a frame is played, and not saved meanwhile */
+		h.pin(47, false);
+		assert(h.nearest(47) == 47);
+		assert(h.saveTo("work-history-unpinned.bin", "fake", error));
+		{
+			chimera::StateHistory back;
+			back.helpers(false);
+			back.configure(&api, nullptr, 64ull << 20);
+			assert(back.loadFrom("work-history-unpinned.bin", "fake", error));
+			assert(back.nearest(45) == 45 && back.nearest(50) == 50 && back.nearest(47) == 45);
+			assert(back.count() == counted - 1);
+		}
+		std::remove("work-history-unpinned.bin");
+		step(52);
+		assert(h.nearest(47) == 45 && h.nearest(45) == 45 && h.nearest(50) == 50);
+		assert(h.bytes() < three && h.count() == counted - 1);
+		/* all unpinned: all go, and the bytes are what the stretches hold */
+		h.unpinAll();
+		step(53);
+		assert(h.nearest(50) == 40 && h.count() == counted - 3);
+	}
+	{ // A kept state restored behind the history's end leaves no hole
+	  // (2026-12-15). Off, 90 stored and then unpinned, the state kept for 45
+	  // restored and played on to a marker at 120 past the end: nothing was
+	  // skipped, so
+	  // the history on again, 90 restored and 91 played, keeps 120.
+		const chimera::HostApi api = fakeHost();
+		g_machine = Machine{};
+		chimera::StateHistory h;
+		h.helpers(false);
+		h.configure(&api, nullptr, 64ull << 20);
+		auto step = [&](int64_t f) { h.beforeAdvance(); advance(f); h.capture(f); };
+		h.capture(0);
+		h.capturePeriod(0);
+		h.pin(90, true);
+		for (int64_t f = 1; f <= 100; f++) step(f);
+		assert(h.nearest(100) == 90);
+		/* 90 no longer pinned: played through, it is passed over (Off) and
+		 * does not reach the code that would forget the load */
+		h.pin(90, false);
+		assert(h.restore(0, error));
+		for (int64_t f = 1; f <= 45; f++) step(f);
+		h.pin(45, true);
+		assert(h.nearest(45) == 45);
+		assert(h.restore(45, error));
+		h.pin(120, true);
+		for (int64_t f = 46; f <= 120; f++) step(f);
+		assert(h.nearest(125) == 120);
+		h.capturePeriod(1);
+		assert(h.restore(90, error));
+		step(91);
+		assert(h.nearest(125) == 120);
+	}
+	{ // Off, a pinned frame is stored when the machine plays it, and nothing else
+	  // is (issue 660): an edit far behind the machine goes back to the nearest
+	  // pinned frame instead of frame 0. An edit before it drops it as it drops
+	  // any state, and playing it again stores it again. The bytes are counted.
 		const chimera::HostApi api = fakeHost();
 		g_machine = Machine{};
 		chimera::StateHistory h;
@@ -2491,12 +2849,10 @@ int main(void)
 	{ // A saved history is compressed, and it comes back exactly as it went.
 	  //
 	  // A project's history is a machine's worth of mostly unwritten memory per
-	  // anchor. It was saved as one zstd stream (ChimeraHistory4); it is saved
-	  // now with each body as it is HELD (ChimeraHistory5), packed on the way
-	  // out where it was not, so a save of packed stretches is a copy and a
-	  // load takes them as they are. 3 and 4 are still read - the hand-built
-	  // files above are all 3, and a 4 is built below - and this is the half
-	  // that proves the new one is a history rather than just a smaller file.
+	  // anchor. It is saved with each body as it is HELD (ChimeraHistory5),
+	  // packed on the way out where it was not, so a save of packed stretches
+	  // is a copy and a load takes them as they are. This is the half that
+	  // proves the file is a history rather than just a smaller file.
 		const chimera::HostApi api = fakeHost();
 		g_machine = Machine{};
 		chimera::StateHistory h;
@@ -2521,8 +2877,7 @@ int main(void)
 			char magic[15] = {};
 			in.read(magic, sizeof magic);
 			const std::string m(magic, sizeof magic);
-			const bool rawAsked = getenv("CHIMERA_HISTORY_RAW") != nullptr && getenv("CHIMERA_HISTORY_RAW")[0] == '1';
-			assert(m == (rawAsked ? "ChimeraHistory3" : "ChimeraHistory5"));
+			assert(m == "ChimeraHistory5");
 		}
 		chimera::StateHistory back;
 		back.configure(&api, nullptr, 1u << 20);
@@ -2555,28 +2910,6 @@ int main(void)
 		assert(cut.count() == 0);
 		std::remove("work-history-v4.bin");
 		std::remove("work-history-v4-cut.bin");
-
-		/* a 4 - 3's layout as one zstd stream - is still read, exactly */
-		if (const chimera::ZstdApi *z = chimera::zstdApi(nullptr))
-		{
-			const std::vector<uint8_t> v3 = historyFile("ChimeraHistory3", "machine", 8, { 10, 12, 16 });
-			const size_t magicLen = std::strlen("ChimeraHistory3");
-			std::vector<uint8_t> v4;
-			putStr(v4, "ChimeraHistory4");
-			std::vector<uint8_t> frame(z->compressBound(v3.size() - magicLen));
-			const size_t n = z->compress(frame.data(), frame.size(), v3.data() + magicLen, v3.size() - magicLen, 1);
-			assert(!z->isError(n));
-			v4.insert(v4.end(), frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(n));
-			write(v4);
-			std::string id;
-			assert(chimera::StateHistory::savedId(kPath, id, error) == chimera::StateHistory::SavedId::Named && id == "machine");
-			chimera::StateHistory old;
-			old.configure(&api, nullptr, 1u << 20);
-			assert(old.loadFrom(kPath, "machine", error));
-			assert(old.count() == 4);
-			for (int64_t f : { 8, 10, 12, 16 }) assert(old.nearest(f) == f);
-			assert(old.nearest(11) == 10);
-		}
 	}
 
 	{ // The anchor spacing, chosen by weight.

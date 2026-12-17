@@ -1040,6 +1040,11 @@ struct ce_session
 	bool movieKeyed = false;
 	const chimera::EntryLayout &entries() const { return movieKeyed ? movieLayout : layout; }
 	void coverInKey(const uint8_t *states, const int32_t *axes);
+	void nameColumns();
+	/* the movie's own lock and edit counting (engine.h, "the movie, edited") */
+	mutable std::mutex movieLock;
+	bool countingRerecords = true;
+	bool countedEdit = false;
 
 	// ---- the state history (docs/state-manager.md) ----
 	// Anchors and the deltas that walk forward from them, so a stored frame
@@ -5011,6 +5016,232 @@ int32_t ce_session_movie_at(ce_session *s, int64_t frame)
 uint64_t ce_session_movie_changes(const ce_session *s)
 {
 	return s->movie != nullptr ? ce_movie_log_changes(s->movie) : 0;
+}
+
+/* ---- the movie, edited frame by frame (engine.h) ---- */
+
+void ce_session::nameColumns()
+{
+	/* as a recording does: a movie edited names its columns (movieLock held) */
+	if (movieKeyed) return;
+	const std::string key = layout.key(cfg.buttons);
+	if (!key.empty() && movieLayout.buildFromKey(key, cfg.buttons, cfg.axes))
+	{
+		ce_movie_log_set_key(movie, key.c_str());
+		movieKeyed = true;
+	}
+}
+
+int32_t ce_session_movie_get(const ce_session *s, int64_t frame, uint8_t *states_out, int32_t *axes_out)
+{
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (states_out != nullptr) std::fill(states_out, states_out + s->cfg.buttons.size(), uint8_t{0});
+	if (axes_out != nullptr)
+		for (size_t i = 0; i < s->cfg.axes.size(); i++) axes_out[i] = s->cfg.axes[i].neutral;
+	if (s->movie == nullptr || frame < 0 || frame >= ce_movie_log_count(s->movie)) return 1;
+	std::vector<uint8_t> states;
+	std::vector<int32_t> values;
+	if (!s->entries().parse(ce_movie_log_entry(s->movie, frame), states, values)) return -1;
+	if (states_out != nullptr)
+		for (size_t i = 0; i < states.size() && i < s->cfg.buttons.size(); i++) states_out[i] = states[i] != 0 ? 1 : 0;
+	if (axes_out != nullptr)
+		for (size_t i = 0; i < values.size(); i++) axes_out[i] = values[i];
+	return 0;
+}
+
+/* Empty frames added at the end of the movie (movieLock held), their journal
+ * lines written in pieces of 65,536 frames, one write and one flush a piece:
+ * "A" lines, as one ce_movie_log_add a frame wrote them. */
+static void appendBlankFrames(ce_session *s, int64_t frames)
+{
+	if (frames <= 0) return;
+	const std::string blank = s->entries().generate(nullptr, nullptr, s->cfg.mnemonics);
+	constexpr int64_t piece = 65536;
+	for (int64_t done = 0; done < frames; done += piece)
+	{
+		const std::vector<std::string> blanks(static_cast<size_t>(std::min(piece, frames - done)), blank);
+		chimera::movieLogSetRange(s->movie, ce_movie_log_count(s->movie), blanks);
+	}
+}
+
+/* The most frames one ce_session_movie_set_range may write, or add before
+ * `first`: far more than an edit of the window makes, few enough that the
+ * sizes below cannot overflow. */
+static constexpr int64_t kMostRangeFrames = int64_t{1} << 31;
+
+int32_t ce_session_movie_set(ce_session *s, int64_t frame, const uint8_t *pressed, const int32_t *axes)
+{
+	if (frame < 0) return -1;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie == nullptr) s->movie = ce_movie_log_new();
+	if (s->movieMode == 0) s->movieMode = 1;
+	s->nameColumns();
+	std::vector<uint8_t> states(s->cfg.buttons.size(), 0);
+	if (pressed != nullptr)
+		for (size_t i = 0; i < states.size(); i++) states[i] = pressed[i] != 0 ? 1 : 0;
+	s->coverInKey(states.data(), axes);
+	const int64_t count = ce_movie_log_count(s->movie);
+	if (frame > count)
+	{
+		const std::string blank = s->entries().generate(nullptr, nullptr, s->cfg.mnemonics);
+		for (int64_t f = count; f < frame; f++) ce_movie_log_add(s->movie, blank.c_str());
+	}
+	const std::string line = s->entries().generate(states.data(), axes, s->cfg.mnemonics);
+	if (frame >= count) ce_movie_log_add(s->movie, line.c_str());
+	else ce_movie_log_set(s->movie, frame, line.c_str());
+	const int64_t from = std::min(frame, count);
+	s->editedFrom = s->editedFrom < 0 ? from : std::min(s->editedFrom, from);
+	if (s->countingRerecords) s->countedEdit = true;
+	return 0;
+}
+
+int32_t ce_session_movie_set_range(ce_session *s, int64_t first, int64_t count, const uint8_t *pressed, const int32_t *axes)
+{
+	if (first < 0 || count < 0) return -1;
+	if (count == 0) return 0;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	const size_t buttons = s->cfg.buttons.size(), axisCount = s->cfg.axes.size();
+	/* sizes that cannot overflow: a count, and a gap before `first`, of at
+	 * most kMostRangeFrames */
+	const int64_t length = s->movie != nullptr ? ce_movie_log_count(s->movie) : 0;
+	if (count > kMostRangeFrames || first - length > kMostRangeFrames) return -1;
+	if (s->movie == nullptr) s->movie = ce_movie_log_new();
+	if (s->movieMode == 0) s->movieMode = 1;
+	s->nameColumns();
+	std::vector<uint8_t> states(buttons * static_cast<size_t>(count), 0);
+	if (pressed != nullptr)
+		for (size_t i = 0; i < states.size(); i++) states[i] = pressed[i] != 0 ? 1 : 0;
+	auto axesOf = [&](int64_t i) { return axes != nullptr ? axes + static_cast<size_t>(i) * axisCount : nullptr; };
+	/* every control the key lacks joins it first, so that every line is made
+	 * in the same, widest columns */
+	for (int64_t i = 0; i < count; i++) s->coverInKey(states.data() + static_cast<size_t>(i) * buttons, axesOf(i));
+	std::vector<std::string> lines(static_cast<size_t>(count));
+	for (int64_t i = 0; i < count; i++)
+		lines[static_cast<size_t>(i)] = s->entries().generate(states.data() + static_cast<size_t>(i) * buttons, axesOf(i), s->cfg.mnemonics);
+	const int64_t had = ce_movie_log_count(s->movie);
+	/* past the end: the frames up to it first, as _set adds them */
+	if (first > had) appendBlankFrames(s, first - had);
+	chimera::movieLogSetRange(s->movie, first, lines);
+	const int64_t from = std::min(first, had);
+	s->editedFrom = s->editedFrom < 0 ? from : std::min(s->editedFrom, from);
+	if (s->countingRerecords) s->countedEdit = true;
+	return 0;
+}
+
+void ce_session_movie_insert(ce_session *s, int64_t frame, int64_t count)
+{
+	if (frame < 0 || count <= 0) return;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie == nullptr) s->movie = ce_movie_log_new();
+	if (s->movieMode == 0) s->movieMode = 1;
+	s->nameColumns();
+	const int64_t had = ce_movie_log_count(s->movie);
+	const std::string blank = s->entries().generate(nullptr, nullptr, s->cfg.mnemonics);
+	/* past the end: the frames up to it first, as _set does */
+	if (frame > had) ce_movie_log_insert_n(s->movie, had, blank.c_str(), frame - had);
+	ce_movie_log_insert_n(s->movie, frame, blank.c_str(), count);
+	const int64_t from = std::min(frame, had);
+	s->editedFrom = s->editedFrom < 0 ? from : std::min(s->editedFrom, from);
+	if (s->countingRerecords) s->countedEdit = true;
+}
+
+void ce_session_movie_remove(ce_session *s, int64_t frame, int64_t count)
+{
+	if (frame < 0 || count <= 0) return;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie == nullptr || frame >= ce_movie_log_count(s->movie)) return;
+	ce_movie_log_remove_range(s->movie, frame, count);
+	s->editedFrom = s->editedFrom < 0 ? frame : std::min(s->editedFrom, frame);
+	if (s->countingRerecords) s->countedEdit = true;
+}
+
+void ce_session_movie_resize(ce_session *s, int64_t frames)
+{
+	if (frames < 0) frames = 0;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie == nullptr) s->movie = ce_movie_log_new();
+	if (s->movieMode == 0) s->movieMode = 1;
+	s->nameColumns();
+	const int64_t count = ce_movie_log_count(s->movie);
+	if (frames < count) ce_movie_log_truncate(s->movie, frames);
+	else if (frames > count) appendBlankFrames(s, frames - count);
+	const int64_t from = std::min(frames, count);
+	if (frames != count)
+	{
+		s->editedFrom = s->editedFrom < 0 ? from : std::min(s->editedFrom, from);
+		if (s->countingRerecords) s->countedEdit = true;
+	}
+}
+
+const char *ce_session_movie_text(ce_session *s, uint64_t *len_out)
+{
+	static thread_local std::string text;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie == nullptr)
+	{
+		text.clear();
+	}
+	else
+	{
+		uint64_t len = 0;
+		const char *t = ce_movie_log_serialize(s->movie, 0, &len);
+		text.assign(t != nullptr ? t : "", static_cast<size_t>(len));
+	}
+	if (len_out != nullptr) *len_out = text.size();
+	return text.c_str();
+}
+
+const char *ce_session_movie_lines(ce_session *s, int64_t first, int64_t last, uint64_t *len_out)
+{
+	static thread_local std::string lines;
+	lines.clear();
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie != nullptr)
+		for (int64_t f = std::max<int64_t>(first, 0); f <= last; f++)
+		{
+			const char *entry = ce_movie_log_entry(s->movie, f);
+			if (entry == nullptr) break;
+			lines.append(entry).push_back('\n');
+		}
+	if (len_out != nullptr) *len_out = lines.size();
+	return lines.c_str();
+}
+
+const char *ce_session_movie_key(ce_session *s)
+{
+	static thread_local std::string key;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	const char *k = s->movie != nullptr ? ce_movie_log_key(s->movie) : nullptr;
+	key.assign(k != nullptr ? k : "");
+	return key.c_str();
+}
+
+/* The session's movie journaled (engine.h): the log's own journal, under the
+ * movie's lock, as every change to the log is made under it. */
+int32_t ce_session_movie_journal_open(ce_session *s, const char *path, const char *frontend_image)
+{
+	if (path == nullptr) return 1;
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie == nullptr) s->movie = ce_movie_log_new();
+	return ce_movie_log_journal_open_with(s->movie, path, frontend_image);
+}
+
+void ce_session_movie_journal_note(ce_session *s, const char *record)
+{
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie != nullptr) ce_movie_log_journal_note(s->movie, record);
+}
+
+void ce_session_movie_journal_close(ce_session *s, int32_t remove)
+{
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	if (s->movie != nullptr) ce_movie_log_journal_close(s->movie, remove);
+}
+
+int32_t ce_session_movie_journaling(const ce_session *s)
+{
+	std::lock_guard<std::mutex> movieLocked(s->movieLock);
+	return ce_movie_log_journaling(s->movie);
 }
 
 int64_t ce_session_frame(const ce_session *s) { return s->frame; }

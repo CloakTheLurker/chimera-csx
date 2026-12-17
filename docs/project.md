@@ -90,11 +90,31 @@ A firmware entry in waterbox.config may carry "requiredWhen", a condition over t
 - `{"slot": id}`: the slot holds at least one file; `{"slot": id, "extension": "cue"}`: ...a file with that extension.
 - `{"setting": name, "is": v}`: the setting has that value (compared by its declared type); `{"setting": name, "in": [v...]}`: one of those.
 - `{"all": [...]}`, `{"any": [...]}`, `{"not": {...}}` combine freely.
-- A conditional entry is required when its condition holds and absent otherwise; an entry without a condition keeps its legacy "required" flag (false = shown as optional). A malformed condition evaluates false - a core that misdeclares asks for nothing, never for everything.
+- A conditional entry applies when its condition holds and is absent
+  otherwise; an entry without a condition always applies. A malformed
+  condition evaluates false - a core that misdeclares asks for nothing,
+  never for everything.
+- An entry that applies is required, unless it says `"required": false`:
+  then it is optional, and the core starts without it (user-decided,
+  2026-12-15). Only the JSON value `false` makes an entry optional; any
+  other value, or none, leaves it required. New Project, the Firmware
+  window and a project's open show such an entry as optional and do not
+  ask for it.
 
-The engine evaluates (ce_firmware_evaluate), everywhere the question is asked: the wizard's last page, and the core factory at load time - a required file the user never provided stops the load with its name.
+The engine evaluates (ce_firmware_evaluate, which says of each entry it
+returns whether it is required) wherever the question is asked: New
+Project's firmware page, the Firmware window, and a project's open, which
+asks in Locate Project Files for a required file it does not find.
 
-The decisions nail each requirement to a set of exact dumps of one file, or to nothing. There is no optional firmware and nothing to choose between: variants of one file are separate declaration entries sharing an id, with disjoint conditions a setting selects between ("FDS BIOS to Use: Nintendo", "System Fonts: sony") - a choice that needs no firmware simply produces no requirement ("System Fonts: bundled"). An entry names the dump it was verified with ({"sha1", "name", "label"}) and may list the other dumps of the same file it knows ({"sha1s": [...]}): one ROM is dumped several ways - a Game Boy Color boot ROM's 256-byte gap is filled by some dumpers and left out by others - and any dump the entry names answers it. The SHA1 is the identity, the name only a hint of what the file is usually called; a package that names only the first still reads, in a frontend that knows the extra key or one that ignores it. An entry may omit the hash only for a file no one can pin (a dump only the user can own); the chosen file's actual hash is recorded.
+The decisions nail each requirement to ONE exact file, or to nothing.
+There is nothing to choose between: variants of one file are separate
+declaration entries sharing an id, with disjoint conditions a setting
+selects between ("FDS BIOS to Use: Nintendo", "System Fonts: sony") - a
+choice that needs no firmware simply produces no requirement ("System
+Fonts: bundled"). An entry names its one dump openly: {"sha1", "name", "label"} - the SHA1 is the
+identity, the name only a hint of what the file is usually called. An
+entry may omit the hash only for a file no one can pin (a dump only
+the user can own); the chosen file's actual hash is recorded.
 
 The wizard's firmware page inspects the Firmware folder (a path entry) FIRST, so a dump dropped there once satisfies wizards forever: every plausible file is hashed and matched, and a satisfied requirement shows its checkmark and the file in use. Config > Firmware is the same question asked of every installed core at once, before any project: it surveys the packages present, says what the folder already answers, and takes a file for the rest - remembered where it lives, never copied. Scan Folder, on both, hashes a folder the person picks. When it finds firmware there and the Firmware folder named in Config > Paths does not exist (as on a new install: nothing creates it), the scanned folder becomes the Firmware folder (issue 293), so the next scan opens there and Config > Paths says where the files are. A folder the person made and named is never replaced. In Config > Firmware, Scan Folder, Rescan and Set File keep the list where it was scrolled, so the row being looked at stays in view (issue 348). A firmware file of 16 MB or more is read with the same bar and Cancel, and a scan that is stopped keeps what the files read so far matched (issue 611, upstream). A per-item Select File button covers what the folder could not - allowed even when something was found - and only the exact file satisfies, except for a game core, whose firmware may be a file of the project's own (docs/game-cores.md): that is taken, said to be the project's own, and its hash is the pin. Create stays DISABLED until every requirement is satisfied.
 
@@ -193,7 +213,10 @@ The work in a project survives any end of the process - a GPU driver that fast-f
 
 While a project is open, its recovery folder is `<data>/Recovery/<id>/` - its own root, never inside the project's cache, so removing a greenzone cannot take it:
 
-- `work.journal` - one journal for all of the work. The engine writes the movie's input log into it (`ce_movie_log_journal_open_with`), and the frontend writes its markers and branches in the same fresh file; then every change is appended as it happens - an input by the engine, a marker or branch by the frontend (`ce_movie_log_journal_note`: `M` the markers, `B` one branch whole, `O` the branch order) - flushed to the OS at once and synced to the disk by a thread of its own, at most once a second and never more than a second after a change, the last one before a pause included (the sync used to wait for the next change, on TAStudio's thread). It is rewritten only when it has grown well past its last image; if another program holds it open so that it cannot be replaced, the changes go on into the journal as it is. On Windows the files the engine opens are not handed to the programs Chimera starts (FFmpeg, the precompile sessions), which once held the journal open.
+- `work.journal` - one journal for all of the work. The engine writes the movie's input log into it (`ce_movie_log_journal_open_with`), and the frontend writes its markers and branches in the same fresh file; then every change is appended as it happens - an input by the engine, a marker or branch by the frontend (`ce_movie_log_journal_note`: `M` the markers, `B` one branch whole, `O` the branch order) - flushed to the OS at once (an edit of many frames, a paste, an insert or the undoing of one, is
+  one write and one flush for every 65,536 of its frames, made before the
+  edit returns; a crash during that write can leave the first part of the
+  edit in the journal, its last, as the old writes could: 2026-12-15) and synced to the disk by a thread of its own, at most once a second and never more than a second after a change, the last one before a pause included (the sync used to wait for the next change, on TAStudio's thread). It is rewritten only when it has grown well past its last image; if another program holds it open so that it cannot be replaced, the changes go on into the journal as it is. On Windows the files the engine opens are not handed to the programs Chimera starts (FFmpeg, the precompile sessions), which once held the journal open.
 - `snapshot.chimeraProject` - the whole project: the rest of the project (settings, headers; never the greenzone) with its movie, markers and branches. It is written at the first copy, then only now and then: each time the journal is started again from the start (it has grown to three times what it started with, or the machine started a new movie), after a whole copy that could not be written, when the work is kept after the core stopped, and every time while there is no journal. The movie and the branches go into it again only when they changed since they were last put there, so while they do not change a copy of a long movie costs the machine what a short one does (upstream 3a82b894, issue 744). A copy kept by an earlier version is this file alone beside its journal.
 - `details.chimeraProject` - the rest of the project without its movie and branches, small whatever the movie's length: what each copy after the first writes, since the movie's new frames, its markers and its branches are the journal's as they change. Removed when a whole snapshot is written after it (upstream 0effb5f3, issue 746).
 - `session.json` - the process that owns the folder and the project's title, so a project open in another running Chimera is never mistaken for a crash.

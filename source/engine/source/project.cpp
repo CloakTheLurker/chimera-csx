@@ -26,6 +26,7 @@
 
 #include "../../extern/cjson/cJSON.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>

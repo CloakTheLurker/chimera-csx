@@ -113,6 +113,50 @@ namespace Chimera.Tests.Client.GUI
 				"Project Settings asks after it has already restarted");
 		}
 
+		/// <summary>
+		/// Quitting (upstream 2bf9272d, ff00c527): the close button and File > Exit ask the
+		/// same ordered questions once - the project's, then the tools' - a failed or
+		/// cancelled save stops the quit, Macro Input's failed save stops it too, and
+		/// the restart keeping a fixed address free asks before the new Chimera starts.
+		/// </summary>
+		[TestMethod]
+		public void QuittingAsksOnceInOrderAndAStopStopsIt()
+		{
+			var root = SourceRoot();
+			if (root is null || !Directory.Exists(root))
+			{
+				Assert.Inconclusive("the source tree is not beside this assembly, so the window's source cannot be read");
+				return;
+			}
+
+			var mainForm = File.ReadAllText(Path.Combine(root, "MainForm.cs"));
+			var closing = BodyOf(mainForm, "protected override void OnFormClosing(FormClosingEventArgs e)");
+			Assert.IsNotNull(closing, "OnFormClosing was not found");
+			Assert.IsTrue(closing!.Contains("AskQuitQuestions()"), "closing the window does not ask the quit questions");
+			Assert.IsTrue(closing.IndexOf("AskQuitQuestions()", StringComparison.Ordinal)
+				< closing.IndexOf("base.OnFormClosing(e)", StringComparison.Ordinal), "it asks after it has already closed");
+
+			var questions = BodyOf(mainForm, "private bool AskQuitQuestions()");
+			Assert.IsNotNull(questions, "AskQuitQuestions was not found");
+			Assert.IsTrue(questions!.IndexOf("TAStudio.AskSaveChanges()", StringComparison.Ordinal)
+				< questions.IndexOf("Tools.AskSave()", StringComparison.Ordinal),
+				"the tools are asked before the project");
+
+			var exit = BodyOf(File.ReadAllText(Path.Combine(root, "MainForm.Events.cs")), "private void ExitMenuItem_Click(object sender, EventArgs e)");
+			Assert.IsNotNull(exit);
+			Assert.IsFalse(exit!.Contains("Tools.AskSave("), "File > Exit asks twice: once itself and once at the close");
+
+			var restart = BodyOf(mainForm, "private void ShowLoadError(object sender, RomLoader.RomErrorArgs e)");
+			Assert.IsNotNull(restart);
+			Assert.IsTrue(restart!.IndexOf("AskQuitQuestions()", StringComparison.Ordinal)
+				< restart.IndexOf("FixedMemory.RestartKeepingMemory(", StringComparison.Ordinal),
+				"the restart keeping a fixed address free starts the new Chimera before asking");
+
+			var macro = BodyOf(File.ReadAllText(Path.Combine(root, "tools", "Macros", "MacroInput.cs")), "public override bool AskSaveChanges(string because = null)");
+			Assert.IsNotNull(macro);
+			Assert.IsTrue(macro!.Contains("if (!SaveMacroAs"), "a macro save that did not happen does not stop the quit");
+		}
+
 		[TestMethod]
 		public void AScriptsRebootIsNotAsked()
 		{

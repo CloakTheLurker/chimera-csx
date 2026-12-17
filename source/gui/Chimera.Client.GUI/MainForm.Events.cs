@@ -165,10 +165,8 @@ namespace Chimera.Client.GUI
 
 		private void ExitMenuItem_Click(object sender, EventArgs e)
 		{
-			if (Tools.AskSave())
-			{
-				Close();
-			}
+			// the questions are OnFormClosing's, the same however the window is closed
+			Close();
 		}
 
 		private void ScheduleShutdown()

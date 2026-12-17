@@ -6108,3 +6108,29 @@ share as before. The two `TasMovieProjectFormatTests` journal-lock
 failures are this machine's, seen on the unmodified tree in the round
 before. Not proved here: two windows on one project by hand, and work
 kept by an older build in a real folder.
+
+
+## Quitting asks once, in order, however the window is closed (upstream 2bf9272d, ff00c527)
+
+Closing the main window - the close button or File > Exit - asks the quit
+questions in OnFormClosing and nowhere else: the project's first, then the
+tools' (RAM Watch, the Lua Console, Macro Input). A cancel, an escape or a
+save that wrote nothing stops the quit and everything stays open; Macro
+Input's failed save stops it too (a zone whose save was refused is no
+longer unsaved only when it was saved). A Quitting flag, set when the
+questions are answered and cleared if the close unwinds without the window
+going, keeps tool windows closing in the same quit from asking twice; each
+of TAStudio, Macro Input, RAM Watch and the Lua Console asks on its own
+close when the window is not quitting through the main one. The restart
+that keeps a fixed address free (issue 77bc6758's path) asks the same
+questions before the new Chimera starts, so a cancelled question cannot
+leave two running.
+
+Measured here: RestartAsksTests passes 5 of 5, including the new
+source-order checks (seen to fail with Macro Input's failed save let
+through again, then restored); the full solution builds; the witness is
+130 passed and 2 failed, E:core-working stopped by its timeout and
+E:test-packages stopped by its 300-second timeout on this share (both
+passed or timed out on earlier runs here; neither package nor core
+changed in this round). Not proved here: quitting by hand with tool
+windows open.

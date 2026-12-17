@@ -47,6 +47,11 @@ namespace Chimera.Client.GUI
 		public RamWatch()
 		{
 			InitializeComponent();
+			// closing this window asks, as quitting does through it (upstream 2bf9272d)
+			FormClosing += (_, e) =>
+			{
+				if (!MainForm.Quitting && !AskSaveChanges()) e.Cancel = true;
+			};
 			newToolStripMenuItem.Image = Resources.AddWatch;
 			EditContextMenuItem.Image = Resources.Cut;
 			RemoveContextMenuItem.Image = Resources.Delete;

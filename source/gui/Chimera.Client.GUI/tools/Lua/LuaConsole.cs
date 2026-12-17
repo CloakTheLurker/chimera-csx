@@ -95,6 +95,11 @@ namespace Chimera.Client.GUI
 			_lastColumnSorted = "";
 
 			InitializeComponent();
+			// closing this window asks, as quitting does through it (upstream 2bf9272d)
+			FormClosing += (_, e) =>
+			{
+				if (!MainForm.Quitting && !AskSaveChanges()) e.Cancel = true;
+			};
 
 			DuplicateToStdoutMenuItem.Click += (_, _) => Settings.DuplicateToStdout = !Settings.DuplicateToStdout;
 			SettingsSubMenu.DropDownItems.InsertAfter(ReloadWhenScriptFileChangesMenuItem, insert: DuplicateToStdoutMenuItem);

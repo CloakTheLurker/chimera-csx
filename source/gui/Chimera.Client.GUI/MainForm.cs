@@ -3412,8 +3412,12 @@ namespace Chimera.Client.GUI
 				var question = e.Message + "\n\nChimera can start again, keep that memory free from its first moment, and open the project there. Start again now?";
 				if (this.ShowMessageBox2(owner: null, question, "Start Chimera again?", EMsgBoxIcon.Question))
 				{
+					// every question before the new Chimera starts: a cancelled one
+					// must not leave two running (upstream ff00c527)
+					if (!AskQuitQuestions()) return;
 					if (FixedMemory.RestartKeepingMemory(taken.Start, taken.Size, RestartArgumentsFor(project), out var why))
 					{
+						Quitting = true;
 						Close();
 						return;
 					}
@@ -3817,6 +3821,45 @@ namespace Chimera.Client.GUI
 		/// This method should only be called (outside of <see cref="LoadNullRom()"/>) if the caller is about to load a new game with no user interaction between close and load.
 		/// </summary>
 		/// <returns>True if the game was closed. False if the user cancelled due to unsaved changes.</returns>
+		/// <summary>
+		/// The quit questions have been asked and answered yes (or no, discarding):
+		/// tool windows closing now do not ask again. Cleared when a close attempt
+		/// unwinds without the window going, so the next close asks afresh
+		/// (upstream ff00c527).
+		/// </summary>
+		public bool Quitting { get; private set; }
+
+		/// <summary>
+		/// The questions quitting asks, in order: the project's, then the tools'
+		/// (RAM Watch, the Lua Console, Macro Input). False - a cancel, an escape
+		/// or a failed save - stops the quit, and everything stays open.
+		/// </summary>
+		private bool AskQuitQuestions()
+		{
+			if (Tools.IsLoaded<TAStudio>() && !Tools.TAStudio.AskSaveChanges()) return false;
+			return Tools.AskSave();
+		}
+
+		protected override void OnFormClosing(FormClosingEventArgs e)
+		{
+			if (!Quitting)
+			{
+				if (!AskQuitQuestions())
+				{
+					e.Cancel = true;
+					return;
+				}
+				Quitting = true;
+				// a tool window refusing the close unwinds it without this form
+				// going: the flag must not stay set for the next attempt
+				BeginInvoke(() =>
+				{
+					if (!IsDisposed) Quitting = false;
+				});
+			}
+			base.OnFormClosing(e);
+		}
+
 		private bool CloseGame()
 		{
 			CommitCoreSettingsToConfig(); // Must happen before stopping the movie, since it checks for active movie.

@@ -88,6 +88,9 @@ namespace Chimera.Client.Common
 		/// </summary>
 		bool ShutdownIsUnattended { get; }
 
+		/// <summary>Quitting has asked its questions and been answered: tool windows closing now do not ask again.</summary>
+		bool Quitting { get; }
+
 		/// <summary>
 		/// Ends the session once the caller's own close has finished: a project and
 		/// its TAStudio are one thing, so closing that window closes the project.

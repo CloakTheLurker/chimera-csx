@@ -75,7 +75,7 @@ namespace Chimera.Client.GUI
 				return;
 			}
 
-			if (!AskSaveChanges())
+			if (!MainForm.Quitting && !AskSaveChanges())
 			{
 				e.Cancel = true;
 			}
@@ -113,9 +113,12 @@ namespace Chimera.Client.GUI
 			}
 
 			// Intentionally not updating this to use FileWriter because this tool is going to be removed later.
-			foreach (var zone in _unsavedZones)
+			// A save that did not happen - the picker closed - stops the close or
+			// the quit it was asked for, and what was saved is no longer unsaved.
+			foreach (var zone in _unsavedZones.ToArray())
 			{
-				SaveMacroAs(_zones[zone]);
+				if (!SaveMacroAs(_zones[zone])) return false;
+				_unsavedZones.Remove(zone);
 			}
 
 			return true;

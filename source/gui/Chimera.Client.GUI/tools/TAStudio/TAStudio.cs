@@ -1584,7 +1584,7 @@ namespace Chimera.Client.GUI
 
 			_exiting = true;
 
-			if (AskSaveChanges())
+			if (MainForm.Quitting || AskSaveChanges())
 			{
 				WantsToControlStopMovie = false;
 				TastudioStopMovie();

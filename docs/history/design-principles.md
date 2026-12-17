@@ -5931,3 +5931,34 @@ emulation table. QuickerNesHawk's repository moves from
 `chimera-core-neshawk` to `chimera-core-quickerneshawk`; the core id is
 unchanged so projects are unaffected, and old links redirect. Measured
 here: the solution builds and the roster tests pass.
+
+## One emulated machine in a process (user-decided, 2026-12-15, upstream dc4cc461 and ebc683c4)
+
+Upstream decided that one Chimera process runs one emulated machine at a
+time: the sandbox and the GPU bridges keep some of what a machine runs with
+once for the whole process, so a second machine opened beside the first
+would have shared it, and the OpenGL bridge let a second session take its
+context. The engine takes the process's one place before it starts
+anything and gives it back at `ce_session_free` or a failed open; while a
+machine is open, opening another (by project, by suggestion question or by
+tool run) is refused with a plain sentence. A machine started only to ask
+the core something holds the place until it is freed, as any other machine
+does, and a half-made session thrown out of the open ends the GPU bridge it
+took. The bridge refuses a second session while one holds it, whichever
+kind of context it asked for; the path where two sessions shared its
+context, and the per-session id minting that shared context needed
+(issue 43), are gone.
+
+Ported here with the C# audit the assessment asked for. This window closes
+the running game before it creates the next core (`CloseGame` disposes the
+emulator and puts the null core in, before the loader runs), so the
+wizard's suggestion questions (asked in a child process in any case) and
+the firmware-for-game ask at core creation both run with no machine open.
+Rebooting a project goes through the same close. No C# change was needed.
+Measured here: the engine builds and `engine_gl_session`,
+`engine_gl_profile`, `engine_mcp`, `engine_project` and `engine_firmware`
+pass; with the bridge refusal taken out, `engine_gl_session` fails, as
+upstream's checks did. The full witness round is in the round's later
+commits. Not tried here: two machines in one process through the window
+(the refusal is the engine's, and the window never asks), and a graphics
+card (the GL tests ran on Mesa's software renderer).

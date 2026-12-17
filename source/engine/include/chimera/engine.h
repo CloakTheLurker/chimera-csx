@@ -1018,6 +1018,15 @@ CE_API ce_session *ce_session_open(
  * the difference and chose to go on. Firmware is the caller's to find and is
  * passed as for ce_session_open. The project is only read, and may be freed
  * once this returns. NULL with *error_out set as ce_session_open does. The
+ *
+ * One machine per process (user-decided, 2026-12-15): while a session is
+ * open, every call that starts a machine (this one, ce_project_suggest_settings
+ * and ce_package_run_tool, which start one to ask the core) is refused with
+ * an error that says so, until ce_session_free. The sandbox and the GPU
+ * bridges keep what a machine runs with once for the whole process. Any
+ * thread may open the machine; what ce_precompile_request asks applies to
+ * the thread that asked, and ce_gl_request and ce_cache_dir are the whole
+ * process's.
  * project's input is not loaded: that is ce_session_movie_load, as before. */
 #define CE_OPEN_ALLOW_CORE_MISMATCH 1u
 #define CE_OPEN_ALLOW_FILE_MISMATCH 2u
@@ -1139,8 +1148,8 @@ CE_API void ce_gl_rebuild_on_state_load(int32_t on);
  * later, which has the old OpenGL (immediate mode, the matrix stacks, display
  * lists, assembly shader programs) for a core whose program draws with it.
  * Set from the core's video.glProfile when a session opens, before the
- * context is made (user-decided, 2026-12-08). A session that asks for the
- * other profile while another holds the context is refused a GPU.
+ * context is made (user-decided, 2026-12-08). A process runs one machine,
+ * so no second session asks while one holds the context (2026-12-15).
  * ce_gl_compatibility says whether the context there is now is of the
  * compatibility profile (1) or not (0, or no context). */
 CE_API void ce_gl_profile(int32_t compatibility_profile);

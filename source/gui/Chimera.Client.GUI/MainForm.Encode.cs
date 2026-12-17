@@ -250,6 +250,14 @@ namespace Chimera.Client.GUI
 			}
 
 			UnpauseEmulator();
+
+			// one turn of the scripts that wait for a frame, now the machine is
+			// unpaused and before the first frame is written: a script waiting in
+			// `while client.ispaused() do emu.yield() end` wakes here (upstream
+			// 2dbcc1bc #843) and draws onto every encoded frame from the first.
+			// Not while a script is running: its call is on the stack (above).
+			if (!scriptHeld && Tools.Has<LuaConsole>()) Tools.LuaConsole.ResumeScripts(true);
+
 			AddOnScreenMessage("Encoding video");
 
 			// Already there: nothing to seek, so the file opens now and the very

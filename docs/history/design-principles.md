@@ -6134,3 +6134,58 @@ E:test-packages stopped by its 300-second timeout on this share (both
 passed or timed out on earlier runs here; neither package nor core
 changed in this round). Not proved here: quitting by hand with tool
 windows open.
+
+
+## The Lua four: stop, closerom and openproject, encode wake, branch colours (upstream 887968f3, d1afa023, edbb9958, 2dbcc1bc)
+
+Four small Lua-window behaviours, ported together.
+
+Stop, Toggle and Stop All now end a script whose code never waits
+(887968f3). Each script's Lua thread carries a count hook while the host
+resumes it - a Lua closure that asks the host, on that thread, whether a
+stop was asked for, and raises "it was asked to stop while its code was
+still running" when one was. LuaFile.RequestStop() sets that flag from any
+thread without touching the Lua thread; Stop() sets it too and then does
+the cleanup on the host thread. A thread that already has a hook of its
+own (an agent chunk's deadline) is left alone. This window resumes
+scripts on the window's own thread, unlike upstream's scripts thread, so
+a click still cannot be processed while a script loops on that thread:
+what ends such a loop here is a stop asked for from another thread (a
+test, an agent path that stops a script), and the mechanism is ready for
+the click the day scripts move. Not reached, as upstream: a script's first
+run before its first wait when the window thread itself is inside it, a
+matching registered callback loop (`event.*` on the main thread), a
+script's own coroutines, and long C calls.
+
+client.closerom() and client.openproject() say when they let unsaved
+changes go (d1afa023, edbb9958): before anything is closed or opened, the
+window says once on standard error that the project on disk is unchanged
+and takes the unattended branch at that close's prompts only - the close
+is over when the script's call returns, and a later manual close asks
+again - so no save question waits on a person who is not there. Said before the open is tried, so it is
+said even when the new project cannot start. TAStudio's unattended close
+takes the same once-only line through the window.
+
+Starting an encode wakes the frame-waiting scripts once, before the first
+frame is written (2dbcc1bc, issue 843, see docs/encode-video.md).
+
+A branch row keeps its own lag colour (2dbcc1bc, issue 840): TasBranch
+records whether its frame was a lag frame when the branch was made and when
+the project was saved (from the saved lag log, after it loads), and the
+Branches list colours an inactive row from the branch's own record before
+the current movie's, so an edit before a branch cannot clear or paint its
+colour. A branch with neither record keeps the current movie's answer.
+
+Measured here: BasicLuaTests passes 6 of 6, including a stop asked from
+another thread ending code that never waits (seen to fail with the hook
+taken out, then restored) and closerom/openproject beginning the
+unattended close first; RestartAsksTests passes 6 of 6 including the
+encode-wake source checks (seen to fail with the wake removed, then
+restored); ProjectRecoveryTests and CacheSurveyTests pass 35 of 35;
+TasMovieProjectFormatTests 38 of 39, the one failure the journal-lock
+flake seen on the unmodified tree before; the full solution builds.
+The witness on this exact tree is 131 passed and 1 failed, the
+E:core-working timeout on this share as before. Not proved here:
+clicking Stop on a looping script by
+hand (by construction above), a HUD script's drawing on an encoded video,
+and branch colours in a hand-opened project.

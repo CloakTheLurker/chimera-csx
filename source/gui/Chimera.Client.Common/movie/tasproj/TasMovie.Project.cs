@@ -1119,6 +1119,15 @@ namespace Chimera.Client.Common
 			{
 				bl.GetLump(BinaryStateLump.LagLog, abort: false, tr => LagLog.Load(tr));
 
+				// The branch rows' colours are their own, as saved (upstream 2dbcc1bc,
+				// issue 840): taken here, once the saved lag log is in, from the record
+				// the saved movie holds at each branch's frame, so an edit before a
+				// branch cannot change its colour later.
+				foreach (var branch in Branches)
+				{
+					branch.Lagged = branch.Frame >= 0 && branch.Frame < InputLogLength ? this[branch.Frame].Lagged : null;
+				}
+
 				// only for a project saved before the layout moved into it (issue #83); its next save
 				// puts the layout where a new core cannot take it away
 				if (LoadedClientSettings is null)

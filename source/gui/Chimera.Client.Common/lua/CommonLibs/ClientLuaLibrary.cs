@@ -70,7 +70,7 @@ namespace Chimera.Client.Common
 			=> APIs.EmuClient.ClearAutohold();
 
 		[LuaMethodExample("client.closerom( );")]
-		[LuaMethod("closerom", "Closes the loaded Rom")]
+		[LuaMethod("closerom", "Closes the loaded Rom. With unsaved changes it says so on standard error and leaves the project on disk unchanged, as client.exit does.")]
 		public void CloseRom()
 		{
 			if (_luaLibsImpl.ProhibitedApis.HasFlag(ApiGroup.BOOTING))
@@ -78,9 +78,19 @@ namespace Chimera.Client.Common
 				throw new InvalidOperationException("client.closerom() is not allowed during input/memory callbacks");
 			}
 
+			// nobody is there to answer a save prompt: say the work goes unpublished
+			// (when there is any), then close unattended (upstream d1afa023)
+			MainForm.BeginUnattendedClose();
 			_luaLibsImpl.IsRebootingCore = true;
-			APIs.EmuClient.CloseRom();
-			_luaLibsImpl.IsRebootingCore = false;
+			try
+			{
+				APIs.EmuClient.CloseRom();
+			}
+			finally
+			{
+				_luaLibsImpl.IsRebootingCore = false;
+				MainForm.EndUnattendedClose();
+			}
 		}
 
 		[LuaMethod("get_lua_engine", "returns the name of the Lua engine currently in use")]
@@ -211,7 +221,7 @@ namespace Chimera.Client.Common
 		}
 
 		[LuaMethodExample("client.openproject( \"/tmp/run.chimeraProject\" );")]
-		[LuaMethod("openproject", "Opens a Chimera project, closing whichever one is open first. Returns true if it opened.")]
+		[LuaMethod("openproject", "Opens a Chimera project, closing whichever one is open first. Returns true if it opened. With unsaved changes it says so on standard error and leaves the project on disk unchanged, even when the new project cannot start.")]
 		public bool OpenProject(string path)
 		{
 			if (_luaLibsImpl.ProhibitedApis.HasFlag(ApiGroup.BOOTING))
@@ -222,6 +232,8 @@ namespace Chimera.Client.Common
 			// Same as openrom: opening a project boots a machine, and a boot restarts
 			// the lua console. Saying so first makes it re-inject its dependencies
 			// rather than close the lua state this script is still running on.
+			// said before the open is tried, so it is said even when the new project cannot start
+			MainForm.BeginUnattendedClose();
 			_luaLibsImpl.IsRebootingCore = true;
 			try
 			{
@@ -230,6 +242,7 @@ namespace Chimera.Client.Common
 			finally
 			{
 				_luaLibsImpl.IsRebootingCore = false;
+				MainForm.EndUnattendedClose();
 			}
 		}
 

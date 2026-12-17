@@ -71,6 +71,14 @@ namespace Chimera.Tests.Client.Common.lua
 			lua.ScriptList[id].Stop();
 		}
 
+		public void RequestStopScript(int id) => lua.ScriptList[id].RequestStop();
+
+		public string ScriptLastError(int id) => lua.ScriptList[id].LastError;
+
+		/// <summary>Resumes frame-waiting scripts on another thread, so a test can ask for the stop while one runs.</summary>
+		public System.Threading.Tasks.Task ResumeFrameWaitingAsync()
+			=> System.Threading.Tasks.Task.Run(() => lua.ResumeScripts(true));
+
 		public void RunYielding()
 		{
 			lua.ResumeScripts(false);

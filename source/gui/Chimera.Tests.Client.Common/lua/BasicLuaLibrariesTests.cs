@@ -52,6 +52,45 @@ namespace Chimera.Tests.Client.Common.lua
 			Assert.IsNull(context.MainApi.ScriptSpeedPercent, "the person's own speed is back when the script stops");
 		}
 
+		/// <summary>
+		/// A script that waited for a frame and then loops without waiting is ended
+		/// by a stop asked for from another thread (upstream 887968f3): the count
+		/// hook on its thread raises the stop error, and the script ends on it.
+		/// </summary>
+		[TestMethod]
+		public void AStopAskedWhileCodeNeverWaitsEndsIt()
+		{
+			LuaTestContext context = new();
+			context.AddScript("yield_then_loop.lua", true);
+			context.RunYielding();
+			Assert.AreEqual(LuaFile.RunState.Running, context.GetScriptState(0));
+
+			var resumed = context.ResumeFrameWaitingAsync();
+			System.Threading.Thread.Sleep(300);
+			context.RequestStopScript(0);
+
+			Assert.IsTrue(resumed.Wait(5000), "the looping code was not ended by the stop");
+			Assert.AreEqual(LuaFile.RunState.Disabled, context.GetScriptState(0));
+			StringAssert.Contains(context.ScriptLastError(0), "asked to stop");
+		}
+
+		/// <summary>
+		/// client.closerom and client.openproject say, once and before anything is
+		/// closed or opened, that the close is unattended (upstream d1afa023): the
+		/// fake window records the call even though its own close then refuses.
+		/// </summary>
+		[TestMethod]
+		public void CloseRomAndOpenProjectBeginUnattendedCloseFirst()
+		{
+			LuaTestContext context = new();
+			var (_, closeError) = context.RunAgentText("client.closerom()", 0);
+			Assert.AreEqual(1, context.MainApi.UnattendedCloses, "closerom did not begin the unattended close: " + closeError);
+
+			LuaTestContext context2 = new();
+			var (_, openError) = context2.RunAgentText("client.openproject('/nonexistent/x.chimeraProject')", 0);
+			Assert.AreEqual(1, context2.MainApi.UnattendedCloses, "openproject did not begin the unattended close before opening: " + openError);
+		}
+
 		[TestMethod]
 		public void ScriptCanStop()
 		{

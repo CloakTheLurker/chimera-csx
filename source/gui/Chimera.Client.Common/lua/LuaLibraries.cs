@@ -101,6 +101,15 @@ namespace Chimera.Client.Common
 			}
 
 			_lua.RegisterFunction("print", this, typeof(LuaLibraries).GetMethod(nameof(Print)));
+			_lua.RegisterFunction("__chimera_stop_wanted", this, typeof(LuaLibraries).GetMethod(nameof(StopWanted)));
+
+			// the closure the count hook runs (armed around a resume, below): it asks
+			// the host, on the running script's own thread, whether a stop was asked
+			// for, and raises the stop error when one was
+			_debugGetHook = _lua.GetFunction("debug.gethook");
+			_debugSetHook = _lua.GetFunction("debug.sethook");
+			using var stopHook = _lua.LoadString("return function() if __chimera_stop_wanted() then error([==[" + StopMessage + "]==], 0) end end", "stop hook");
+			_stopHook = stopHook.Call()[0] as LuaFunction;
 
 			RegisterCoreFunctions();
 
@@ -676,7 +685,20 @@ end
 		{
 			var result = (WaitForFrame: false, Terminated: true);
 			LuaStatus? execResult = null;
-			Sandbox(lf, () => execResult = lf.Thread.Resume(), exceptionCallback);
+			// upstream 887968f3: code that never waits is still endable - the count
+			// hook above raises the stop error as soon as a stop asked for (by any
+			// thread, through LuaFile.RequestStop) is seen. This window resumes
+			// scripts on the window's thread, so a click cannot arrive mid-loop;
+			// the hook is what another thread's request, and Stop() itself, act on.
+			var armed = ArmStopHook(lf);
+			try
+			{
+				Sandbox(lf, () => execResult = lf.Thread.Resume(), exceptionCallback);
+			}
+			finally
+			{
+				if (armed) DisarmStopHook(lf);
+			}
 			if (execResult == null) return result;
 
 			if (execResult == LuaStatus.Yield)
@@ -687,6 +709,49 @@ end
 			FrameAdvanceRequested = false;
 			lf.RunningEventsOnly = result.Terminated;
 			return result;
+		}
+
+		/// <summary>The error a script stopped by Stop, Toggle or Stop All while its code never waited ends on.</summary>
+		public const string StopMessage = "it was asked to stop while its code was still running";
+
+		private LuaFunction _stopHook;
+		private LuaFunction _debugGetHook;
+		private LuaFunction _debugSetHook;
+
+		/// <summary>True while the script whose code runs on this thread was asked to stop (the count hook's question).</summary>
+		public bool StopWanted() => _runningFiles.Count is not 0 && _runningFiles.Peek().StopRequested;
+
+		/// <summary>
+		/// Puts the stop check on the script's Lua thread as a count hook, unless the
+		/// thread already has a hook of its own (an agent chunk's deadline, issue
+		/// 571, which stays). Returns whether ours was put, so the resume can take it
+		/// off again. Best effort: a hook that cannot be put never breaks the script.
+		/// </summary>
+		private bool ArmStopHook(LuaFile luaFile)
+		{
+			try
+			{
+				var existing = _debugGetHook.Call(luaFile.Thread);
+				if (existing.Length is not 0 && existing[0] is not null) return false;
+				_debugSetHook.Call(luaFile.Thread, _stopHook, "", 100000);
+				return true;
+			}
+			catch
+			{
+				return false;
+			}
+		}
+
+		private void DisarmStopHook(LuaFile luaFile)
+		{
+			try
+			{
+				_debugSetHook.Call(luaFile.Thread);
+			}
+			catch
+			{
+				// best effort, as arming: a hook left on a yielded thread is taken off at its next resume's end
+			}
 		}
 
 		public static void Print(params object[] outputs)

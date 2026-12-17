@@ -145,6 +145,14 @@ namespace Chimera.Client.GUI
 				{
 					color = Tastudio.Palette.CurrentFrame_InputLog;
 				}
+				// the branch's own lag, as it was made or saved: an edit before it
+				// must not change its colour (upstream 2dbcc1bc, issue 840)
+				else if (branch.Lagged.HasValue)
+				{
+					color = branch.Lagged.Value
+						? Tastudio.Palette.LagZone_InputLog
+						: Tastudio.Palette.GreenZone_InputLog;
+				}
 				else if (record.Lagged.HasValue)
 				{
 					color = record.Lagged.Value
@@ -330,6 +338,7 @@ namespace Chimera.Client.GUI
 			return new()
 			{
 				Frame = Tastudio.Emulator.Frame,
+				Lagged = Movie[Tastudio.Emulator.Frame].Lagged,
 				StateFile = withState ? SaveBranchState(title) : null,
 				InputLog = Movie.GetLogEntries().Clone(),
 				CoreFrameBuffer = MainForm.MakeScreenshotImage(),

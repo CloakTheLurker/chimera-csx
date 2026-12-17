@@ -37,6 +37,16 @@ namespace Chimera.Tests.Client.Common
 
 		public bool IsEncodingVideo => throw new NotImplementedException();
 
+		public bool UnsavedProjectOpen { get; set; }
+
+		public int UnattendedCloses { get; private set; }
+
+		public void BeginUnattendedClose() => UnattendedCloses++;
+
+		public void EndUnattendedClose() { }
+
+		public bool UnattendedCloseActive => false;
+
 		public string BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand)
 			=> throw new NotImplementedException();
 

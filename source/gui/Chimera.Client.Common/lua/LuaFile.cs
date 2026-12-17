@@ -65,8 +65,23 @@ namespace Chimera.Client.Common
 				|| Functions.Any(f => f.Event != NamedLuaFunction.EVENT_TYPE_ENGINESTOP);
 		}
 
+		private volatile bool _stopRequested;
+
+		/// <summary>Whether a stop was asked for, from any thread, including while this script's code runs.</summary>
+		public bool StopRequested => _stopRequested;
+
+		/// <summary>
+		/// Asks for this script to stop, without touching its Lua thread: the host's
+		/// count hook ends code that never waits when it next runs (upstream
+		/// 887968f3). Stop() is the full cleanup, on the host thread, once its code
+		/// has ended. Safe to call from another thread while the script runs.
+		/// </summary>
+		public void RequestStop() => _stopRequested = true;
+
 		public void Stop()
 		{
+			_stopRequested = true;
+
 			if (Thread is null)
 			{
 				return;
@@ -95,6 +110,7 @@ namespace Chimera.Client.Common
 			if (Thread is not null) throw new InvalidOperationException("Cannot start an already started Lua file.");
 
 			Thread = thread;
+			_stopRequested = false;
 			State = RunState.Running;
 			FrameWaiting = false;
 			RunningEventsOnly = false;

@@ -47,6 +47,8 @@ Powering on means closing the machine, which takes its greenzone with it. The gr
 
 An encode started while a Lua script is running loads the state at frame 0 as every other frame does: the script's own call is on the stack that closing the machine would tear down. Upstream does the same while a core's own window holds a frame (issue 610).
 
+Starting an encode unpauses the machine and wakes the scripts that wait for a frame, once, before the first frame is written (upstream 2dbcc1bc, issue 843): a script waiting in `while client.ispaused() do emu.yield() end` wakes there and draws onto every encoded frame from the first, instead of starting a frame late. An encode a script starts itself does not wake them: its own call is on the stack.
+
 ## ffmpeg
 
 ffmpeg ships in the bundle, in `dll/`, put there at build time by `tools/fetch-ffmpeg.sh`. Chimera used to name a version, a URL and a checksum and ask the person to go and fetch it the first time they wanted a video; there is nothing to ask any more.

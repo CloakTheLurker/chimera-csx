@@ -298,10 +298,9 @@ namespace Chimera.Client.GUI
 			 * script's own, and a script that wanted them kept had the API to
 			 * save them - and say so, because a discarded change should never be
 			 * silent. */
-			if (MainForm.ShutdownIsUnattended)
+			if (MainForm.ShutdownIsUnattended || MainForm.UnattendedCloseActive)
 			{
-				Console.Error.WriteLine(
-					"[tastudio] closing unattended with unsaved changes; the project on disk is unchanged");
+				MainForm.BeginUnattendedClose();
 				CurrentTasMovie.ClearChanges();
 				return true;
 			}

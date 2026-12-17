@@ -157,6 +157,35 @@ namespace Chimera.Tests.Client.GUI
 			Assert.IsTrue(macro!.Contains("if (!SaveMacroAs"), "a macro save that did not happen does not stop the quit");
 		}
 
+		/// <summary>
+		/// Starting an encode wakes the scripts that wait for a frame, once, before
+		/// the first frame is written (upstream 2dbcc1bc, issue 843): a script in
+		/// `while client.ispaused() do emu.yield() end` then draws onto every
+		/// encoded frame from frame 0 - and never while a script's own call is on
+		/// the stack starting the encode.
+		/// </summary>
+		[TestMethod]
+		public void StartingAnEncodeWakesFrameWaitingScriptsFirst()
+		{
+			var root = SourceRoot();
+			if (root is null || !Directory.Exists(root))
+			{
+				Assert.Inconclusive("the source tree is not beside this assembly, so the window's source cannot be read");
+				return;
+			}
+
+			var body = BodyOf(File.ReadAllText(Path.Combine(root, "MainForm.Encode.cs")),
+				"public string? BeginVideoEncode(VideoEncodeRequest request)");
+			Assert.IsNotNull(body, "BeginVideoEncode was not found");
+			Assert.IsTrue(body!.Contains("Tools.LuaConsole.ResumeScripts(true)"),
+				"starting an encode does not wake the frame-waiting scripts");
+			Assert.IsTrue(body.IndexOf("UnpauseEmulator()", StringComparison.Ordinal)
+				< body.IndexOf("Tools.LuaConsole.ResumeScripts(true)", StringComparison.Ordinal),
+				"the scripts are woken while the machine is still paused");
+			Assert.IsTrue(body.Contains("!scriptHeld && Tools.Has<LuaConsole>()"),
+				"the wake is not guarded against a script that is itself starting the encode");
+		}
+
 		[TestMethod]
 		public void AScriptsRebootIsNotAsked()
 		{

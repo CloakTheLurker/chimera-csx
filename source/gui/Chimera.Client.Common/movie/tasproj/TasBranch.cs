@@ -35,6 +35,14 @@ namespace Chimera.Client.Common
 		/// byte array - which cannot be more than 2 GiB, and a PS3's state is (issue #84). The
 		/// engine streams the machine to the file and back, so it never has to fit anywhere.
 		/// </summary>
+		/// <summary>
+		/// Whether this branch's own frame was a lag frame as the branch was made
+		/// or as the project was saved, kept so the branch row keeps its colour
+		/// when an edit before it changes what the current movie says there
+		/// (upstream 2dbcc1bc, issue 840); null when neither is known.
+		/// </summary>
+		public bool? Lagged { get; set; }
+
 		public string StateFile { get; set; }
 		public IStringLog InputLog { get; set; }
 		public BitmapBuffer CoreFrameBuffer { get; set; }

@@ -175,6 +175,35 @@ namespace Chimera.Client.GUI
 		/// <summary>See <see cref="IMainFormForTools.ShutdownIsUnattended"/>.</summary>
 		public bool ShutdownIsUnattended { get; private set; }
 
+		private bool _unattendedCloseNoted;
+
+		public bool UnsavedProjectOpen => MovieSession.Movie is ITasMovie tasMovie && tasMovie.IsActive() && tasMovie.Changes;
+
+		/// <summary>
+		/// A script is closing the project with nobody to answer (closerom,
+		/// openproject): for that close, say once that the unsaved work is let go
+		/// unpublished (the project on disk is unchanged) and take the unattended
+		/// branch at its prompts. EndUnattendedClose takes it back when the close
+		/// is over, so a later manual close asks again.
+		/// </summary>
+		public void BeginUnattendedClose()
+		{
+			UnattendedCloseActive = true;
+			if (UnsavedProjectOpen && !_unattendedCloseNoted)
+			{
+				_unattendedCloseNoted = true;
+				Console.Error.WriteLine("[tastudio] closing unattended with unsaved changes; the project on disk is unchanged");
+			}
+		}
+
+		public bool UnattendedCloseActive { get; private set; }
+
+		public void EndUnattendedClose()
+		{
+			UnattendedCloseActive = false;
+			_unattendedCloseNoted = false;
+		}
+
 		public void CloseEmulator(int? exitCode = null)
 		{
 			// asked for through the API - a Lua script, a harness - so there is

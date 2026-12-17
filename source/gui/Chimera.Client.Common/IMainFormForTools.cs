@@ -91,6 +91,12 @@ namespace Chimera.Client.Common
 		/// <summary>Quitting has asked its questions and been answered: tool windows closing now do not ask again.</summary>
 		bool Quitting { get; }
 
+		/// <summary>A script is closing the project unattended right now: say once that unsaved work goes unpublished.</summary>
+		void BeginUnattendedClose();
+
+		/// <summary>Whether a script's unattended close is in progress.</summary>
+		bool UnattendedCloseActive { get; }
+
 		/// <summary>
 		/// Ends the session once the caller's own close has finished: a project and
 		/// its TAStudio are one thing, so closing that window closes the project.

@@ -72,6 +72,19 @@ namespace Chimera.Client.Common
 		/// <remarks>only referenced from <see cref="EmuClientApi"/></remarks>
 		void LoadNullRom();
 
+		/// <summary>Whether a project is open with work not saved to its file.</summary>
+		bool UnsavedProjectOpen { get; }
+
+		/// <summary>
+		/// A script is closing the project unattended (closerom, openproject): says
+		/// once, on standard error, that unsaved work goes unpublished, and takes
+		/// the unattended branch at that close's prompts. EndUnattendedClose ends it.
+		/// </summary>
+		void BeginUnattendedClose();
+
+		/// <summary>Ends the unattended close BeginUnattendedClose began.</summary>
+		void EndUnattendedClose();
+
 		/// <remarks>only referenced from <see cref="ClientLuaLibrary"/></remarks>
 
 		/// <remarks>only referenced from <see cref="EmuClientApi"/></remarks>

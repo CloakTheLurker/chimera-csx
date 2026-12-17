@@ -1332,6 +1332,7 @@ namespace Chimera.Client.GUI
 		{
 			foreach (var file in _openedFiles)
 			{
+				file.RequestStop();
 				file.Stop();
 			}
 			UpdateDialog();
@@ -1757,6 +1758,7 @@ namespace Chimera.Client.GUI
 			_lastScriptUsed = file;
 			if (file.Enabled)
 			{
+				file.RequestStop();
 				file.Stop();
 				Console.WriteLine($"[{WindowTitleStatic}] enabled script {file.Path}");
 			}

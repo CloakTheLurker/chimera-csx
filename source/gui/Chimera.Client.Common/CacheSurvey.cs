@@ -39,6 +39,13 @@ namespace Chimera.Client.Common
 		public string Path { get; init; } = "";
 
 		/// <summary>
+		/// Unsaved work kept straight in a project's recovery folder, by a build
+		/// from before windows had folders of their own: removing the entry
+		/// removes only those files, and the folder only once nothing else is in it.
+		/// </summary>
+		public bool FilesOnly { get; init; }
+
+		/// <summary>
 		/// Where the project this belongs to was last seen, for a project cache
 		/// that was told; "" otherwise, and always "" for the other kinds.
 		/// </summary>
@@ -297,9 +304,8 @@ namespace Chimera.Client.Common
 			// Unsaved work: the open project's journal, and whatever a crashed session left. Its own
 			// kind and its own root, so a lock can hold it by default and removing a greenzone cannot
 			// reach it; in use while any session that owns it is running.
-			foreach (var (dir, label, projectPath, live) in ProjectRecovery.Entries())
+			foreach (var (dir, label, projectPath, live, id, filesOnly) in ProjectRecovery.Entries())
 			{
-				var id = System.IO.Path.GetFileName(dir);
 				var open = openProjectId is { Length: > 0 }
 					&& string.Equals(System.IO.Path.GetFileName(ProjectCache.DirectoryFor(openProjectId)), id, StringComparison.OrdinalIgnoreCase);
 				items.Add(new CacheItem
@@ -308,9 +314,10 @@ namespace Chimera.Client.Common
 					Label = label,
 					Detail = id,
 					Path = dir,
+					FilesOnly = filesOnly,
 					ProjectPath = projectPath,
-					Bytes = SizeOf(dir),
-					LastUsed = TouchedAt(dir),
+					Bytes = SizeOf(dir, filesOnly),
+					LastUsed = TouchedAt(dir, filesOnly),
 					InUse = open || live,
 					Locked = CacheLocks.IsLocked(locks, CacheKind.Recovery, dir),
 				});
@@ -361,7 +368,17 @@ namespace Chimera.Client.Common
 			if (item.InUse) return $"{item.Label} is in use right now.";
 			try
 			{
-				if (Directory.Exists(item.Path)) Directory.Delete(item.Path, recursive: true);
+				if (item.FilesOnly)
+				{
+					// the files straight in the project's folder, and the folder
+					// only once nothing else is in it (upstream a015284d)
+					if (Directory.Exists(item.Path))
+					{
+						foreach (var file in Directory.EnumerateFiles(item.Path)) File.Delete(file);
+						if (!Directory.EnumerateFileSystemEntries(item.Path).Any()) Directory.Delete(item.Path);
+					}
+				}
+				else if (Directory.Exists(item.Path)) Directory.Delete(item.Path, recursive: true);
 				// a lock belongs to the thing it was put on; leaving it behind would
 				// hand its answer to whatever is written at that location next
 				CacheLocks.Forget(item.Path);
@@ -561,11 +578,14 @@ namespace Chimera.Client.Common
 			}
 		}
 
-		private static long SizeOf(string dir)
+		private static long SizeOf(string dir) => SizeOf(dir, filesOnly: false);
+
+		private static long SizeOf(string dir, bool filesOnly)
 		{
 			try
 			{
-				return new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(static f => f.Length);
+				var option = filesOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories;
+				return new DirectoryInfo(dir).EnumerateFiles("*", option).Sum(static f => f.Length);
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{
@@ -573,12 +593,13 @@ namespace Chimera.Client.Common
 			}
 		}
 
-		private static DateTime TouchedAt(string dir)
+		private static DateTime TouchedAt(string dir, bool filesOnly = false)
 		{
 			try
 			{
 				var newest = DateTime.MinValue;
-				foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories))
+				var option = filesOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories;
+				foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", option))
 				{
 					if (f.LastWriteTimeUtc > newest) newest = f.LastWriteTimeUtc;
 				}

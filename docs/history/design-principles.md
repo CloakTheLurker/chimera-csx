@@ -6077,3 +6077,34 @@ inputs, markers, branches and changes not saved are kept. Measured here:
 the engine builds for Linux and Windows with the export gone,
 `RestartAsksTests` passes 4 of 4, and with the branches sentence taken
 back out it fails, then restored.
+
+
+## Each window keeps its own crash copy (user-decided, 2026-12-15, upstream 8954570a, f6cd0d82, a015284d)
+
+With the same project open in two Chimera windows, each keeps its work in
+its own folder, `<pid>-<started>` inside the project's recovery folder, so
+no window writes over another's work - before, a second window kept
+nothing while the first ran, and once the first crashed, the second
+window's next copy replaced its journal and snapshot. At the next open,
+every ended window's folder is rebuilt into a copy of its own among the
+backups; the newest is offered and the question names the others and any
+folder that could not be rebuilt, with why. Whether a window still runs
+is told by its folder's name; a folder whose start could not be read says
+nothing and is left alone. A project file saved after the work was last
+kept no longer decides alone: the work is rebuilt and compared with the
+file (movie, markers, branches), and only when the file already holds
+all of it does the folder go with no copy written and nothing asked. A
+journal that does not read rebuilds on the whole snapshot whatever the
+file times say; with no snapshot either the folder is kept. Work kept
+straight in the project's folder by a build from before windows had
+folders of their own is not read; the cache manager lists it as an entry
+of its own, and removing that entry removes only those files.
+
+Measured here: `ProjectRecoveryTests` passes 11 of 11, including the new
+per-window and already-in-the-file tests (the matches test seen to fail
+with the comparison taken out, then restored), and the witness is 131
+passed and 1 failed, `E:core-working` stopped by the timeout on this
+share as before. The two `TasMovieProjectFormatTests` journal-lock
+failures are this machine's, seen on the unmodified tree in the round
+before. Not proved here: two windows on one project by hand, and work
+kept by an older build in a real folder.

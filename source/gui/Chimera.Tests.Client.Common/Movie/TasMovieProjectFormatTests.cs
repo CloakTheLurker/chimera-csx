@@ -666,13 +666,19 @@ namespace Chimera.Tests.Client.Common.Movie
 			movie.Branches[0].UserText = "safer route";
 			recovery.Tick();
 
-			// the crash: nothing closes, the session's process is gone, and the snapshot is not trusted here
-			var dir = ProjectRecovery.DirectoryFor(movie.Project.Id);
-			ProjectRecovery.WriteSession(dir, new ProjectRecovery.SessionRecord { ProcessId = int.MaxValue, ProcessStartedUtcTicks = 1, ProjectPath = path });
-			File.Delete(Path.Combine(dir, "snapshot.chimeraProject"));
+			// the crash: the journal stops where it is (End unclean, as a crash leaves it), the
+			// session's process is gone, and the snapshot is not trusted here. The window's
+			// folder is renamed for a dead process, as a crashed window's folder is named for
+			// the process that wrote it and no longer runs.
+			recovery.End(clean: false);
+			var root = ProjectRecovery.DirectoryFor(movie.Project.Id);
+			var dir = Path.Combine(root, ProjectRecovery.OwnFolderName());
+			var crashed = Path.Combine(root, "2147483647-1");
+			Directory.Move(dir, crashed);
+			ProjectRecovery.WriteSession(crashed, new ProjectRecovery.SessionRecord { ProcessId = int.MaxValue, ProcessStartedUtcTicks = 1, ProjectPath = path });
+			File.Delete(Path.Combine(crashed, "snapshot.chimeraProject"));
 
-			var leftover = ProjectRecovery.FindUnfinished(movie.Project.Id);
-			Assert.IsNotNull(leftover);
+			var leftover = ProjectRecovery.FindUnfinishedWindows(movie.Project.Id).Single();
 			var copy = ProjectRecovery.BuildRecoveredCopy(leftover, path, Path.Combine(_dir, "Backups"));
 			using var recovered = Chimera.Emulation.Common.Engine.EngineProject.Open(copy);
 			var messages = Enumerable.Range(0, recovered.MarkerCount).Select(recovered.MarkerText).ToArray();
@@ -703,9 +709,10 @@ namespace Chimera.Tests.Client.Common.Movie
 			// the crash: the journal stops where it is and the folder names a process that is gone
 			recovery.End(clean: false);
 			var dir = ProjectRecovery.DirectoryFor(movie.Project.Id);
-			ProjectRecovery.WriteSession(dir, new ProjectRecovery.SessionRecord { ProcessId = int.MaxValue, ProcessStartedUtcTicks = 1, ProjectPath = path });
-			var leftover = ProjectRecovery.FindUnfinished(movie.Project.Id);
-			Assert.IsNotNull(leftover);
+			var crashed = Path.Combine(dir, "2147483647-1");
+			Directory.Move(Path.Combine(dir, ProjectRecovery.OwnFolderName()), crashed);
+			ProjectRecovery.WriteSession(crashed, new ProjectRecovery.SessionRecord { ProcessId = int.MaxValue, ProcessStartedUtcTicks = 1, ProjectPath = path });
+			var leftover = ProjectRecovery.FindUnfinishedWindows(movie.Project.Id).Single();
 			var copy = ProjectRecovery.BuildRecoveredCopy(leftover, path, Path.Combine(_dir, "Backups"));
 			ProjectRecovery.Discard(leftover);
 			Assert.IsFalse(Directory.Exists(dir));

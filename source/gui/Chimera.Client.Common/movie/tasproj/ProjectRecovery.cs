@@ -87,22 +87,77 @@ namespace Chimera.Client.Common
 		/// to die of guest heap corruption, and restoring a state from it killed the process inside the
 		/// GPU driver on every open (docs/design-principles.md, 2026-09-14).
 		/// </summary>
+		/// <summary>
+		/// This window's own folder name inside its project's recovery folder:
+		/// its process id and when that process started, so no window writes over
+		/// another's work (upstream f6cd0d82). A start that could not be read is
+		/// -1, which says nothing of whether the window runs.
+		/// </summary>
+		internal static string OwnFolderName()
+		{
+			int pid;
+			long started;
+			try
+			{
+				using var process = Process.GetCurrentProcess();
+				pid = process.Id;
+				started = StartedTicks(process);
+			}
+			catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+			{
+				pid = Process.GetCurrentProcess().Id;
+				started = -1;
+			}
+			return $"{pid}-{started}";
+		}
+
+		/// <summary>Parses a window folder name; false for a name that is not one, or whose start could not be read.</summary>
+		internal static bool TryParseWindowName(string name, out int pid, out long started)
+		{
+			pid = 0;
+			started = -1;
+			var cut = name.IndexOf('-');
+			if (cut <= 0) return false;
+			if (!int.TryParse(name.Substring(0, cut), out pid)) return false;
+			if (!long.TryParse(name.Substring(cut + 1), out started) || started < 0) return false;
+			return true;
+		}
+
+		private static bool IsRunning(int pid, long started)
+		{
+			try
+			{
+				using var process = Process.GetProcessById(pid);
+				return StartedTicks(process) == started;
+			}
+			catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
+				or System.ComponentModel.Win32Exception or NotSupportedException)
+			{
+				return false;
+			}
+		}
+
 		public static bool LastSessionEndedCleanly(string projectId)
 		{
 			MoveLegacy(projectId);
-			var dir = DirectoryFor(projectId);
+			var root = DirectoryFor(projectId);
 			// the open that recovered the work took the folder away before its boot asked
 			lock (DiscardedUnclean)
 			{
-				if (DiscardedUnclean.Contains(dir)) return false;
+				if (DiscardedUnclean.Any(d => d.Equals(root, StringComparison.Ordinal)
+					|| d.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))) return false;
 			}
-			if (!Directory.Exists(dir)) return true;   // End(clean: true) took it away
-			// Somebody else is working in it. Not a crash, but not a finished
-			// session either - and its history is being written as we look.
-			if (ReadSession(dir) is { } session && IsRunning(session)) return false;
-			// A folder with no work in it is the remains of a clean end whose
-			// delete did not land; FindUnfinishedIn discards those.
-			return FindUnfinishedIn(dir) is null;
+			if (!Directory.Exists(root)) return true;   // End(clean: true) took the folders away
+			// Somebody else is working in one of its windows' folders. Not a crash, but not
+			// a finished session either - and its history is being written as we look.
+			foreach (var dir in Directory.EnumerateDirectories(root))
+			{
+				if (TryParseWindowName(Path.GetFileName(dir), out var pid, out var started) && IsRunning(pid, started)) return false;
+				if (ReadSession(dir) is { } session && IsRunning(session)) return false;
+				if (FindUnfinishedIn(dir) is not null) return false;
+			}
+			// work kept straight in the project folder, by a build from before windows had folders
+			return !File.Exists(Path.Combine(root, SnapshotFile)) && !File.Exists(Path.Combine(root, JournalFile));
 		}
 
 		/// <summary>Where the folder was before it was a cache entry of its own: inside the project's cache.</summary>
@@ -208,9 +263,15 @@ namespace Chimera.Client.Common
 			try
 			{
 				MoveLegacy(projectId);
-				var dir = DirectoryFor(projectId);
-				// this session is the one the next open will ask about
-				lock (DiscardedUnclean) DiscardedUnclean.Remove(dir);
+				var dir = Path.Combine(DirectoryFor(projectId), OwnFolderName());
+				// this session is the one the next open will ask about: every folder of
+				// this project discarded uncleanly in this process is forgotten with it
+				lock (DiscardedUnclean)
+				{
+					var root = DirectoryFor(projectId);
+					DiscardedUnclean.RemoveWhere(d => d.Equals(root, StringComparison.Ordinal)
+						|| d.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+				}
 				Directory.CreateDirectory(dir);
 				WriteSession(dir, SessionRecordOf(movie, projectPath));
 				ProjectRecovery recovery = new(movie, dir) { _projectPath = projectPath };
@@ -295,6 +356,7 @@ namespace Chimera.Client.Common
 				_journaled?.JournalClose(remove: clean);
 				_journaled = null;
 				if (clean && Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+				RemoveProjectFolderIfEmpty(_dir);
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
 			{
@@ -535,13 +597,32 @@ namespace Chimera.Client.Common
 		}
 
 		/// <summary>
-		/// The work a crashed session left for this project, or null: nothing was left, or the process that
-		/// wrote it is still running (another Chimera has this project open right now).
+		/// The work crashed sessions left for this project, newest first: each
+		/// window folder whose process has ended and that holds work. A window
+		/// still running is left alone, as is a folder whose name is not a
+		/// window's (work kept straight in the project folder, by a build from
+		/// before windows had folders, is not read - upstream f6cd0d82).
 		/// </summary>
-		public static Leftover? FindUnfinished(string projectId)
+		public static IReadOnlyList<Leftover> FindUnfinishedWindows(string projectId)
 		{
 			MoveLegacy(projectId);
-			return FindUnfinishedIn(DirectoryFor(projectId));
+			return FindUnfinishedWindowsIn(DirectoryFor(projectId), OwnFolderName());
+		}
+
+		/// <summary>The same, for one recovery root named outright and one window name to skip (tests keep theirs out of the per-user cache).</summary>
+		internal static IReadOnlyList<Leftover> FindUnfinishedWindowsIn(string root, string own)
+		{
+			if (!Directory.Exists(root)) return [ ];
+			var found = new List<Leftover>();
+			foreach (var dir in Directory.EnumerateDirectories(root))
+			{
+				var name = Path.GetFileName(dir);
+				if (name.Equals(own, StringComparison.Ordinal)) continue;
+				if (!TryParseWindowName(name, out var pid, out var started)) continue;
+				if (IsRunning(pid, started)) continue;
+				if (FindUnfinishedIn(dir) is { } leftover) found.Add(leftover);
+			}
+			return found.OrderByDescending(static l => l.LastWorkUtc).ToList();
 		}
 
 		/// <summary>The same, for one recovery folder named outright (tests keep theirs out of the per-user cache).</summary>
@@ -564,12 +645,10 @@ namespace Chimera.Client.Common
 			}
 			// the rest of the project is only complete with the journal that holds the movie:
 			// on its own it is no work to offer. A folder written by an older version has the
-			// whole snapshot, and is read as before (upstream 0effb5f3, issue 746)
-			if (snapshot is null && journal is null)
-			{
-				Discard(dir);
-				return null;
-			}
+			// whole snapshot, and is read as before (upstream 0effb5f3, issue 746). With
+			// neither there is nothing to rebuild on, and the folder is kept, not taken
+			// away (upstream a015284d).
+			if (snapshot is null && journal is null) return null;
 			var last = new[] { snapshot, details, journalOnDisk }.Where(static p => p is not null).Max(static p => File.GetLastWriteTimeUtc(p!));
 			return new Leftover
 			{
@@ -598,6 +677,24 @@ namespace Chimera.Client.Common
 		/// <exception cref="InvalidOperationException">there is nothing to rebuild on, or the project cannot be written</exception>
 		public static string BuildRecoveredCopy(Leftover leftover, string projectPath, string backupDirectory)
 		{
+			using var project = RebuildProject(leftover, projectPath);
+			Directory.CreateDirectory(backupDirectory);
+			var name = string.IsNullOrEmpty(projectPath) ? "project" : Path.GetFileNameWithoutExtension(projectPath);
+			var copy = Path.Combine(backupDirectory,
+				$"{name}.recovered {leftover.LastWorkUtc.ToLocalTime():yyyy-MM-dd HH.mm.ss}.chimeraProject");
+			project.Save(copy);
+			return copy;
+		}
+
+		/// <summary>
+		/// The new-project exports call for one window's leftover work: whether the
+		/// project file already holds every input, marker and branch of it
+		/// (upstream 8954570a). A project file saved afterwards - by another
+		/// window, or copied or synced - may hold that work already; its time
+		/// alone no longer decides. The caller disposes the rebuilt project.
+		/// </summary>
+		internal static EngineProject RebuildProject(Leftover leftover, string projectPath)
+		{
 			EngineMovieLog? journal = null;
 			try
 			{
@@ -614,17 +711,20 @@ namespace Chimera.Client.Common
 					}
 				}
 
-				// the rest of the project is only a base when the journal that completes it reads
+				// the rest of the project is only a base when the journal that completes it reads;
+				// with no journal that reads, the whole snapshot is the base whatever the
+				// file times say - it is the crash's work, compared below, not taken to be
+				// in the project (upstream a015284d)
 				var copyBase = journal is not null && leftover.Details is not null ? leftover.Details : leftover.Snapshot;
 				var basePath = copyBase;
-				if (File.Exists(projectPath)
+				if (journal is not null && File.Exists(projectPath)
 					&& (basePath is null || File.GetLastWriteTimeUtc(projectPath) > File.GetLastWriteTimeUtc(basePath)))
 				{
 					basePath = projectPath;
 				}
 				if (basePath is null) throw new InvalidOperationException("there is no copy of the project to rebuild the work on");
 
-				using var project = EngineProject.Open(basePath);
+				var project = EngineProject.Open(basePath);
 				if (journal is not null)
 				{
 					if (journal.Key is null)
@@ -649,17 +749,60 @@ namespace Chimera.Client.Common
 					ApplyMarkersAndBranches(project, journal.JournalNotes);
 				}
 
-				Directory.CreateDirectory(backupDirectory);
-				var name = string.IsNullOrEmpty(projectPath) ? "project" : Path.GetFileNameWithoutExtension(projectPath);
-				var copy = Path.Combine(backupDirectory,
-					$"{name}.recovered {leftover.LastWorkUtc.ToLocalTime():yyyy-MM-dd HH.mm.ss}.chimeraProject");
-				project.Save(copy);
-				return copy;
+				return project;
 			}
 			finally
 			{
 				journal?.Dispose();
 			}
+		}
+
+		/// <summary>
+		/// Whether what <paramref name="leftover"/> rebuilds to is already in the
+		/// project file: the same movie, markers and branches (upstream 8954570a).
+		/// When it is, there is nothing to offer - the folder goes with no copy
+		/// written and nothing asked.
+		/// </summary>
+		public static bool RebuiltWorkMatchesProject(Leftover leftover, string projectPath)
+		{
+			if (!File.Exists(projectPath)) return false;
+			using var rebuilt = RebuildProject(leftover, projectPath);
+			using var saved = EngineProject.Open(projectPath);
+			return SameWork(rebuilt, saved);
+		}
+
+		/// <summary>A movie as the engine writes it, so two texts of one movie compare equal.</summary>
+		private static string MovieAsWritten(string text)
+		{
+			using EngineMovieLog log = new();
+			return log.Parse(text, out _) ? log.Serialize(crlf: false) : text;
+		}
+
+		/// <summary>Whether two projects hold the same work a person entered: movie, markers, branches.</summary>
+		private static bool SameWork(EngineProject a, EngineProject b)
+		{
+			if (MovieAsWritten(a.LogText) != MovieAsWritten(b.LogText)) return false;
+			if (a.MarkerCount != b.MarkerCount) return false;
+			for (var i = 0; i < a.MarkerCount; i++)
+			{
+				if (a.MarkerFrame(i) != b.MarkerFrame(i) || a.MarkerText(i) != b.MarkerText(i)
+					|| a.MarkerKeepState(i) != b.MarkerKeepState(i)) return false;
+			}
+			if (a.BranchCount != b.BranchCount) return false;
+			for (var i = 0; i < a.BranchCount; i++)
+			{
+				if (a.BranchName(i) != b.BranchName(i) || a.BranchFrame(i) != b.BranchFrame(i)
+					|| MovieAsWritten(a.BranchLogText(i)) != MovieAsWritten(b.BranchLogText(i))
+					|| a.BranchUserdata(i) != b.BranchUserdata(i)
+					|| a.BranchMarkerCount(i) != b.BranchMarkerCount(i)) return false;
+				for (var m = 0; m < a.BranchMarkerCount(i); m++)
+				{
+					if (a.BranchMarkerFrame(i, m) != b.BranchMarkerFrame(i, m)
+						|| a.BranchMarkerText(i, m) != b.BranchMarkerText(i, m)
+						|| a.BranchMarkerKeepState(i, m) != b.BranchMarkerKeepState(i, m)) return false;
+				}
+			}
+			return true;
 		}
 
 		/// <summary>
@@ -759,6 +902,26 @@ namespace Chimera.Client.Common
 			{
 				Console.Error.WriteLine($"[recovery] {ex.Message}");
 			}
+			RemoveProjectFolderIfEmpty(dir);
+		}
+
+		/// <summary>The project's folder too, once no window has work in it (upstream f6cd0d82).</summary>
+		private static void RemoveProjectFolderIfEmpty(string windowDir)
+		{
+			try
+			{
+				var root = Path.GetDirectoryName(windowDir);
+				if (root is not null && Directory.Exists(root)
+					&& root.StartsWith(Root, StringComparison.Ordinal)
+					&& !Directory.EnumerateFileSystemEntries(root).Any())
+				{
+					Directory.Delete(root);
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				Console.Error.WriteLine($"[recovery] {ex.Message}");
+			}
 		}
 
 		/// <summary>A folder from before recovery had a root of its own is moved there, once.</summary>
@@ -778,20 +941,42 @@ namespace Chimera.Client.Common
 			}
 		}
 
-		/// <summary>Every recovery folder, as the cache manager lists it: who it is for, and whether its session is running.</summary>
-		internal static IReadOnlyList<(string Directory, string Label, string ProjectPath, bool Live)> Entries()
+		/// <summary>
+		/// Every recovery folder, as the cache manager lists it: who it is for, and
+		/// whether its session is running. Each window's folder is an entry of its
+		/// own, and work kept straight in a project's folder (by a build from
+		/// before windows had folders) is an entry of its own too - removing that
+		/// entry removes only those files (upstream f6cd0d82, a015284d).
+		/// </summary>
+		internal static IReadOnlyList<(string Directory, string Label, string ProjectPath, bool Live, string ProjectId, bool FilesOnly)> Entries()
 		{
-			List<(string, string, string, bool)> entries = new();
+			List<(string, string, string, bool, string, bool)> entries = new();
 			try
 			{
 				if (!Directory.Exists(Root)) return entries;
-				foreach (var dir in Directory.EnumerateDirectories(Root))
+				foreach (var root in Directory.EnumerateDirectories(Root))
 				{
-					var session = ReadSession(dir);
-					var label = session is { Title.Length: > 0 } ? session.Title
-						: session is { ProjectPath.Length: > 0 } ? Path.GetFileNameWithoutExtension(session.ProjectPath)
-						: Path.GetFileName(dir);
-					entries.Add((dir, label, session?.ProjectPath ?? "", session is not null && IsRunning(session)));
+					var id = Path.GetFileName(root);
+					var top = ReadSession(root);
+					string LabelOf(SessionRecord? session, string fallback)
+						=> session is { Title.Length: > 0 } ? session.Title
+							: session is { ProjectPath.Length: > 0 } ? Path.GetFileNameWithoutExtension(session.ProjectPath)
+							: fallback;
+					var straight = new[] { SnapshotFile, DetailsFile, JournalFile, LegacyJournalFile, SessionFile }
+						.Any(f => File.Exists(Path.Combine(root, f)));
+					if (straight)
+					{
+						entries.Add((root, LabelOf(top, id), top?.ProjectPath ?? "",
+							top is not null && IsRunning(top), id, true));
+					}
+					foreach (var dir in Directory.EnumerateDirectories(root))
+					{
+						var session = ReadSession(dir);
+						var name = Path.GetFileName(dir);
+						var live = session is not null && IsRunning(session)
+							|| TryParseWindowName(name, out var pid, out var started) && IsRunning(pid, started);
+						entries.Add((dir, LabelOf(session, name), session?.ProjectPath ?? "", live, id, false));
+					}
 				}
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

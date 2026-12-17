@@ -1,4 +1,5 @@
-using System.IO;
+﻿using System.IO;
+using System.Linq;
 
 using Chimera.Client.Common;
 using Chimera.Emulation.Common.Engine;
@@ -262,8 +263,8 @@ namespace Chimera.Tests.Client.Common.Movie
 
 		/// <summary>
 		/// The rest of the project on its own is not work: it holds no movie, and only the journal
-		/// that complete it does. A folder with nothing else is the remains of a clean end whose
-		/// removal did not land, and is tidied away (upstream 0effb5f3, issue 746).
+		/// that complete it does. A folder with nothing else offers nothing, and is kept where
+		/// it is rather than taken away (upstream a015284d).
 		/// </summary>
 		[TestMethod]
 		public void TheRestOfTheProjectOnItsOwnIsNotWork()
@@ -278,7 +279,84 @@ namespace Chimera.Tests.Client.Common.Movie
 			CrashedSession(dir, projectPath);
 
 			Assert.IsNull(ProjectRecovery.FindUnfinishedIn(dir), "no movie and no journal: nothing to recover");
-			Assert.IsFalse(Directory.Exists(dir), "and the folder is tidied away");
+			Assert.IsTrue(Directory.Exists(dir), "and the folder is kept, not taken away");
+		}
+
+		/// <summary>
+		/// Every ended window's folder is offered, a running window's is left alone,
+		/// this window's own is skipped, and a name that is not a window's (or whose
+		/// start could not be read) is not Chimera's to read (upstream f6cd0d82).
+		/// </summary>
+		[TestMethod]
+		public void EveryEndedWindowsWorkIsFoundAndARunningWindowsIsLeftAlone()
+		{
+			var projectPath = SaveProject("two windows");
+			var root = Path.Combine(_dir, "Recovery", "someproject");
+			Directory.CreateDirectory(root);
+
+			string EndedWindow(string pid, string journalEntry)
+			{
+				var dir = Path.Combine(root, pid + "-1000");
+				Directory.CreateDirectory(dir);
+				File.Copy(projectPath, Path.Combine(dir, "snapshot.chimeraProject"));
+				ProjectRecovery.WriteSession(dir, new ProjectRecovery.SessionRecord
+				{
+					ProcessId = int.Parse(pid), ProcessStartedUtcTicks = 1000, ProjectPath = projectPath,
+				});
+				var log = new EngineMovieLog();
+				Assert.IsTrue(log.Parse(SavedLog, out _));
+				Assert.IsTrue(log.JournalTo(Path.Combine(dir, "inputs.journal")));
+				log.Add(journalEntry);
+				log.Dispose();
+				return dir;
+			}
+
+			var first = EndedWindow("2147483647", "|A.|");
+			var second = EndedWindow("2147483646", "|.A|");
+			var running = Path.Combine(root, $"{System.Diagnostics.Process.GetCurrentProcess().Id}-{System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks}");
+			Directory.CreateDirectory(running);
+			File.Copy(projectPath, Path.Combine(running, "snapshot.chimeraProject"));
+			var own = Path.Combine(root, "12345-1000");
+			Directory.CreateDirectory(own);
+			File.Copy(projectPath, Path.Combine(own, "snapshot.chimeraProject"));
+			var unreadable = Path.Combine(root, "999--1");
+			Directory.CreateDirectory(unreadable);
+			File.Copy(projectPath, Path.Combine(unreadable, "snapshot.chimeraProject"));
+
+			var found = ProjectRecovery.FindUnfinishedWindowsIn(root, "12345-1000");
+			Assert.AreEqual(2, found.Count, "both ended windows' work, and neither the running one's nor this window's own");
+			Assert.IsTrue(found.Any(l => l.Directory == first) && found.Any(l => l.Directory == second));
+			Assert.IsTrue(Directory.Exists(running), "a running window's folder is left alone");
+		}
+
+		/// <summary>
+		/// A project file saved since the crash may already hold the crashed work:
+		/// rebuilt and compared, it matches, and there is nothing to offer
+		/// (upstream 8954570a). Different work does not match.
+		/// </summary>
+		[TestMethod]
+		public void WorkAlreadyInTheProjectFileMatchesAndIsNotOfferedAgain()
+		{
+			var projectPath = SaveProject("saved since");
+			var dir = RecoveryDirOf(projectPath);
+			File.Copy(projectPath, Path.Combine(dir, "snapshot.chimeraProject"));
+			CrashedSession(dir, projectPath);
+			JournalWorkThenDie(dir, static log => log.Add("|.B|"));
+
+			var withWork = Path.Combine(_dir, "withwork.chimeraProject");
+			using (var project = EngineProject.Open(projectPath))
+			{
+				project.LogText = "[Input]\nLogKey:#P1 A|P1 B|\n|..|\n|A.|\n|.B|\n[/Input]\n";
+				project.Save(withWork);
+			}
+			File.SetLastWriteTimeUtc(withWork, DateTime.UtcNow.AddMinutes(5));
+
+			var leftover = ProjectRecovery.FindUnfinishedIn(dir);
+			Assert.IsNotNull(leftover);
+			Assert.IsTrue(ProjectRecovery.RebuiltWorkMatchesProject(leftover, withWork),
+				"the work the journal rebuilds is already in the saved project");
+			Assert.IsFalse(ProjectRecovery.RebuiltWorkMatchesProject(leftover, projectPath),
+				"the project as last saved, without the journal's frame, does not hold it");
 		}
 
 		[TestMethod]
@@ -288,7 +366,7 @@ namespace Chimera.Tests.Client.Common.Movie
 			var dir = RecoveryDirOf(projectPath);
 			CrashedSession(dir, projectPath);
 			Assert.IsNull(ProjectRecovery.FindUnfinishedIn(dir));
-			Assert.IsFalse(Directory.Exists(dir), "and the empty folder is tidied away");
+			Assert.IsTrue(Directory.Exists(dir), "and the empty folder is kept, not taken away");
 		}
 	}
 }

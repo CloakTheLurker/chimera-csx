@@ -772,73 +772,113 @@ namespace Chimera.Client.GUI
 		}
 
 		/// <summary>
-		/// Offers the work a crashed session left for <paramref name="project"/>. The work is always rebuilt
-		/// into its own file in the backups folder first, so whatever is answered nothing is lost; answering
-		/// yes swaps that content in for the project file's. True when it was swapped in.
+		/// Offers the work crashed sessions left for <paramref name="project"/>. Every ended
+		/// window's work is rebuilt into its own file in the backups folder first, so whatever
+		/// is answered nothing is lost; the newest is offered, and the question names the
+		/// others beside it. A folder whose work the project file already holds goes
+		/// unoffered, with no copy written. True when the offered work was swapped in.
 		/// </summary>
 		private bool OfferRecovery(ref EngineProject project, string path)
 		{
-			ProjectRecovery.Leftover leftover;
+			List<ProjectRecovery.Leftover> leftovers;
 			try
 			{
-				leftover = ProjectRecovery.FindUnfinished(project.Id);
+				leftovers = ProjectRecovery.FindUnfinishedWindows(project.Id).ToList();
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{
 				Console.Error.WriteLine($"[recovery] {ex.Message}");
 				return false;
 			}
-			if (leftover is null) return false;
+			if (leftovers.Count is 0) return false;
 
-			string copy;
-			try
+			var copies = new List<(ProjectRecovery.Leftover Leftover, string Copy)>();
+			var failures = new List<string>();
+			foreach (var leftover in leftovers)
 			{
-				copy = ProjectRecovery.BuildRecoveredCopy(leftover, path, MovieSession.BackupDirectory);
+				try
+				{
+					// saved since, and holds all of it already: nothing to offer,
+					// and no copy is written (upstream 8954570a)
+					if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > leftover.LastWorkUtc
+						&& ProjectRecovery.RebuiltWorkMatchesProject(leftover, path))
+					{
+						ProjectRecovery.Discard(leftover);
+						continue;
+					}
+					var copy = ProjectRecovery.BuildRecoveredCopy(leftover, path, MovieSession.BackupDirectory);
+					copies.Add((leftover, copy));
+					// the copy holds the work now, and the next session starts its own
+					ProjectRecovery.Discard(leftover);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+				{
+					// kept where they are: nothing is thrown away that could not be rebuilt
+					failures.Add($"{leftover.Directory} ({ex.Message})");
+				}
 			}
-			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-			{
-				// kept where they are: nothing is thrown away that could not be rebuilt
-				var why = $"Chimera did not close normally the last time this project was open, but its unsaved work"
-					+ $" could not be rebuilt ({ex.Message}). The recovery files are kept in:\n{leftover.Directory}";
-				if (HeadlessMode.Enabled) Console.Error.WriteLine($"[recovery] {why}");
-				else ShowMessageBox(owner: null, why, "Unsaved work");
-				return false;
-			}
-			// the copy holds the work now, and the next session starts its own
-			ProjectRecovery.Discard(leftover);
+			if (copies.Count is 0 && failures.Count is 0) return false;
+
+			(ProjectRecovery.Leftover Newest, string Copy)? offered = copies.Count is 0
+				? null
+				: copies.OrderByDescending(static c => c.Leftover.LastWorkUtc).First();
+			var others = offered is null ? [ ] : copies.Where(c => c.Copy != offered.Value.Copy).ToList();
 
 			// what ended that session, when Windows let the crash module say (docs/project.md, "Crash notes")
-			var crash = leftover is { ProcessId: not 0, ProcessStartedUtc: { } started }
-				? CrashCapture.NoteFor(leftover.ProcessId, started)
+			var crash = offered is { Newest.ProcessId: not 0, Newest.ProcessStartedUtc: { } started }
+				? CrashCapture.NoteFor(offered.Value.Newest.ProcessId, started)
 				: null;
+
+			var failuresText = failures.Count is 0 ? ""
+				: "\n\nWork that could not be rebuilt, left where it is:\n" + string.Join("\n", failures);
+			var othersText = others.Count is 0 ? ""
+				: "\n\nWork an earlier window of this project left too was rebuilt as:\n"
+					+ string.Join("\n", others.Select(static c => c.Copy));
 
 			if (HeadlessMode.Enabled)
 			{
-				Console.Error.WriteLine($"[recovery] unsaved work from {leftover.LastWorkUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
-					+ $" was rebuilt into {copy}; opening the project as it was last saved"
-					+ (crash is null ? "" : $"; that session was ended by {crash.Summary} ({crash.Path})"));
+				foreach (var (leftover, copy) in copies)
+				{
+					Console.Error.WriteLine($"[recovery] unsaved work from {leftover.LastWorkUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
+						+ $" was rebuilt into {copy}; opening the project as it was last saved"
+						+ (crash is not null && ReferenceEquals(leftover, offered?.Newest) ? $"; that session was ended by {crash.Summary} ({crash.Path})" : ""));
+				}
+				foreach (var failure in failures)
+				{
+					Console.Error.WriteLine($"[recovery] unsaved work could not be rebuilt, and is kept where it is: {failure}");
+				}
 				return false;
 			}
+			if (offered is null)
+			{
+				var why = "Chimera did not close normally the last time this project was open, but its unsaved work"
+					+ $" could not be rebuilt. The recovery files are kept in:\n" + string.Join("\n", failures);
+				ShowMessageBox(owner: null, why, "Unsaved work");
+				return false;
+			}
+			var (newest, offeredCopy) = offered.Value;
 			var open = this.ModalMessageBox2(
 				caption: "Recover unsaved work?",
 				icon: EMsgBoxIcon.Question,
 				text: "Chimera did not close normally the last time this project was open."
 					+ (crash is null ? "" : $" It was ended by {crash.Summary}; what Windows recorded is in:\n{crash.Path}")
-					+ $"\n\nThe work in progress up to {leftover.LastWorkUtc.ToLocalTime():HH:mm:ss} - every input entered, and"
-					+ $" the markers and branches as of the last few seconds - has been kept as:\n{copy}"
+					+ $"\n\nThe work in progress up to {newest.LastWorkUtc.ToLocalTime():HH:mm:ss} - every input entered, and"
+					+ $" the markers and branches as of the last few seconds - has been kept as:\n{offeredCopy}"
+					+ othersText
+					+ failuresText
 					+ "\n\nOpen that work now? It opens unsaved, and saving writes it to this project."
-					+ "\n\nNo opens the project as it was last saved; the recovered copy stays where it is.");
+					+ "\n\nNo opens the project as it was last saved; the recovered copies stay where they are.");
 			if (!open) return false;
 			try
 			{
-				var recoveredProject = EngineProject.Open(copy);
+				var recoveredProject = EngineProject.Open(offeredCopy);
 				project.Dispose();
 				project = recoveredProject;
 				return true;
 			}
 			catch (InvalidOperationException ex)
 			{
-				ShowMessageBox(owner: null, $"The recovered work could not be opened ({ex.Message}); it is kept as:\n{copy}", "Unsaved work");
+				ShowMessageBox(owner: null, $"The recovered work could not be opened ({ex.Message}); it is kept as:\n{offeredCopy}", "Unsaved work");
 				return false;
 			}
 		}

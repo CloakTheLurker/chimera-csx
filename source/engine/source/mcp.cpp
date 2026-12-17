@@ -36,6 +36,17 @@
 extern "C" uint64_t ce_session_serial(const ce_session *s);
 /* session.cpp: the frame the session can tell the machine is on (-1 when it cannot) */
 extern "C" int64_t ce_session_machine_frame(const ce_session *s);
+extern "C" void ce_session_put_on_frame(ce_session *s, int64_t frame);
+
+/* The frame an answer names: the machine's own count where it has one, which
+ * does not lag a frontend's seek the way the session's count can (the same
+ * choice the screenshot answer makes). -1 with no session. */
+static int64_t mcpFrame(const ce_session *s)
+{
+	if (s == nullptr) return -1;
+	const int64_t here = ce_session_machine_frame(s);
+	return here >= 0 ? here : ce_session_frame(s);
+}
 /* project.cpp: 64 bits from the system's random source, 0 when it gives none */
 extern "C" uint64_t ce_system_random64(void);
 
@@ -1246,6 +1257,13 @@ bool McpLink::greetNow(std::string &error)
 	return reach(hold, error);
 }
 
+std::string McpLink::greet()
+{
+	std::unique_lock<std::mutex> hold(lock);
+	std::string error;
+	return reach(hold, error) ? mismatch : std::string();
+}
+
 bool McpLink::takeToolsChanged()
 {
 	std::lock_guard<std::mutex> hold(lock);
@@ -2384,7 +2402,7 @@ McpResult textResult(cJSON *object)
 	return result;
 }
 
-McpResult toolStatus(ce_session *s, const ce_movie_log *log, int64_t frame, const char *hostStatus, bool allowChanges, int64_t wroteMemoryAt,
+McpResult toolStatus(ce_session *s, const ce_movie_log *log, const char *hostStatus, bool allowChanges, int64_t wroteMemoryAt,
 	bool names)
 {
 	/* what the frontend knows (the project's name, whether it is paused)
@@ -2401,7 +2419,7 @@ McpResult toolStatus(ce_session *s, const ce_movie_log *log, int64_t frame, cons
 	{
 		cJSON_AddStringToObject(out, "core", ce_session_core_name(s));
 		cJSON_AddStringToObject(out, "system", ce_session_system_name(s));
-		cJSON_AddNumberToObject(out, "frame", static_cast<double>(frame >= 0 ? frame : ce_session_frame(s)));
+		cJSON_AddNumberToObject(out, "frame", static_cast<double>(mcpFrame(s)));
 		if (log != nullptr) cJSON_AddNumberToObject(out, "movie_length", static_cast<double>(ce_movie_log_count(log)));
 		cJSON *picture = cJSON_CreateObject();
 		cJSON_AddNumberToObject(picture, "width", ce_session_video_width(s));
@@ -2685,7 +2703,7 @@ std::string shotName(const McpShotPlan &plan, size_t n)
 	return name;
 }
 
-McpResult toolScreenshot(ce_session *s, int64_t frame, const cJSON *arguments)
+McpResult toolScreenshot(ce_session *s, const cJSON *arguments)
 {
 	int64_t maxWidth = 0;
 	if (!integerArgument(arguments, "max_width", 32, 4096, 800, maxWidth)) return mcpError("'max_width' must be between 32 and 4096.");
@@ -2771,7 +2789,7 @@ McpResult toolScreenshot(ce_session *s, int64_t frame, const cJSON *arguments)
 		cJSON_AddItemToArray(content, image);
 	}
 	cJSON *facts = cJSON_CreateObject();
-	cJSON_AddNumberToObject(facts, "frame", static_cast<double>(frame >= 0 ? frame : ce_session_frame(s)));
+	cJSON_AddNumberToObject(facts, "frame", static_cast<double>(mcpFrame(s)));
 	if (sendImage)
 	{
 		cJSON_AddNumberToObject(facts, "width", outWidth);
@@ -3528,7 +3546,7 @@ std::string withWatches(Service &sv, ce_session *s, const std::string &text)
 /* Adds "pixels" to an answer that is a JSON object while get_pixels' follow
  * is on (issue 731): the picture of the frame the answer lands on, written as
  * that call asked. Anything else is left as it is. */
-std::string withPixels(Service &sv, ce_session *s, int64_t frame, const std::string &text)
+std::string withPixels(Service &sv, ce_session *s, const std::string &text)
 {
 	if (s == nullptr || !sv.pixelsFollow) return text;
 	cJSON *object = cJSON_Parse(text.c_str());
@@ -3541,8 +3559,7 @@ std::string withPixels(Service &sv, ce_session *s, int64_t frame, const std::str
 	std::string why;
 	/* a host answer's frame: ce_session_frame lags a frontend's seek here, machineFrame does not
 	 * (the same choice step and diff_memory answers make) */
-	const int64_t at = frame >= 0 ? frame : ce_session_machine_frame(s) >= 0 ? ce_session_machine_frame(s) : ce_session_frame(s);
-	if (!mcpPixelsInto(s, at, sv.pixelsAsk, sv.pixelBlock, sv.pixelSequence, pixels, why))
+	if (!mcpPixelsInto(s, ce_session_machine_frame(s) >= 0 ? ce_session_machine_frame(s) : ce_session_frame(s), sv.pixelsAsk, sv.pixelBlock, sv.pixelSequence, pixels, why))
 	{
 		cJSON_Delete(pixels);
 		pixels = cJSON_CreateObject();
@@ -3555,7 +3572,7 @@ std::string withPixels(Service &sv, ce_session *s, int64_t frame, const std::str
 }
 
 /* get_pixels (issue 731) */
-McpResult toolGetPixels(Service &sv, ce_session *s, int64_t frame, const cJSON *arguments)
+McpResult toolGetPixels(Service &sv, ce_session *s, const cJSON *arguments)
 {
 	PixelAsk ask;
 	std::string why;
@@ -3563,7 +3580,7 @@ McpResult toolGetPixels(Service &sv, ce_session *s, int64_t frame, const cJSON *
 	const cJSON *follow = cJSON_GetObjectItemCaseSensitive(arguments, "follow");
 	if (follow != nullptr && !cJSON_IsBool(follow)) return mcpError("'follow' is true or false.");
 	cJSON *out = cJSON_CreateObject();
-	if (!mcpPixelsInto(s, frame >= 0 ? frame : ce_session_frame(s), ask, sv.pixelBlock, sv.pixelSequence, out, why))
+	if (!mcpPixelsInto(s, mcpFrame(s), ask, sv.pixelBlock, sv.pixelSequence, out, why))
 	{
 		cJSON_Delete(out);
 		return mcpError(why);
@@ -3826,7 +3843,7 @@ bool readNamedInput(ce_session *s, const cJSON *item, std::vector<uint8_t> &stat
 /* The most frames press_buttons writes in one step. */
 const int64_t kMostPressFrames = 100000;
 
-bool prepareEdit(ce_session *s, const ce_movie_log *log, bool engineHolds, int64_t frameNow, std::string &tool, std::string &argumentsJson, McpResult &refusal)
+bool prepareEdit(ce_session *s, const ce_movie_log *log, bool engineHolds, std::string &tool, std::string &argumentsJson, McpResult &refusal)
 {
 	auto refuse = [&](const std::string &why)
 	{
@@ -3943,9 +3960,8 @@ bool prepareEdit(ce_session *s, const ce_movie_log *log, bool engineHolds, int64
 		 * last, one step; a button not named keeps what it had. */
 		const size_t buttonCount = static_cast<size_t>(ce_session_button_count(s));
 		const size_t axisCount = static_cast<size_t>(ce_session_axis_count(s));
-		/* the frame the frontend says the machine is on: in the window that is
-		 * TAStudio's, which the session's own count need not be */
-		const int64_t now = frameNow >= 0 ? frameNow : ce_session_frame(s);
+		/* the frame the machine is on */
+		const int64_t now = mcpFrame(s);
 		struct Press { int64_t from, until; std::vector<size_t> buttons; };
 		std::vector<Press> presses;
 		const cJSON *list = cJSON_GetObjectItemCaseSensitive(arguments, "presses");
@@ -4095,7 +4111,7 @@ bool prepareEdit(ce_session *s, const ce_movie_log *log, bool engineHolds, int64
  * as the step the movie's holder plays. Frames past the movie's end are
  * added as empty ones first ("blank" is such a line), so every frame is one
  * the movie reaches. */
-bool prepareCapture(ce_session *s, const ce_movie_log *log, int64_t frameNow, std::string &argumentsJson, McpResult &refusal)
+bool prepareCapture(ce_session *s, const ce_movie_log *log, std::string &argumentsJson, McpResult &refusal)
 {
 	if (s == nullptr || log == nullptr)
 	{
@@ -4129,7 +4145,7 @@ bool prepareCapture(ce_session *s, const ce_movie_log *log, int64_t frameNow, st
 		/* frames are whole: a time in seconds is the frame nearest it */
 		auto frames = [&](double amount) { return static_cast<int64_t>(std::llround(seconds ? amount * framesPerSecond : amount)); };
 		const int64_t step = std::max<int64_t>(1, frames(every->valuedouble));
-		const int64_t now = frameNow >= 0 ? frameNow : ce_session_frame(s);
+		const int64_t now = mcpFrame(s);
 		const int64_t start = now + (first != nullptr ? frames(first->valuedouble) : step);
 		for (int64_t k = 0; k < count; k++) plan.frames.push_back(start + k * step);
 		plan.maxWidth = maxWidth;
@@ -4215,7 +4231,7 @@ bool colourArgument(const cJSON *item, const char *fallback, std::string &out)
 	return true;
 }
 
-bool prepareDraw(ce_session *s, int64_t frameNow, std::string &argumentsJson, McpResult &refusal)
+bool prepareDraw(ce_session *s, std::string &argumentsJson, McpResult &refusal)
 {
 	cJSON *arguments = cJSON_Parse(argumentsJson.c_str());
 	std::string why;
@@ -4336,7 +4352,7 @@ bool prepareDraw(ce_session *s, int64_t frameNow, std::string &argumentsJson, Mc
 	}
 	cJSON_AddBoolToObject(step, "keep", keeps);
 	cJSON_AddBoolToObject(step, "clear", clears);
-	cJSON_AddNumberToObject(step, "frame", static_cast<double>(frameNow >= 0 ? frameNow : s != nullptr ? ce_session_frame(s) : -1));
+	cJSON_AddNumberToObject(step, "frame", static_cast<double>(mcpFrame(s)));
 	argumentsJson = printJson(step);
 	cJSON_Delete(step);
 	return true;
@@ -4749,8 +4765,7 @@ void addLostNote(Service &sv, McpResult &result)
 	sv.lostNote.clear();
 }
 
-/* A tool that writes to the machine, and the note that it did. */
-McpResult runWriteTool(Service &sv, const std::string &tool, ce_session *s, int64_t frame, const cJSON *arguments)
+McpResult runWriteTool(Service &sv, const std::string &tool, ce_session *s, const cJSON *arguments)
 {
 	{
 		/* loads before this write are not about it */
@@ -4763,7 +4778,7 @@ McpResult runWriteTool(Service &sv, const std::string &tool, ce_session *s, int6
 	if (!result.isError)
 	{
 		std::lock_guard<std::mutex> hold(sv.lock);
-		const int64_t at = frame >= 0 ? frame : ce_session_frame(s);
+		const int64_t at = mcpFrame(s);
 		if (sv.wroteMemoryAt < 0) sv.wroteMemoryAt = at;
 		const auto place = std::lower_bound(sv.writeFrames.begin(), sv.writeFrames.end(), at);
 		if (place == sv.writeFrames.end() || *place != at) sv.writeFrames.insert(place, at);
@@ -5158,6 +5173,11 @@ McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
 	/* the machine back as it was: the agent's writes before the try are in that state too */
 	const bool back = ce_session_load_state(s, kept.data(), kept.size()) == 0;
 	ce_session_take_loaded_low(s);
+	/* the load counts the machine a frame behind where it was kept (the state
+	 * is the frame before the one the snapshot was taken on): put both counts
+	 * back on the frame the try started from, so status after the try is the
+	 * status before it */
+	if (back) ce_session_put_on_frame(s, from);
 	cJSON_AddBoolToObject(out, "restored", back);
 	McpResult result = textResult(out);
 	if (!png.empty())
@@ -5176,19 +5196,19 @@ McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
 }
 
 McpResult runEngineTool(Service &sv, const std::string &tool, ce_session *s, const ce_movie_log *log,
-	int64_t frame, const char *hostStatus, const cJSON *arguments)
+	const char *hostStatus, const cJSON *arguments)
 {
 	onMachine(sv, s);
 	if (tool == "status")
 	{
 		/* where there is no window the machine is the agent's own to change */
-		McpResult result = toolStatus(s, log, frame, hostStatus, sv.allowChanges.load() || g_local, sv.wroteMemoryAt,
+		McpResult result = toolStatus(s, log, hostStatus, sv.allowChanges.load() || g_local, sv.wroteMemoryAt,
 			cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(arguments, "controls")));
 		if (s != nullptr && (!sv.watches.empty() || sv.pixelsFollow) && !result.isError)
 		{
 			cJSON *content = cJSON_Parse(result.content.c_str());
 			const cJSON *text = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(content, 0), "text");
-			if (cJSON_IsString(text)) result.content = mcpTextContent(withPixels(sv, s, frame, withWatches(sv, s, text->valuestring)));
+			if (cJSON_IsString(text)) result.content = mcpTextContent(withPixels(sv, s, withWatches(sv, s, text->valuestring)));
 			cJSON_Delete(content);
 		}
 		return result;
@@ -5217,15 +5237,15 @@ McpResult runEngineTool(Service &sv, const std::string &tool, ce_session *s, con
 		if (cJSON_IsString(layers) && std::strcmp(layers->valuestring, "with_lua") == 0)
 			return mcpError("The picture as the window shows it needs the window: without one there is no Lua drawing. "
 				"Without 'layers', screenshot gives the machine's picture.");
-		return toolScreenshot(s, frame, arguments);
+		return toolScreenshot(s, arguments);
 	}
-	if (tool == "get_pixels") return toolGetPixels(sv, s, frame, arguments);
+	if (tool == "get_pixels") return toolGetPixels(sv, s, arguments);
 	if (tool == "list_memory") return toolListMemory(s);
 	if (tool == "read_memory") return toolReadMemory(s, arguments);
 	if (tool == "registers") return toolRegisters(s, arguments);
 	if (tool == "list_properties") return toolListProperties(s, arguments);
 	if (tool == "get_property") return toolGetProperty(s, arguments);
-	if (tool == "write_memory" || tool == "set_property" || tool == "set_register") return runWriteTool(sv, tool, s, frame, arguments);
+	if (tool == "write_memory" || tool == "set_property" || tool == "set_register") return runWriteTool(sv, tool, s, arguments);
 	if (tool == "watch") return toolWatch(sv, s, arguments);
 	if (tool == "list_freezes") return toolListFreezes(s);
 	if (tool == "try_input") return toolTryInput(sv, s, arguments);
@@ -5446,7 +5466,7 @@ McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson
 	if (!found->host)
 	{
 		cJSON *arguments = cJSON_Parse(argumentsJson.c_str());
-		McpResult result = runEngineTool(sv, tool, s, log, -1, hostStatusJson.c_str(), arguments);
+		McpResult result = runEngineTool(sv, tool, s, log, hostStatusJson.c_str(), arguments);
 		cJSON_Delete(arguments);
 		std::lock_guard<std::mutex> hold(sv.lock);
 		lostWrites(sv, s);
@@ -5455,8 +5475,8 @@ McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson
 	}
 	std::string hostTool = tool, hostArguments = argumentsJson;
 	McpResult refusal;
-	if (isEdit(tool) && !prepareEdit(s, log, true, -1, hostTool, hostArguments, refusal)) return refusal;
-	if (tool == "capture_series" && !prepareCapture(s, log, -1, hostArguments, refusal)) return refusal;
+	if (isEdit(tool) && !prepareEdit(s, log, true, hostTool, hostArguments, refusal)) return refusal;
+	if (tool == "capture_series" && !prepareCapture(s, log, hostArguments, refusal)) return refusal;
 	/* what the edit replaces, read before it is made (issue 691) */
 	WaitingCall edit;
 	if (isEdit(tool))
@@ -5477,7 +5497,7 @@ McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson
 	{
 		cJSON *content = cJSON_Parse(result.content.c_str());
 		const cJSON *text = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(content, 0), "text");
-		if (cJSON_IsString(text)) result.content = mcpTextContent(withPixels(sv, s, -1, withWatches(sv, s, text->valuestring)));
+		if (cJSON_IsString(text)) result.content = mcpTextContent(withPixels(sv, s, withWatches(sv, s, text->valuestring)));
 		cJSON_Delete(content);
 	}
 	{
@@ -5712,7 +5732,7 @@ void ce_mcp_on_call(void (*wake)(void *context), void *context)
 	chimera::g_wakeContext = context;
 }
 
-int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, const char *host_status_json,
+int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, const char *host_status_json,
 	uint64_t *id_out, const char **tool_out, const char **arguments_out)
 {
 	static thread_local chimera::ThreadString heldTool, heldArguments;
@@ -5804,17 +5824,17 @@ int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, co
 				/* an edit is checked, and worked out into the step it amounts
 				 * to, before the movie's holder is asked to make it */
 				chimera::McpResult refusal;
-				if (chimera::isEdit(call.tool) && !chimera::prepareEdit(s, log, false, frame, *heldTool, *heldArguments, refusal))
+				if (chimera::isEdit(call.tool) && !chimera::prepareEdit(s, log, false, *heldTool, *heldArguments, refusal))
 				{
 					chimera::finish(sv, call, refusal);
 					continue;
 				}
-				if (call.tool == "capture_series" && !chimera::prepareCapture(s, log, frame, *heldArguments, refusal))
+				if (call.tool == "capture_series" && !chimera::prepareCapture(s, log, *heldArguments, refusal))
 				{
 					chimera::finish(sv, call, refusal);
 					continue;
 				}
-				if (call.tool == "draw" && !chimera::prepareDraw(s, frame, *heldArguments, refusal))
+				if (call.tool == "draw" && !chimera::prepareDraw(s, *heldArguments, refusal))
 				{
 					chimera::finish(sv, call, refusal);
 					continue;
@@ -5844,7 +5864,7 @@ int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, co
 		/* the engine's own tools run without the lock: they only touch the
 		 * machine, which is this thread's */
 		cJSON *arguments = cJSON_Parse(call.arguments.c_str());
-		chimera::McpResult result = chimera::runEngineTool(sv, call.tool, s, log, frame, host_status_json, arguments);
+		chimera::McpResult result = chimera::runEngineTool(sv, call.tool, s, log, host_status_json, arguments);
 		cJSON_Delete(arguments);
 		std::lock_guard<std::mutex> hold(sv.lock);
 		sv.engineTool.clear();
@@ -5888,14 +5908,14 @@ void ce_mcp_answer(ce_session *s, uint64_t id, const char *text, int32_t is_erro
 	{
 		/* the picture as the window shows it is not stopped but let go (issue 808) */
 		answer = std::string("Cancelled by the agent's program; ") + (found->second.tool == "screenshot" ? "no longer waited for" : "stopped")
-			+ " on frame " + std::to_string(s != nullptr ? ce_session_frame(s) : -1) + (answer.empty() ? std::string(".") : ". " + answer);
+			+ " on frame " + std::to_string(mcpFrame(s)) + (answer.empty() ? std::string(".") : ". " + answer);
 		is_error = 1;
 	}
 	/* an edit that went through replaced the input the game's reads were noted
 	 * for, so what was known of its frames is not known any more (issue 691) */
 	if (is_error == 0) chimera::forgetEdit(s, held);
 	if (is_error == 0 && chimera::carriesWatches(held.tool))
-		answer = chimera::withPixels(sv, s, -1, chimera::withWatches(sv, s, answer));
+		answer = chimera::withPixels(sv, s, chimera::withWatches(sv, s, answer));
 	result.content = chimera::mcpTextContent(answer);
 	result.isError = is_error != 0;
 	result = chimera::withPolledResult(s, result, held);

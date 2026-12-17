@@ -20,6 +20,19 @@ Each of these is a way for the packing machine to leak into the output, and each
 
 `mediaCollect` walks the tree and returns that sorted list; every writer takes it already sorted and adds nothing of its own.
 
+**An empty folder is packed** (user-decided, 2026-12-15). A folder with no file
+anywhere below it and no folder inside it, a game's empty SAVE folder for
+example, is in the list as a folder, and each shape writes it as one: a member
+named `SAVE/` with nothing in it in the zip (a directory, `040755`), a folder
+record in the ISO, and a directory entry with its own cluster on the floppy,
+counted when the floppy's room is checked. A folder that holds only empty
+folders is made on the way to them, and a folder that holds only links, which
+are not packed, is empty. Before, such a folder was left out without a word,
+and a game that expects it found an image without it. Only images of folders
+that hold an empty folder change: any other folder packs to the same bytes,
+and so the same SHA1, as before. A folder with no file anywhere in it is still
+refused.
+
 ## The three shapes
 
 **Stored zip (.zip).** No compression, so a core reads a member by seeking to it exactly as it would read the file loose, at the same size on disk as the folder. Zip64 is used per member and only where a member needs it. This writer patches each CRC behind itself by seeking back, so it cannot hash as it writes: it sets `hashing = false` and the digest is taken from the finished file. Hashing bytes that are later overwritten would not be slower, it would be wrong.
@@ -61,6 +74,15 @@ The window (`tools/MediaMakerForm.cs`) chooses, shows and cancels, and decides n
 
 ## The proof
 
-`test_media.cpp` holds what the format promises rather than what the code does: the same tree packs to the same SHA1 after its timestamps, mode bits and read order have all been disturbed; a zip round-trips; a cancel leaves nothing on disk, and a cancel or a full disk (a file size limit, on Linux) leaves the image that was there, in each format; progress is monotonic; an empty folder is refused; a small ISO is read back by a Joliet reader written for the test; the PS3 region table is present for a PS3-shaped tree and absent otherwise; and the FAT12 cases, including what does not fit.
+`test_media.cpp` holds what the format promises rather than what the code does:
+the same tree packs to the same SHA1 after its timestamps, mode bits and read
+order have all been disturbed; a zip round-trips; a cancel leaves nothing on
+disk, and a cancel or a full disk (a file size limit, on Linux) leaves the
+image that was there, in each format; progress is monotonic; a folder with no file in it is refused, and an empty
+folder inside one is packed in each shape while a tree without one keeps its
+SHA1; a small ISO is read
+back by a Joliet reader written for the test; the PS3 region table is present
+for a PS3-shaped tree and absent otherwise; and the FAT12 cases, including what
+does not fit.
 
 `MediaMakerFormTests` holds the window's rules, including a geometric check that no label overlaps a field - the greenzone budgets dialog shipped with exactly that bug and no test of behaviour could have seen it.

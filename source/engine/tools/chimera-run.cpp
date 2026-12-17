@@ -1279,7 +1279,6 @@ int main(int argc, char **argv)
 	 * support files and savedata under their fixed names - the exact mounts
 	 * the frontend makes. Everything hash-verified; refuse on any mismatch
 	 * (this tool has no user to ask). */
-	ce_multifile *multi = nullptr;
 	ce_project *project = nullptr;
 	std::vector<const char *> extraNames;
 	std::vector<const uint8_t *> extraData;
@@ -1314,74 +1313,7 @@ int main(int argc, char **argv)
 	std::string romPathStr = projectMode ? std::string() : romPath;
 	if (romPathStr.size() > 17 &&
 		romPathStr.compare(romPathStr.size() - 17, 17, ".chimeraMultiFile") == 0)
-	{
-		const char *merr = nullptr;
-		multi = ce_multifile_open(romPath, &merr);
-		if (multi == nullptr) return fail(metaPath, merr != nullptr ? merr : "bad descriptor");
-		if (ce_multifile_ok(multi) == 0)
-		{
-			for (int32_t i = 0; i < ce_multifile_count(multi); i++)
-			{
-				if (ce_multifile_status(multi, i) != 0)
-					return fail(metaPath, std::string("multifile: '") + ce_multifile_name(multi, i)
-						+ (ce_multifile_status(multi, i) == 1 ? "' is missing" : "' does not match its recorded hash"));
-			}
-		}
-		/* by path, as a single rom is and as a project's files are: the
-		 * engine reads each from where it lies (see THE PATH below) */
-		const std::string descriptorPath = romPath;
-		const size_t cut = descriptorPath.find_last_of("/\\");
-		const std::string folder = cut == std::string::npos ? std::string() : descriptorPath.substr(0, cut + 1);
-		auto pathOf = [&](int32_t i) -> const char *
-		{
-			extraPathStore.push_back(folder + ce_multifile_name(multi, i));
-			return extraPathStore.back().c_str();
-		};
-		extraPathStore.reserve(static_cast<size_t>(ce_multifile_count(multi)) + 1);
-		int32_t primary = ce_multifile_image_index(multi, 0);
-		romPathStore = pathOf(primary);
-		extraNameStore.push_back("rom.name");
-		extraNameStore.push_back(ce_multifile_name(multi, primary));
-		for (int32_t n = 1; n < ce_multifile_image_count(multi); n++)
-		{
-			extraNameStore.push_back("rom" + std::to_string(n + 1));
-		}
-		// mounts: rom.name first, then rom2..N, then the rest by name
-		size_t store = 0;
-		extraNames.push_back(extraNameStore[store++].c_str());
-		{
-			const std::string &nm = extraNameStore[store++];
-			extraData.push_back(reinterpret_cast<const uint8_t *>(nm.data()));
-			extraLens.push_back(nm.size());
-			extraPaths.push_back(nullptr);
-		}
-		for (int32_t n = 1; n < ce_multifile_image_count(multi); n++)
-		{
-			int32_t idx = ce_multifile_image_index(multi, n);
-			extraNames.push_back(extraNameStore[store++].c_str());
-			extraData.push_back(nullptr);
-			extraLens.push_back(0);
-			extraPaths.push_back(pathOf(idx));
-		}
-		for (int32_t i = 0; i < ce_multifile_count(multi); i++)
-		{
-			const char *role = ce_multifile_role(multi, i);
-			if (std::strcmp(role, "support") == 0)
-			{
-				extraNames.push_back(ce_multifile_name(multi, i));
-				extraData.push_back(nullptr);
-				extraLens.push_back(0);
-				extraPaths.push_back(pathOf(i));
-			}
-			else if (std::strcmp(role, "savedata") == 0)
-			{
-				extraNames.push_back("savedata");
-				extraData.push_back(nullptr);
-				extraLens.push_back(0);
-				extraPaths.push_back(pathOf(i));
-			}
-		}
-	}
+		return fail(metaPath, "a .chimeraMultiFile descriptor is not opened any more: a game of several files is given a project (.chimeraProject) with each file in its slot");
 	else if (!projectMode)
 	{
 		/* THE PATH, not the bytes. The engine mounts a rom from where it lies
@@ -2779,7 +2711,7 @@ int main(int argc, char **argv)
 			uint64_t callId = 0;
 			const char *tool = nullptr, *arguments = nullptr;
 			while (ce_mcp_pending() != 0
-				&& ce_mcp_service(session, ce_session_movie_log(session), -1, "{\"frontend\":\"chimera-run\"}", &callId, &tool, &arguments) != 0)
+				&& ce_mcp_service(session, ce_session_movie_log(session), "{\"frontend\":\"chimera-run\"}", &callId, &tool, &arguments) != 0)
 			{
 				/* "keep_work" is the engine asking, before the agent's first
 				 * change, for the person's work to be kept: there is none here */
@@ -2797,7 +2729,6 @@ int main(int argc, char **argv)
 		for (uint64_t i = 0; i < ce_mcp_log_total(); i++) std::fprintf(stderr, "mcp: %s\n", ce_mcp_log_line(i));
 	}
 	ce_session_free(session);
-	if (multi != nullptr) ce_multifile_free(multi);
 	if (project != nullptr) ce_project_free(project);
 	return 0;
 }

@@ -72,6 +72,19 @@ namespace Chimera.Tests.Client.Common
 			Assert.IsNotNull(row.Compiled, "and when");
 		}
 
+		[TestMethod]
+		public void ObjectsStoredUnderTheChimeraNameCountAsThere()
+		{
+			var dir = Game("AA11", "game.iso", "RPCS3", "v1", "cache/a.obj.gz", "cache/b.obj.gz");
+			foreach (var f in Directory.GetFiles(dir, "*.gz", SearchOption.AllDirectories))
+			{
+				File.Move(f, f + ".chimera");
+			}
+
+			var row = PrecompiledCodeSurvey.Take(Root).Single();
+			Assert.IsTrue(row.Complete, "objects kept under the .chimera name are there");
+		}
+
 		/// <summary>
 		/// The case the old layout could not express: a compile that stopped
 		/// half way leaves objects and no manifest. It must still be listed, or

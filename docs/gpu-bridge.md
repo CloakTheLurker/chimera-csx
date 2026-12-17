@@ -400,6 +400,66 @@ A core and Chimera built on either side of this work together. A core built befo
 
 `CHIMERA_GL_SHADOW_TRACE=1` prints the first 20 shadows and then every power of two, with the buffer, its size, and whether it was filled.
 
+## Answers about the card's progress are settled (user-decided, 2026-12-15)
+
+A renderer may ask how far the graphics card has got and take another path
+when the card is late: wait for a fence or go on, read a query's result now or
+a frame later. What it then keeps in its memory depends on the card and on the
+moment, and two runs of one movie can store different states. The Vulkan
+bridge has answered those questions as if the card had finished everything
+already sent since 2026-10-19 (owner); the OpenGL bridge does the same since
+2026-12-15 (owner):
+
+- **A fence or a query.** Before `glClientWaitSync` with a time limit,
+  `glGetSynciv` of `GL_SYNC_STATUS`, `glGetQueryObject*` or
+  `glGetQueryBufferObject*` of `GL_QUERY_RESULT_AVAILABLE` or
+  `GL_QUERY_RESULT_NO_WAIT`, and `glGetOcclusionQuery*NV` of
+  `GL_PIXEL_COUNT_AVAILABLE_NV`, the bridge waits for the card (`glFinish`). A
+  wait with a time limit then only looks, so it answers
+  `GL_ALREADY_SIGNALED`. A wait without a limit (`GL_TIMEOUT_IGNORED`) is the
+  driver's. Either way "it passed while I waited" (`GL_CONDITION_SATISFIED`)
+  is answered as `GL_ALREADY_SIGNALED`.
+- **The card's memory and clock.** `glGetIntegerv`, `glGetInteger64v`,
+  `glGetFloatv`, `glGetDoublev` and `glGetBooleanv` of
+  NVX_gpu_memory_info's readings answer 4 GiB (in kilobytes, as the extension
+  gives them) for the dedicated, total and free memory and 0 for evictions;
+  ATI_meminfo's three readings answer 4 GiB, 4 GiB, 0 and 0; `GL_TIMESTAMP`
+  answers 0. Every other question goes to the driver.
+- **Not settled:** the results of timer queries (`GL_TIME_ELAPSED`, and
+  `GL_TIMESTAMP` through `glQueryCounter`) are the card's: waiting does not
+  make them the same on every machine.
+
+`CHIMERA_GL_SETTLED=0` turns all of it off. At the end of a session that
+waited, standard error says how many times: `chimera gl: N waits for the card
+in this session, before a question about its progress (CHIMERA_GL_SETTLED)`.
+
+Measured on jaffanator01 on 2026-12-15, on the GeForce GTX 1060 (driver
+580.196.07; not a software renderer), with the published packages:
+frames a second of a movie with nothing pressed, every frame drawn
+(`chimera-run --gpu --render-every-frame`), from the difference between a
+short and a long run, twice each with the waits on and off in turn. Of the cores
+run, only Ruffle asks one of these questions (`glGetSynciv`, once a frame).
+Dolphin waits on its fences without a time limit, which the bridge leaves to
+the driver, and PCSX2 and Azahar asked none (nor did DuckStation and Flycast,
+in runs of about 4,000 frames that were not timed); for those the change
+costs nothing, and their differences are the runs' own.
+
+| Core, renderer, game | Waits a frame | Frames a second, waits on (two passes) | Waits off | Cost |
+|---|---|---|---|---|
+| Ruffle, opengl-hw, a Flash game (mario-combat) | 1 | 209.8, 205.7 | 210.0, 210.0 | 1.1% |
+| Ruffle, opengl-hw, another (nss102) | 1 | 367.4, 370.4 | 376.6, 374.2 | 1.7% |
+| Dolphin, opengl-hw, Pro Rally 2002 | 0 | 48.9, 45.0 | 47.7, 46.4 | none (no wait) |
+| Azahar, opengl-hw, The Legend of Dark Witch | 0 | 206.9, 201.3 | 198.0, 204.8 | none (no wait) |
+| PCSX2, opengl-hw, Street Fighter EX3 | 0 | 257.5, 253.2 | 274.0, 142.9 | none (no wait) |
+
+The machine was shared: 7 other jobs ran beside these runs at the start and
+8 at the end, so the figures are not exact. Two passes of one setting differ
+by up to 8% on the cores that do not wait (and one PCSX2 run was half as
+fast), more than any difference between on and off. Ruffle, the core that waits,
+averaged 1.1% and 1.7% slower with the waits; single passes differed by 0.1
+to 2.4%, about as much as two passes of one setting differ on this shared
+machine.
+
 ## The flight recorder (2026-09-13)
 
 A driver that finds its own state corrupt fast-fails: the process ends inside the GL call, and no trace switch, handler or flush runs after it. The crash that made the rule above (nvoglv64.dll, 0xc0000409, restoring a Ruffle state in a new process) was read from the Windows event log - a module and an offset, and nothing about what the renderer had just asked the driver to do.
@@ -420,7 +480,210 @@ That was not the renderer being slow. What it had drawn was not in the state: a 
 
 ## A state taken by another process (user-decided, 2026-10-24)
 
-After a load the bridge gives the guest a fresh context and, before the guest runs, takes every GL name the guest still holds again, empty, so that no new object gets a number an old call could still reach. It used to know those names only by watching them being made in its own process. A state taken by another process, which is what opening a project again loads, held names the new process had never seen; Dolphin's rebuild deleted a vertex array by its old number, the array another format had just been given, and a screen drew black (chimera#367). A guest built from miniBox's generator now keeps the highest name of each kind it has been given in its own memory (`GL_OP_NAME_MARKS`, miniBox's source/gl/README.md), so every state carries it, and after a load the bridge keeps every number up to those marks from new objects. A core gets this when it is built again; until then it has only the names seen in the process, as before. The core gate test for it is Dolphin's gl:load-in-new-process.
+After a load the bridge gives the guest a fresh context and, before the guest
+runs, takes every GL name the guest still holds again, empty, so that no new
+object gets a number an old call could still reach. It used to know those
+names only by watching them being made in its own process. A state taken by
+another process, which is what opening a project again loads, held names the
+new process had never seen; Dolphin's rebuild deleted a vertex array by its
+old number, the array another format had just been given, and a screen drew
+black (chimera#367). A guest built from miniBox's generator now keeps the
+highest name of each kind it has been given in its own memory
+(`GL_OP_NAME_MARKS`, miniBox's source/gl/README.md), so every state carries
+it, and after a load the bridge keeps every number up to those marks from new
+objects. A core gets this when it is built again; until then it has only the
+names seen in the process, as before. The core gate test for it is Dolphin's
+gl:load-in-new-process.
+
+## Two loads of one state give the core the same names (owner, 2026-12-11)
+
+The turbo states check (`chimera-run --check-turbo-states`,
+docs/porting-a-core.md) plays a movie four times and compares the states of
+the last two runs, each of which starts by loading the same state. On every
+core that draws through the bridge the two states differed, whether or not
+the frames were drawn, so the check could never pass there. Two things made
+them differ, and both are numbers the bridge hands the core after a load:
+
+- **The names of the objects the core makes again.** After a load the
+  bridge took, in the fresh context, every name up to the highest of each
+  kind this process had seen the core hold, or up to the restored state's
+  marks if those were higher. The process's highest included the objects
+  the frames after the state had made, which nothing in the restored machine
+  names, and it grew with every run. So the second load took more names
+  than the first, the core's new objects got higher numbers, and the core
+  kept those numbers in its memory (and the guest kit its marks).
+- **The context id.** It is new on every load, as it must be: it is how a
+  core knows to make its objects again. A core keeps it in its own memory to
+  compare, so every state held a different one.
+
+The owner decided (2026-12-11):
+
+- After a load, the bridge takes the names up to the restored state's own
+  marks, when the guest keeps marks. Every name the restored machine holds
+  is at or below its marks, so a stale call still reaches nothing, and two
+  loads of one state hand out the same names. A guest that keeps no marks
+  (a package built before 2026-10-24) still gets every name the process saw
+  it hold, as before.
+- A core keeps the context id out of its states: the variable it keeps it
+  in is `ECL_INVISIBLE`. After a load the variable then still holds the id
+  from before the load, which is never the new one, so the core still makes
+  its objects again; in a fresh process it holds 0 or the id the process
+  started with, and the core's `StateLoaded()` flag (the frame-0 anchor,
+  above) makes it rebuild. A core whose OpenGL renderer declares
+  `video.rebuildOnStateLoad` false is the exception: its id moves only per
+  session, and the id a state brings back is what tells it the state came
+  from another process.
+- The Vulkan bridge, which had the same problem, does the same. Its handles
+  carry the number of the context they were made in, and a load numbered
+  the new context by how many this process had made, so every handle the
+  core made again differed between two loads. A guest built with miniBox's
+  context mark (`VKB_OP_CONTEXT_MARK`, 2026-12-11) keeps the highest context
+  number of any handle it was given in its own memory, the host raises it as
+  it hands out handles, and after a load the new context is numbered one
+  past the restored state's mark. Every handle in the restored memory names
+  nothing, and two loads of one state give the same handles. A package built
+  before it gets the next number of the process, as before. The core keeps
+  the Vulkan context id (`chimera_vk_context_id`) out of its states the same
+  way.
+
+What was not changed: the context is still new after every load, the id
+still moves on every load, and the names the core holds from before the load
+still name nothing in the new context.
+
+Measured on jaffanator01, in the build container, with software GL and
+Vulkan (llvmpipe and lavapipe, Mesa 25.2.8; no real card): the check's four
+runs of a movie with nothing pressed, `--gpu`.
+
+| | Chimera main, core main | the bridge fixed, core main | Chimera main, id kept out | both |
+|---|---|---|---|---|
+| Azahar, opengl-hw, The Legend of Dark Witch, 1500 frames, at 600, 1000 and 1500 | differs, 54 bytes in 36 places: `g_name_marks`, `g_glContext`, the renderer's names | differs, 8 bytes: `g_glContext` | differs, 46 bytes in 35 places: `g_name_marks`, the renderer's names | the same |
+| PPSSPP, vulkan-hw, pspautotests triangle.prx, 300 frames, at 100, 200 and 300 | differs: `g_vulkanDevice`, the handles, and more (below) | differs in the same places | differs: the handles, and more | differs, only in the more |
+
+The "more" is PPSSPP's own and is not the bridge's: a frame that is drawn
+reads the picture back from the device, and that leaves 1 MiB of memory and
+the guest's heap different from a frame that is not drawn (the software
+renderer passes the check). With both compared runs drawn (a diagnostic
+build of the check, not kept), PPSSPP's states differ in `g_vulkanDevice`
+and in about 110 one-byte places (the handles) with a package built before
+the change, and are the same with both changes.
+
+The changes do not change a machine: with both, Azahar's FCRAM after 1500
+frames, and PPSSPP's RAM after 300, are the same in a straight run, in a run
+with a state history, in a run with one rewind, and in a run that loads, in
+a fresh process, a state stored on the way (frame 1000 and frame 150); and
+the picture after that load is the straight run's (a title screen and a
+triangle, not black).
+
+### The marks grow when a core does not delete its names (user-decided, 2026-12-15)
+
+A core that makes its objects again after a load without first deleting the
+names its restored memory holds gets new names above the marks, so the marks
+rise by about its object count on every load, play and save, and the states
+keep the rise. Every later load takes all of those names again. Measured on
+jaffanator01 on 2026-12-15, on the GeForce GTX 1060 (driver 580.196.07, not a
+software renderer), with the published packages: play to a frame, then 100
+times load the state saved last, play 30 frames drawn, and save. Each load is
+of a state saved after the load before it.
+
+| Core, renderer, game | Grew by, each load | Marks after 100 loads | Taking the names again, a load |
+|---|---|---|---|
+| Azahar, opengl-hw, The Legend of Dark Witch | 2 textures, 1 framebuffer, 1 program | textures 220, programs 112 | 0.06 ms (at most 0.10) |
+| Dolphin, opengl-hw, Pro Rally 2002 | 512 queries, 27 programs, 6 vertex arrays, 2 samplers, 1 buffer | queries 51,200, programs 2,719 | 1.1 ms (at most 3.0) |
+| Ruffle, opengl-hw, a Flash game | 30 programs, 1 buffer | programs 3,015 | 1.0 ms (at most 2.2) |
+| PCSX2, opengl-hw, Street Fighter EX3 | about 215 programs, and textures in steps | programs 21,485, textures 280 | 6.8 ms (at most 13.7) |
+| DuckStation, opengl-hw, Final Fantasy IX | 85 programs, 2 samplers | programs 8,578 | 2.7 ms (at most 5.5) |
+| Flycast, opengl-hw, 240p Test Suite | 32 textures, 1 framebuffer, 1 renderbuffer, 2 programs | textures 3,200 | 0.09 ms (at most 0.17) |
+
+Every one grows; no core's growth stopped within the 100 loads. The cores not
+run (Cemu, RPCS3, Vita3K, xemu, Odin) were not measured.
+
+The owner decided (2026-12-15):
+- **A rule for core authors**: a renderer that makes its objects again after
+  a load deletes the names it held first (docs/porting-a-core.md). In the
+  fresh context those names are the bridge's empty stand-ins; deleting them
+  frees the numbers for the new objects. Each core that grows is fixed in its
+  own repository.
+- **A limit as a safety net.** When a kind's mark is at or above 1,048,576
+  (`1 << 20`) names, the load keeps the old context, as
+  `CHIMERA_GL_SAME_CONTEXT_ON_LOAD` does, and standard error says so once
+  (`chimera gl: the restored machine holds <kind> names up to <n>, at or above
+  the 1048576 a load takes again; ...`). Such a load does not give the same
+  names as another load of the state, and the objects of the frames after
+  the restored one stay in the driver until the session ends. At the rates
+  above Dolphin reaches it after about 2,000 loads, and PCSX2 after about
+  4,900, when taking its programs again would cost about half a second a
+  load. At the session's end standard error says how many loads kept the
+  old context (`chimera gl: <n> loads in this session kept the old context:
+  a name mark was at or above the limit`).
+- **The limit also bounds a mark that is garbage.** `reserveNames` is reached
+  only when every kind's mark is under the limit, so a mark read from a
+  damaged state no longer makes the bridge ask the driver for billions of
+  names: at most 1,048,576 of each of the 12 kinds, of which only programs
+  (up to 64 more than the mark) are real objects. Still unbounded: a test or
+  a program that raises the limit with `ce_gl_name_mark_limit`, and the
+  objects a load that keeps the old context leaves in it, which stay until
+  the session ends.
+- **A shader's name.** Shaders and programs share one set of numbers, and the
+  stand-in `reserveNames` takes for either is an empty program. The driver
+  refuses `glDeleteShader` of a program's name (`GL_INVALID_OPERATION`) and
+  keeps the number taken, so a core that followed the rule for a shader
+  would still see its marks rise. The bridge keeps a list of the stand-ins it
+  took in the context and deletes one as a program whichever delete call
+  names it.
+- **Live-name bitsets for deleted holes (user-decided, 2026-12-16).** Cores
+  that compile temporary shaders and delete them right after linking, or make
+  and delete scratch textures or framebuffers before saving a state, left
+  deleted gaps below `high[kind]`. With only scalar `high[]`, `reserveNames`
+  took those dead gaps as stand-ins again on every load, so a compliant core
+  kept growing. miniBox's `GL_OP_NAME_MARKS` now sends
+  `ChimeraGlNameMarksLive` (backward-compatible via the struct byte size):
+  `NAME_MAKERS` sets live bits and `NAME_DELETERS` clears them and shrinks
+  `high[]` when the highest live name is freed, so `reserveNames` frees dead
+  holes on reload instead of reserving them.
+
+## What the bridge writes into a state is the machine's own (2026-12-12)
+
+With the changes above, two runs of one movie in two processes, both drawing
+every frame, still stored different states: Xenia (Vulkan, Mirror's Edge)
+in 45 bytes, Ruffle (OpenGL) in 4. Every one of those bytes was something of
+the host process that the bridge or the sandbox had put into guest memory:
+
+- **Fence names (OpenGL).** The bridge hands the guest a name for each
+  fence, `generation << 32 | slot + 1`. The generations started from a
+  number taken from the process (so that a name in a state from another
+  process is not a live fence here) and went on counting across loads. Ruffle
+  keeps fence names, so its states differed. Now the guest kit keeps the
+  highest generation it was handed among its marks (`CHIMERA_GL_NAME_SYNC`,
+  miniBox `gl-bridge.h`), and the bridge counts generations from 0 in a new
+  session and from the restored mark after a load, with the slots empty. A
+  name in the restored memory is at or below the mark, so it is never a live
+  fence. A package built before keeps no such mark and gets the old
+  numbering. A core picks this up when its generated GL files are made again
+  against miniBox (for Ruffle, `waterbox/generated`). A core that keeps its
+  context across a load (`video.rebuildOnStateLoad` false) and has a fence
+  still live at the load still gets fence names that depend on the process:
+  the count then goes on from the higher of the mark and the process's own.
+- **Padding the driver wrote (Vulkan).** A structure without handles is
+  filled in by the driver where it lies, in guest memory, and lavapipe fills
+  `VkPhysicalDeviceProperties` by copying a whole structure of its own: its
+  padding held host stack and heap addresses. miniBox's bridge now writes
+  every structure the driver filled in again, member by member, over zeros.
+- **The memory budget (Vulkan).** `VK_EXT_memory_budget` was the driver's
+  reading of the machine's memory, and Xenia's allocator keeps it. miniBox's
+  bridge now answers with the guest's own: what it has allocated and not
+  freed, and the whole heap as its budget.
+- **The sandbox's fault trampoline** (not the bridge's, but found with it).
+  A guest that handles its own faults (Xenia does) runs its handler on its
+  own stack, and the frame the host built there held the host's AVX-512
+  registers and a return address into the host library. The sandbox now
+  clears those registers whenever it passes control to the guest, and the
+  handler returns through a fixed address. See miniBox's
+  `docs/MACHINE-SPEC.md`, "Guest fault forwarding".
+
+After the changes, on jaffanator01 with llvmpipe and lavapipe (no real card),
+two such runs store the same state (Xenia at frame 300, Ruffle at frame
+200), and `chimera-run --gpu --check-turbo-states` passes for both (Xenia at
+300 and 600, Ruffle at 100, 200 and 239).
 
 ## The Vulkan bridge (user-decided, 2026-10-10)
 

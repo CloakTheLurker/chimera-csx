@@ -19,6 +19,7 @@
 #include "file_io.hpp"
 #include "manifest_util.hpp"
 #include "conditions.hpp"
+#include "machine_settings.hpp"
 #include "project_check.hpp"
 #include "sha1.hpp"
 #include "thread_string.hpp"
@@ -1814,3 +1815,122 @@ const char *ce_project_slots_text(ce_project *p, uint64_t *len_out)
 }
 
 } // extern "C"
+
+namespace
+{
+/* keys sorted, no whitespace: the same settings in any order are the same machine */
+cJSON *canonicalJson(const cJSON *item)
+{
+	if (cJSON_IsObject(item))
+	{
+		std::vector<const cJSON *> members;
+		for (const cJSON *c = item->child; c != nullptr; c = c->next) members.push_back(c);
+		std::stable_sort(members.begin(), members.end(), [](const cJSON *a, const cJSON *b) {
+			return std::strcmp(a->string != nullptr ? a->string : "", b->string != nullptr ? b->string : "") < 0;
+		});
+		cJSON *out = cJSON_CreateObject();
+		for (const cJSON *m : members) cJSON_AddItemToObject(out, m->string != nullptr ? m->string : "", canonicalJson(m));
+		return out;
+	}
+	if (cJSON_IsArray(item))
+	{
+		cJSON *out = cJSON_CreateArray();
+		for (const cJSON *c = item->child; c != nullptr; c = c->next) cJSON_AddItemToArray(out, canonicalJson(c));
+		return out;
+	}
+	return cJSON_Duplicate(item, 1);
+}
+
+std::string canonicalJsonText(const char *text)
+{
+	cJSON *parsed = cJSON_Parse(text != nullptr ? text : "");
+	if (parsed == nullptr)
+	{
+		std::string t = text != nullptr ? text : "";
+		while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back()))) t.pop_back();
+		size_t lead = 0;
+		while (lead < t.size() && std::isspace(static_cast<unsigned char>(t[lead]))) lead++;
+		return t.substr(lead);
+	}
+	cJSON *sorted = canonicalJson(parsed);
+	char *printed = cJSON_PrintUnformatted(sorted);
+	std::string out = printed != nullptr ? printed : "";
+	cJSON_free(printed);
+	cJSON_Delete(sorted);
+	cJSON_Delete(parsed);
+	return out;
+}
+
+std::string upperHex(const char *s)
+{
+	std::string out = s != nullptr ? s : "";
+	for (char &c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+	return out;
+}
+
+/* The settings a project leaves out that now start at another value than
+ * before the engine read a setting's "when" and a machine's
+ * "settingOverrides" (design log, 2026-12-15), with their new values as JSON.
+ * Before, a setting left out started at the first declaration's default of
+ * its name, whatever the machine. A setting that no longer reaches the core
+ * because it does not apply to the machine is not counted: that machine does
+ * not read it. Empty for every other project, so those keep their id and
+ * their caches. */
+std::string changedDefaults(const char *configText, uint64_t configLen, const char *settingsText)
+{
+	if (configText == nullptr) return {};
+	cJSON *config = cJSON_ParseWithLength(configText, static_cast<size_t>(configLen));
+	cJSON *recorded = cJSON_Parse(settingsText != nullptr ? settingsText : "");
+	std::string out;
+	if (cJSON_IsObject(config))
+	{
+		cJSON *now = ceMachineDefaults(config, recorded);
+		cJSON *before = ceFirstDeclaredDefaults(config);
+		cJSON *changed = cJSON_CreateObject();
+		const cJSON *v = nullptr;
+		cJSON_ArrayForEach(v, now)
+		{
+			if (cJSON_GetObjectItemCaseSensitive(recorded, v->string) != nullptr) continue;
+			const cJSON *old = cJSON_GetObjectItemCaseSensitive(before, v->string);
+			if (old == nullptr || !cJSON_Compare(old, v, 1)) cJSON_AddItemToObject(changed, v->string, cJSON_Duplicate(v, 1));
+		}
+		if (changed->child != nullptr)
+		{
+			cJSON *sorted = canonicalJson(changed);
+			char *printed = cJSON_PrintUnformatted(sorted);
+			out = printed != nullptr ? printed : "";
+			cJSON_free(printed);
+			cJSON_Delete(sorted);
+		}
+		cJSON_Delete(changed);
+		cJSON_Delete(before);
+		cJSON_Delete(now);
+	}
+	cJSON_Delete(recorded);
+	cJSON_Delete(config);
+	return out;
+}
+} // namespace
+
+extern "C" void ce_project_machine_id(ce_project *p, const char *running_core_sha1, const char *config_json, uint64_t config_len,
+	char *out41)
+{
+	std::string id = "core=" + upperHex(running_core_sha1 != nullptr && *running_core_sha1 != '\0' ? running_core_sha1 : ce_project_core_sha1(p)) + "\n";
+	id += "settings=" + canonicalJsonText(ce_project_settings_text(p, nullptr)) + "\n";
+	if (const std::string changed = changedDefaults(config_json, config_len, ce_project_settings_text(p, nullptr)); !changed.empty())
+		id += "defaults=" + changed + "\n";
+	id += "firmware=" + canonicalJsonText(ce_project_firmware_text(p, nullptr)) + "\n";
+	/* another start for the machine's clock is another machine (issue 366); the
+	 * sandbox's own adds nothing, so a cache made before the choice still matches.
+	 * Since 2026-12-15 the core's start-up code sees the start too, which may
+	 * make another machine than before: a new name, so a cache made by an
+	 * older Chimera for such a project is made again, not loaded. */
+	if (const int64_t clock = ce_project_clock_start(p); clock >= 0 && clock != CE_CLOCK_START_DEFAULT)
+		id += "clock-at-start=" + std::to_string(clock) + "\n";
+	for (int32_t i = 0; i < ce_project_file_count(p); i++)
+	{
+		const char *slot = ce_project_file_slot(p, i);
+		id += "file=" + std::string(slot != nullptr ? slot : "") + ":" + upperHex(ce_project_file_sha1(p, i)) + "\n";
+	}
+	ce_sha1_hex(reinterpret_cast<const uint8_t *>(id.data()), id.size(), out41);
+}

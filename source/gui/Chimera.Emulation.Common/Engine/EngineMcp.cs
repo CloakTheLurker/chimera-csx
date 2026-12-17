@@ -129,14 +129,13 @@ namespace Chimera.Emulation.Common.Engine
 		/// </summary>
 		/// <param name="session">the open machine's handle, or zero</param>
 		/// <param name="log">the movie's input log handle, or zero</param>
-		/// <param name="frame">the frame the machine is on, or -1 to let the engine say</param>
 		/// <param name="hostStatusJson">a JSON object of what only the frontend knows, for the status tool</param>
-		public static bool Service(IntPtr session, IntPtr log, long frame, string? hostStatusJson,
+		public static bool Service(IntPtr session, IntPtr log, string? hostStatusJson,
 			out ulong id, out string tool, out string arguments)
 		{
 			id = 0;
 			IntPtr toolPtr = IntPtr.Zero, argumentsPtr = IntPtr.Zero;
-			var handed = ChimeraEngine.Instance.ce_mcp_service(session, log, frame, hostStatusJson, ref id, ref toolPtr, ref argumentsPtr) is not 0;
+			var handed = ChimeraEngine.Instance.ce_mcp_service(session, log, hostStatusJson, ref id, ref toolPtr, ref argumentsPtr) is not 0;
 			tool = handed ? ChimeraEngine.PtrToStringUtf8(toolPtr) ?? "" : "";
 			arguments = handed ? ChimeraEngine.PtrToStringUtf8(argumentsPtr) ?? "{}" : "{}";
 			return handed;

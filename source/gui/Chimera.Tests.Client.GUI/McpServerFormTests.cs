@@ -196,7 +196,7 @@ namespace Chimera.Tests.Client.GUI
 					while (watch.ElapsedMilliseconds < timeoutMs)
 					{
 						if (lines.TryTake(out var line, 5)) return line;
-						while (EngineMcp.Pending && EngineMcp.Service(System.IntPtr.Zero, System.IntPtr.Zero, -1, "{\"project\":\"the ui test\"}",
+						while (EngineMcp.Pending && EngineMcp.Service(System.IntPtr.Zero, System.IntPtr.Zero, "{\"project\":\"the ui test\"}",
 							out var id, out var tool, out var arguments))
 						{
 							var text = McpHostTools.Run(null, null, tool, arguments, out var isError);
@@ -321,7 +321,7 @@ namespace Chimera.Tests.Client.GUI
 					while (!reply.IsCompleted && watch.ElapsedMilliseconds < 20000)
 					{
 						// what MainForm does once per pass of its loop
-						while (EngineMcp.Pending && EngineMcp.Service(System.IntPtr.Zero, System.IntPtr.Zero, -1, "{\"project\":\"the ui test\"}",
+						while (EngineMcp.Pending && EngineMcp.Service(System.IntPtr.Zero, System.IntPtr.Zero, "{\"project\":\"the ui test\"}",
 							out var id, out var tool, out var arguments))
 						{
 							var text = McpHostTools.Run(null, null, tool, arguments, out var isError);

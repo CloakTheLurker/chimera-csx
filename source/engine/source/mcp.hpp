@@ -300,6 +300,7 @@ public:
 	 * person lets it use (issue 732). False, with why, when no window
 	 * answers; the list is this program's own then. */
 	bool greetNow(std::string &error);
+	std::string greet();
 	/* The tools the connected window lists, as JSON, or "" when none is
 	 * connected: what it runs, which may be fewer than this program's own -
 	 * a person turned some off - and may hold ones this program does not know

@@ -587,6 +587,12 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_gl_description();
 
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_gl_renderer();
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_gl_version();
+
 		/// <summary>the GPU bridge's flight recorder, for the crash module to read out of a dead process (docs/gpu-bridge.md)</summary>
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_gl_flight_recorder(out uint bytes);
@@ -715,7 +721,7 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract void ce_mcp_on_call(IntPtr wake, IntPtr context);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
-		public abstract int ce_mcp_service(IntPtr session, IntPtr log, long frame, string? hostStatusJson,
+		public abstract int ce_mcp_service(IntPtr session, IntPtr log, string? hostStatusJson,
 			ref ulong idOut, ref IntPtr toolOut, ref IntPtr argumentsOut);
 
 		[ChimeraImport(CallingConvention.Cdecl)]

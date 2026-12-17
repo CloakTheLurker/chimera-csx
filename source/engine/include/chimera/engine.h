@@ -551,6 +551,23 @@ CE_API const char *ce_settings_evaluate(
 	const char *settings_json, uint64_t settings_len,
 	uint64_t *len_out);
 
+/* The settings a core starts with (docs/project.md, "One core, several
+ * machines"). config_json is the package's whole waterbox.config and
+ * settings_json the settings a project records (a JSON object; NULL or ""
+ * for none). The machine setting's value chooses the machine (a machine
+ * whose "when" holds it, else one whose "id" is it when it has no "when",
+ * else the first). Every setting that applies to that machine is there once,
+ * at the machine's default: a declaration with a "when" list applies only to
+ * the machines it names, and a machine's "settingOverrides" default comes
+ * before the declaration's. The given settings go over them, a name the
+ * package no longer declares included. Returns the JSON object
+ * (thread-local; invalidated by the next call), or NULL when either text is
+ * not a JSON object. */
+CE_API const char *ce_package_settings(
+	const char *config_json, uint64_t config_len,
+	const char *settings_json, uint64_t settings_len,
+	uint64_t *len_out);
+
 /* And gating the SLOTS themselves, within the file form (docs/project.md):
  * a slot in file_slots.json may carry "exposedWhen" over the CURRENT slot
  * map, so filling one slot can make another unavailable (a Famicom disk
@@ -574,67 +591,6 @@ CE_API const char *ce_slots_evaluate(
 CE_API const char *ce_cue_references(
 	const char *cue_bytes, uint64_t cue_len,
 	uint64_t *len_out);
-
-/* ---- multi-file games ----
- *
- * A .chimeraMultiFile descriptor names the files a game is made of: bare
- * names (every file lives in the descriptor's own folder), each with the
- * SHA1 recorded at creation, in an order that matters (images load as rom,
- * rom2..romN - which IS the disc/floppy swap order). Roles: "image" (an
- * ordered, mountable, swappable item), "support" (present and hashed, but
- * only referenced by another file - a cue's bin), "savedata" (at most one:
- * a previously exported save, mounted under the fixed name "savedata" for
- * the core to consume). The engine owns the format: parsing, the rules,
- * hashing, the canonical movie line.
- *
- * ce_multifile_open enforces the STRUCTURAL rules (valid JSON, bare unique
- * names, known roles, at least one image, at most one savedata, and cue
- * closure: every file a listed cue references must itself be listed) and
- * loads + hashes the files. A missing or hash-mismatched file does NOT fail
- * the open: per-file status lets the caller refuse or knowingly proceed -
- * the movie line always records what was ACTUALLY loaded. */
-typedef struct ce_multifile ce_multifile;
-
-/* NULL with *error_out (static per-thread) on structural failure. */
-CE_API ce_multifile *ce_multifile_open(const char *descriptor_path, const char **error_out);
-CE_API void ce_multifile_free(ce_multifile *m);
-
-CE_API int32_t ce_multifile_count(const ce_multifile *m);
-CE_API const char *ce_multifile_name(const ce_multifile *m, int32_t index);
-CE_API const char *ce_multifile_role(const ce_multifile *m, int32_t index);
-/* the descriptor's recorded hash (40 uppercase hex) */
-CE_API const char *ce_multifile_sha1(const ce_multifile *m, int32_t index);
-/* the hash of the bytes actually on disk; "" while the file is missing */
-CE_API const char *ce_multifile_actual_sha1(const ce_multifile *m, int32_t index);
-/* 0 = ok, 1 = missing, 2 = hash mismatch */
-CE_API int32_t ce_multifile_status(const ce_multifile *m, int32_t index);
-/* 1 when every file is present with a matching hash */
-CE_API int32_t ce_multifile_ok(const ce_multifile *m);
-/* the loaded bytes (NULL while missing); borrowed, live as long as m */
-CE_API const uint8_t *ce_multifile_data(const ce_multifile *m, int32_t index, uint64_t *len_out);
-
-CE_API int32_t ce_multifile_image_count(const ce_multifile *m);
-/* entry index of the nth image (0-based), -1 out of range */
-CE_API int32_t ce_multifile_image_index(const ce_multifile *m, int32_t nth);
-/* entry index of the savedata file, -1 when the descriptor has none */
-CE_API int32_t ce_multifile_savedata_index(const ce_multifile *m);
-
-/* The canonical movie line ("GameFiles" in a movie header): the entries in
- * descriptor order as name=SHA1 (images) or name=SHA1:role (the rest),
- * space-joined, with '%', '=', ':' and bytes outside 0x21..0x7E percent-
- * encoded in names. The hashes are the ACTUAL ones - a movie records what
- * was loaded, not what the descriptor claimed. NULL while any file is
- * missing. Borrowed; invalidated by ce_multifile_free. */
-CE_API const char *ce_multifile_record_line(const ce_multifile *m, uint64_t *len_out);
-
-/* Creation: names (bare, in order) + parallel roles; the files must already
- * sit in the descriptor's folder. Hashes them, enforces every structural
- * rule (including cue closure), writes the descriptor JSON. 0 on success,
- * nonzero with *error_out (static per-thread) otherwise. */
-CE_API int32_t ce_multifile_save(
-	const char *descriptor_path,
-	const char *const *names, const char *const *roles, int32_t count,
-	const char **error_out);
 
 /* ---- the project ----
  *
@@ -754,6 +710,23 @@ CE_API const char *ce_project_tastudio_text(ce_project *p, uint64_t *len_out);
 CE_API int32_t ce_project_set_tastudio_text(ce_project *p, const char *json, const char **error_out);
 CE_API const char *ce_project_firmware_text(ce_project *p, uint64_t *len_out);
 CE_API int32_t ce_project_set_firmware_text(ce_project *p, const char *json, const char **error_out);
+
+/* Which machine a project makes, as the SHA-1 (40 hex digits) of the core
+ * build that runs it, its settings and firmware (keys in order, so the same
+ * settings written in another order are the same machine) and each file's
+ * slot and hash (its name is not its identity). A state is the memory of one
+ * exact machine; what a frontend keeps beside a project - branch states, the
+ * greenzone - is checked against this before it reaches the sandbox, which
+ * checks only the core binary (issue #63). running_core_sha1 is the package
+ * that will run, which can differ from the one the project pins; NULL or ""
+ * takes the pin. config_json is that package's waterbox.config (NULL for
+ * none): a setting the project leaves out, whose value the machine starts
+ * with changed when the engine began to read a setting's "when" and a
+ * machine's "settingOverrides" (design log, 2026-12-15), adds a line, so
+ * states made with the old value are made again rather than loaded into
+ * another machine. Every other project keeps its id. */
+CE_API void ce_project_machine_id(ce_project *p, const char *running_core_sha1,
+	const char *config_json, uint64_t config_len, char *out41);
 
 /* The input log lump, exactly what ce_movie_log_parse/_serialize exchange
  * (LogKey line + entries). "" for a project with no frames yet. */
@@ -1109,6 +1082,8 @@ CE_API int32_t ce_gl_available(void);
  * movie header and for saying which GPU a recording was made on. Empty when
  * there is none. */
 CE_API const char *ce_gl_description(void);
+CE_API const char *ce_gl_renderer(void);
+CE_API const char *ce_gl_version(void);
 
 /* Give the current-context slot back to whoever had it.
  *
@@ -1176,6 +1151,24 @@ CE_API const char *ce_cache_dir_get(void);
 /* Objects stored into and fetched from the cache by this session's core. */
 CE_API uint64_t ce_session_cache_stored(const ce_session *s);
 CE_API uint64_t ce_session_cache_fetched(const ce_session *s);
+/* Each object the cache keeps is under the name the core gave with ".chimera"
+ * after it, and ends with a small trailer: its length and a CRC-32C of its
+ * bytes. The size a core asks for, and the bytes it fetches, are given only
+ * for an object whose every byte matches; a file cut short, overwritten or
+ * changed counts as not kept, so the core compiles that object again, and
+ * the first such file is said on standard error. A file under the core's own
+ * name was stored before the trailer, and is taken whole and unchecked, as
+ * before (docs/compile-cache.md). */
+/* The SHA1 of the object kept under a name (the path of the name the core
+ * gave, in a cache directory), without its trailer: what the "[cache]
+ * stored" lines and a game's manifest.json name. Read a megabyte at a time
+ * and remembered by the file's identity, as ce_sha1_file's are; a remembered
+ * answer is given without reading the object again, so a module damaged in
+ * place since, keeping its identity, may still answer here (the fetch checks
+ * it before a core gets it). 1 with
+ * out_hex set (40 hex digits and a NUL), 0 when there is no such object,
+ * it cannot be read, or its bytes do not match its trailer. */
+CE_API int32_t ce_cache_object_sha1(const char *path, char out_hex[41]);
 
 /* ---------------------------------------------------------------------------
  * Precompile sessions. A core that can fill its compile cache without running
@@ -2508,8 +2501,8 @@ CE_API int32_t ce_mcp_pending(void);
 CE_API void ce_mcp_on_call(void (*wake)(void *context), void *context);
 /* Runs the waiting calls, on the thread that runs the machine. `s` is the
  * open machine and `log` its movie's input, either NULL when there is none.
- * `frame` is the frame the machine is on as the frontend counts it, or -1 to
- * use ce_session_frame. `host_status_json`, when given, is a JSON object of
+ * The frame a tool counts from is the session's own, ce_session_frame.
+ * `host_status_json`, when given, is a JSON object of
  * what only the frontend knows (the project's title, whether it is paused);
  * the status tool adds its own facts to it.
  * Returns 0 when nothing waits any more, or 1 with a call for the frontend:
@@ -2517,7 +2510,7 @@ CE_API void ce_mcp_on_call(void (*wake)(void *context), void *context);
  * object. Both strings are borrowed until this thread's next call. The id is
  * the engine's own, never given to another call, not the number the agent's
  * program gave the call (issue 808). */
-CE_API int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, int64_t frame, const char *host_status_json,
+CE_API int32_t ce_mcp_service(ce_session *s, const ce_movie_log *log, const char *host_status_json,
 	uint64_t *id_out, const char **tool_out, const char **arguments_out);
 /* The frontend's answer to a call ce_mcp_service handed it: text for the
  * agent (JSON by convention), and whether it is a refusal. An id that is not

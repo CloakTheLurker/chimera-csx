@@ -548,12 +548,11 @@ namespace Chimera.Client.GUI
 				movie = MovieSession.Movie;
 				active = movie.IsActive();
 				var log = active && movie.GetLogEntries() is EngineStringLog entries ? entries.Engine.Handle : IntPtr.Zero;
-				var frame = Emulator.IsNull() ? -1 : Emulator.Frame;
 				EngineMcp.SetCoresFolders(CorePackageDiscovery.SearchPaths(Config));
 				// the agent's freeze and unfreeze change the engine's list: the Cheats window's
 				// is read back from it, so the person sees them and a restart keeps them (issue 571)
 				var frozeBefore = session != IntPtr.Zero ? EngineMcp.FreezeChanges(session) : 0;
-				var served = EngineMcp.Service(session, log, frame, McpHostStatus(), out var id, out var tool, out var arguments);
+				var served = EngineMcp.Service(session, log, McpHostStatus(), out var id, out var tool, out var arguments);
 				if (session != IntPtr.Zero && McpSession == session && EngineMcp.FreezeChanges(session) != frozeBefore)
 				{
 					ReadFreezesFromEngine(session);

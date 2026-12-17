@@ -348,7 +348,7 @@ chimera::McpResult callThroughServer(chimera::McpLink &link, const char *tool, c
 	{
 		uint64_t id = 0;
 		const char *name = nullptr, *args = nullptr;
-		if (ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, -1, "{\"project\":\"the test\"}", &id, &name, &args) != 0)
+		if (ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, "{\"project\":\"the test\"}", &id, &name, &args) != 0)
 		{
 			if (hostTool != nullptr) *hostTool += std::string(hostTool->empty() ? "" : " | ") + name + " " + args;
 			if (std::strcmp(name, "keep_work") == 0) ce_mcp_answer(nullptr, id, refuseToKeep ? "the disk is full" : "branch 3", refuseToKeep ? 1 : 0);
@@ -574,7 +574,7 @@ void theBuilds()
 	{
 		uint64_t id = 0;
 		const char *name = nullptr, *args = nullptr;
-		if (ce_mcp_pending() != 0) ce_mcp_service(nullptr, nullptr, -1, "{}", &id, &name, &args);
+		if (ce_mcp_pending() != 0) ce_mcp_service(nullptr, nullptr, "{}", &id, &name, &args);
 		if (old.wait(5, line) == PipeEvent::Line && has(line, "\"id\":1") && has(line, "\"content\"")) answer = line;
 	}
 	std::printf("an old chimera-mcp is told: %s\n", answer.c_str());
@@ -676,6 +676,105 @@ void theListing()
 void toolsTurnedOff()
 {
 	const char *error = nullptr;
+	/* as a person turning them off in the window leaves them: the off list
+	 * is the process's, set before this program starts */
+	ce_mcp_tools_off("run_lua, trace_cpu");
+	assert(ce_mcp_start(&error) == 1);
+	chimera::McpLink link;
+	chimera::mcpSetWindowListing([&link] { return link.windowTools(); }, [&link] {
+			link.setClient("Test Agent 3.1");
+			std::string greetError;
+			link.greetNow(greetError);
+			return link.mismatchNote();
+		});
+	const chimera::McpExecutor execute = [&](const std::string &tool, const std::string &arguments) { return link.call(tool, arguments); };
+	/* as chimera-mcp does: what it writes to the agent's program, and the
+	 * list's change told at once */
+	std::mutex writtenLock;
+	std::vector<std::string> written;
+	{
+		chimera::McpServer server([&](const std::string &tool, const std::string &arguments, const std::atomic<bool> &cancelled) {
+			return link.call(tool, arguments, &cancelled);
+		}, [&](const std::string &line) {
+			std::lock_guard<std::mutex> hold(writtenLock);
+			written.push_back(line);
+		}, nullptr);
+		std::string client;
+		std::string said = chimera::mcpHandleLine(
+			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}", execute, &client);
+		assert(has(said, "\"listChanged\":true") && !has(said, "WARNING"));
+		/* the window's list is not this program's: the agent's program is to ask again.
+		 * This fork's link takes the listing on its own thread after the greeting,
+		 * so the change is waited for rather than read at once. */
+		bool listed = false;
+		for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5); !listed && std::chrono::steady_clock::now() < until;)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			listed = link.takeToolsChanged();
+		}
+		assert(listed);
+		link.onToolsChanged([&] {
+			if (link.takeToolsChanged()) server.send("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}");
+		});
+		said = chimera::mcpHandleLine("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", execute, &client);
+		assert(has(said, "\"status\"") && has(said, "\"lua_console\"") && !has(said, "\"run_lua\"") && !has(said, "\"trace_cpu\""));
+
+		/* a call of a tool that is off: refused, with where to turn it on */
+		std::string hostTool;
+		chimera::McpResult result = callThroughServer(link, "run_lua", "{\"code\":\"return 1\"}", "{}", &hostTool);
+		assert(result.isError && has(textOf(result), "'run_lua' is turned off") && has(textOf(result), "Tools > MCP Server... > Choose Tools..."));
+		assert(hostTool.empty());
+		/* the same through the protocol, as the agent's program sees it: a tool's error */
+		std::atomic<bool> done{ false };
+		std::thread agent([&] {
+			said = chimera::mcpHandleLine(
+				"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"trace_cpu\",\"arguments\":{}}}", execute, &client);
+			done = true;
+		});
+		for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10); !done.load() && std::chrono::steady_clock::now() < until;)
+		{
+			uint64_t id = 0;
+			const char *name = nullptr, *args = nullptr;
+			if (ce_mcp_pending() != 0) ce_mcp_service(nullptr, nullptr, "{}", &id, &name, &args);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		agent.join();
+		assert(has(said, "\"isError\":true") && has(said, "'trace_cpu' is turned off"));
+		/* the others still run */
+		result = callThroughServer(link, "status", "{}");
+		assert(!result.isError);
+
+		/* turned on while the agent is connected: the list comes again and the agent's program is told */
+		ce_mcp_tools_off("trace_cpu");
+		bool told = false;
+		for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5); !told && std::chrono::steady_clock::now() < until;)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			std::lock_guard<std::mutex> hold(writtenLock);
+			for (const std::string &line : written) told = told || has(line, "notifications/tools/list_changed");
+		}
+		assert(told);
+		said = chimera::mcpHandleLine("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/list\"}", execute, &client);
+		assert(has(said, "\"run_lua\"") && !has(said, "\"trace_cpu\""));
+		/* the same list again changes nothing, and tells nothing */
+		{
+			std::lock_guard<std::mutex> hold(writtenLock);
+			written.clear();
+		}
+		ce_mcp_tools_off("trace_cpu,");
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		{
+			std::lock_guard<std::mutex> hold(writtenLock);
+			assert(written.empty());
+		}
+		link.onToolsChanged(nullptr);
+	}
+	bool logged = false;
+	for (uint64_t i = 0; i < ce_mcp_log_total(); i++)
+		if (has(ce_mcp_log_line(i), "the agent may use")) logged = true;
+	assert(logged);
+	chimera::mcpSetWindowListing(nullptr, nullptr);
+	ce_mcp_tools_off(nullptr);
 	ce_mcp_stop();
 	assert(ce_mcp_start(&error) == 1);
 	{
@@ -683,8 +782,17 @@ void toolsTurnedOff()
 		link.setClient("Test Agent 3.1");
 		/* the greeting carries the window's list: every tool the engine runs
 		 * for a window, and none of those for where there is no window */
-		chimera::McpResult result = callThroughServer(link, "status", "{}");
-		assert(!result.isError);
+		/* the last block's client leaves on its own thread: this program is
+		 * told another agent is connected until the leaving is seen */
+		chimera::McpResult result;
+		bool up = false;
+		for (auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10); !up && std::chrono::steady_clock::now() < until;)
+		{
+			result = callThroughServer(link, "status", "{}");
+			up = !result.isError;
+			if (!up) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		assert(up);
 		const std::string before = link.windowTools();
 		assert(has(before, "\"name\":\"status\"") && has(before, "\"name\":\"read_memory\""));
 		assert(!has(before, "open_game"));
@@ -903,7 +1011,7 @@ void slowCalls()
 			uint64_t id = 0;
 			const char *name = nullptr, *args = nullptr;
 			/* as the window does: nothing else is taken up while a call it runs is held */
-			if (held == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, -1, "{}", &id, &name, &args) == 1)
+			if (held == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, "{}", &id, &name, &args) == 1)
 			{
 				held = id;
 				since = std::chrono::steady_clock::now();
@@ -991,7 +1099,7 @@ struct HoldingWindow
 		{
 			uint64_t id = 0;
 			const char *name = nullptr, *args = nullptr;
-			if (holding == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, -1, "{}", &id, &name, &args) == 1)
+			if (holding == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, "{}", &id, &name, &args) == 1)
 			{
 				holding = id;
 				held++;
@@ -1419,7 +1527,7 @@ struct BigWindow
 		{
 			uint64_t id = 0;
 			const char *name = nullptr, *args = nullptr;
-			if (hold == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, -1, "{}", &id, &name, &args) == 1)
+			if (hold == 0 && ce_mcp_pending() != 0 && ce_mcp_service(nullptr, nullptr, "{}", &id, &name, &args) == 1)
 			{
 				if (std::strcmp(name, "list_markers") == 0)
 				{

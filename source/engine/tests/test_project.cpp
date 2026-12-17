@@ -369,6 +369,13 @@ int main(int argc, char **argv)
 		assert(std::string(refs, len) == "[\"track01.bin\",\"track02.bin\"]");
 		refs = ce_cue_references("not a cue at all", 16, &len);
 		assert(std::string(refs, len) == "[]");
+		// a cue's FILE lines: after a byte-order mark, in any case, and only the
+		// keyword itself
+		const std::string marked = "\xEF\xBB\xBF" "FILE \"Game (Track 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n"
+			"file \"Game (Track 2).bin\" BINARY\r\n  TRACK 02 AUDIO\r\n"
+			"FILENAME \"not a file line\"\r\n\tFile Track3.bin BINARY\r\n";
+		refs = ce_cue_references(marked.data(), marked.size(), &len);
+		assert(std::string(refs, len) == "[\"Game (Track 1).bin\",\"Game (Track 2).bin\",\"Track3.bin\"]");
 	}
 
 	// A file no byte[] could hold, and no 32-bit length could count.
@@ -579,6 +586,92 @@ int main(int argc, char **argv)
 		assert(std::string(ce_project_log_text(c, &a), a) == log);
 		assert(ce_project_branch_count(c) == 1);
 		ce_project_free(c);
+	}
+	// ---- which machine a project makes: core build, settings, firmware, files ----
+	{
+		auto idOf = [](ce_project *p, const char *running) {
+			char id[41];
+			ce_project_machine_id(p, running, nullptr, 0, id);
+			return std::string(id);
+		};
+		auto make = [&](const char *settings, const char *file) {
+			ce_project *p = ce_project_new();
+			ce_project_set_core(p, "dosbox-x", "1", sha1Of("a package").c_str());
+			assert(ce_project_set_settings_text(p, settings, &err) == 0);
+			assert(ce_project_file_add(p, file, "cdrom", (g_dir + "/" + file).c_str(), &err) == 0);
+			return p;
+		};
+		writeFile("same bytes.iso", "second disc bytes");
+		ce_project *a = make("{\"cpuCycles\":3000,\"machinePreset\":\"x\",\"deep\":{\"b\":1,\"a\":2}}", "disc2.iso");
+		const std::string id = idOf(a, nullptr);
+		assert(id.size() == 40);
+		// the same settings in another order, a file of the same bytes by another name
+		ce_project *b = make("{ \"deep\": {\"a\": 2, \"b\": 1}, \"machinePreset\": \"x\", \"cpuCycles\": 3000 }", "same bytes.iso");
+		assert(idOf(b, nullptr) == id);
+		// the pin given as the build that runs is the pin; another build is another machine
+		assert(idOf(a, sha1Of("a package").c_str()) == id && idOf(a, "") == id);
+		assert(idOf(a, sha1Of("another package").c_str()) != id);
+		// another setting, other firmware, another file
+		ce_project *c = make("{\"cpuCycles\":3001,\"machinePreset\":\"x\",\"deep\":{\"b\":1,\"a\":2}}", "disc2.iso");
+		assert(idOf(c, nullptr) != id);
+		assert(ce_project_set_firmware_text(b, ("[{\"id\":\"font\",\"sha1\":\"" + sha1Of("f") + "\"}]").c_str(), &err) == 0);
+		assert(idOf(b, nullptr) != id);
+		ce_project *d = make("{\"cpuCycles\":3000,\"machinePreset\":\"x\",\"deep\":{\"b\":1,\"a\":2}}", "save.hdd");
+		assert(idOf(d, nullptr) != id);
+		// the clock's start (issue 366): the sandbox's own is no change, another is another machine
+		assert(ce_project_set_clock_start(a, CE_CLOCK_START_DEFAULT) == 0 && idOf(a, nullptr) == id);
+		assert(ce_project_set_clock_start(a, 1893553445) == 0 && idOf(a, nullptr) != id);
+		assert(ce_project_set_clock_start(a, -1) == 0 && idOf(a, nullptr) == id);
+		ce_project_free(a);
+		ce_project_free(b);
+		ce_project_free(c);
+	}
+
+	// ---- a setting a project leaves out starts at its machine's default (design
+	// log, 2026-12-15): the machine id gains a line only where that value is not
+	// the one the old rule gave (the first declaration's default of the name) ----
+	{
+		const std::string config = R"({"machineSetting": "machine",
+			"settings": [{"name": "machine", "type": "enum", "options": ["home", "arcade", "board"], "default": "home"},
+			             {"name": "bios", "type": "enum", "options": ["h1", "a1"], "default": "h1", "when": ["home"]},
+			             {"name": "bios", "type": "enum", "options": ["h1", "a1"], "default": "a1", "when": ["arcade", "board"]},
+			             {"name": "ram", "type": "int", "default": 64},
+			             {"name": "pad", "type": "enum", "options": ["x"], "default": "x", "when": ["home"]}],
+			"machines": [{"id": "HOME", "when": ["home"]},
+			             {"id": "ARCADE", "when": ["arcade"]},
+			             {"id": "BOARD", "when": ["board"], "settingOverrides": {"ram": {"default": 32}}}]})";
+		auto idOf = [&](const char *settings, bool withConfig) {
+			ce_project *p = ce_project_new();
+			ce_project_set_core(p, "two-boards", "1", sha1Of("a package").c_str());
+			assert(ce_project_set_settings_text(p, settings, &err) == 0);
+			char id[41];
+			ce_project_machine_id(p, nullptr, withConfig ? config.data() : nullptr, withConfig ? config.size() : 0, id);
+			ce_project_free(p);
+			return std::string(id);
+		};
+		/* the home machine: every value left out is what it was, and the pad,
+		 * which an arcade does not have, does not count on the arcade */
+		assert(idOf(R"({"machine": "home"})", true) == idOf(R"({"machine": "home"})", false));
+		/* the arcade left its Boot ROM out: it was the home's, it is now its own */
+		assert(idOf(R"({"machine": "arcade"})", true) != idOf(R"({"machine": "arcade"})", false));
+		/* ...and with the Boot ROM recorded, nothing it leaves out changed */
+		assert(idOf(R"({"machine": "arcade", "bios": "a1"})", true) == idOf(R"({"machine": "arcade", "bios": "a1"})", false));
+		/* the board's own default for the memory, left out, is a change too */
+		assert(idOf(R"({"machine": "board", "bios": "a1"})", true) != idOf(R"({"machine": "board", "bios": "a1"})", false));
+		assert(idOf(R"({"machine": "board", "bios": "a1", "ram": 64})", true)
+			== idOf(R"({"machine": "board", "bios": "a1", "ram": 64})", false));
+		/* the line is the new values: two projects that differ only there differ */
+		assert(idOf(R"({"machine": "board", "bios": "a1"})", true) != idOf(R"({"machine": "board", "bios": "a1", "ram": 64})", true));
+		/* a package of one machine with no "when" changes no id */
+		const std::string single = R"({"settings": [{"name": "ram", "type": "int", "default": 64}]})";
+		ce_project *p = ce_project_new();
+		ce_project_set_core(p, "one", "1", sha1Of("a package").c_str());
+		assert(ce_project_set_settings_text(p, "{}", &err) == 0);
+		char with[41], without[41];
+		ce_project_machine_id(p, nullptr, single.data(), single.size(), with);
+		ce_project_machine_id(p, nullptr, nullptr, 0, without);
+		assert(std::string(with) == without);
+		ce_project_free(p);
 	}
 
 	// ---- the clock's start (issue 366): kept, written only when it is not the

@@ -98,6 +98,7 @@ bool g_ready;
 /* Which context is current - see GL_OP_CONTEXT_ID. Zero until one is made. */
 uint64_t g_context_id;
 char g_description[256];
+char g_renderer[256], g_versionText[256];
 
 /* ---------------------------------------------------------------------------
  * Windows: a context from a window nobody sees. WGL has no headless path and a
@@ -1172,7 +1173,87 @@ static uintptr_t glRefused(uintptr_t op, const char *name, const char *why)
 }
 #define CHIMERA_GL_UNSUPPLIED(op, name) glRefused((op), (name), "this GL driver does not provide it")
 #define GL_PROVIDED_OR_REFUSE(fn) do { if (glad_##fn == nullptr) return glRefused(op, #fn, "this GL driver does not provide it"); } while (0)
+/* the reason glRefused logs for a pointer outside the guest */
+#define CE_GL_BAD_POINTER "the core handed it memory it does not have"
 static const char kBadPointer[] = "the core handed it memory it does not have";
+
+/* ---------------------------------------------------------------------------
+ * Answers that depend on the graphics card's speed or on the moment
+ * (user-decided, 2026-12-15: the OpenGL bridge does what the Vulkan bridge has
+ * done since 2026-10-19).
+ *
+ * A question about how far the card has got - whether a fence has passed,
+ * whether a query's result is there yet, a wait with a time limit - is
+ * answered as if the card had finished everything already sent: the bridge
+ * waits for it first (glFinish), and a wait with a limit then only looks. A
+ * renderer that takes another path when the card is late would otherwise
+ * leave the core's memory depending on the card and the moment, and two runs
+ * of one movie could store different states.
+ *
+ * Readings of the card's memory (NVX_gpu_memory_info, ATI_meminfo) and of its
+ * clock (GL_TIMESTAMP) are answered with fixed values, for the same reason.
+ * The results of timer queries (GL_TIME_ELAPSED, glQueryCounter) still come
+ * from the card: waiting does not make them the same on every machine.
+ *
+ * CHIMERA_GL_SETTLED=0 turns all of it off. g_settles counts the waits. */
+static bool glSettled()
+{
+	static const bool on = [] {
+		const char *asked = getenv("CHIMERA_GL_SETTLED");
+		return !(asked != nullptr && asked[0] == '0');
+	}();
+	return on;
+}
+
+static uint64_t g_settles;          /* in this process: ce_gl_settles, for the tests */
+static uint64_t g_sessionSettles;   /* in this session: said when it ends */
+
+static void glSettle()
+{
+	glFinish();
+	g_settles++;
+	g_sessionSettles++;
+}
+
+extern "C" uint64_t ce_gl_settles(void) { return g_settles; }
+
+static_assert(GL_PIXEL_COUNT_AVAILABLE_NV == GL_QUERY_RESULT_AVAILABLE, "NV_occlusion_query asks it by the same number");
+static bool askedProgress(GLenum pname) { return pname == GL_QUERY_RESULT_AVAILABLE || pname == GL_QUERY_RESULT_NO_WAIT; }
+
+/* The fixed answers: 4 GiB of memory, all of it free and none evicted, given
+ * in kilobytes as the extensions give them; a clock that reads 0. Written
+ * only for a question that is one of these, so every other goes to the
+ * driver. ATI_meminfo answers four numbers, the others one. */
+static const GLint64 kFixedMemoryKb = 4 * 1024 * 1024;
+
+static int fixedReading(GLenum pname, GLint64 out[4])
+{
+	switch (pname)
+	{
+		case GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX:
+		case GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX:
+		case GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX:
+			out[0] = kFixedMemoryKb;
+			return 1;
+		case GL_GPU_MEMORY_INFO_EVICTION_COUNT_NVX:
+		case GL_GPU_MEMORY_INFO_EVICTED_MEMORY_NVX:
+		case GL_TIMESTAMP:
+			out[0] = 0;
+			return 1;
+		case GL_VBO_FREE_MEMORY_ATI:
+		case GL_TEXTURE_FREE_MEMORY_ATI:
+		case GL_RENDERBUFFER_FREE_MEMORY_ATI:
+			/* the total free, the largest free block, and the same two for
+			 * memory beside the card's own */
+			out[0] = kFixedMemoryKb;
+			out[1] = kFixedMemoryKb;
+			out[2] = 0;
+			out[3] = 0;
+			return 4;
+		default:
+			return 0;
+	}
+}
 
 /* ---------------------------------------------------------------------------
  * Sync objects are NAMED to the guest, never handed to it.
@@ -1930,11 +2011,19 @@ static void noteNames(uintptr_t op, uintptr_t a, uintptr_t r)
 		CE_NAMES(glCreateSamplers, kNameSampler, n, samplers, true)
 		CE_NAMES(glDeleteSamplers, kNameSampler, count, samplers, false)
 		CE_NAMES(glGenQueries, kNameQuery, n, ids, true)
+		CE_NAMES(glGenQueriesEXT, kNameQuery, n, ids, true)
+		CE_NAMES(glGenOcclusionQueriesNV, kNameQuery, n, ids, true)
 		CE_NAMES(glCreateQueries, kNameQuery, n, ids, true)
 		CE_NAMES(glDeleteQueries, kNameQuery, n, ids, false)
+		CE_NAMES(glDeleteQueriesEXT, kNameQuery, n, ids, false)
+		CE_NAMES(glDeleteOcclusionQueriesNV, kNameQuery, n, ids, false)
 		CE_NAMES(glGenVertexArrays, kNameVertexArray, n, arrays, true)
+		CE_NAMES(glGenVertexArraysAPPLE, kNameVertexArray, n, arrays, true)
+		CE_NAMES(glGenVertexArraysOES, kNameVertexArray, n, arrays, true)
 		CE_NAMES(glCreateVertexArrays, kNameVertexArray, n, arrays, true)
 		CE_NAMES(glDeleteVertexArrays, kNameVertexArray, n, arrays, false)
+		CE_NAMES(glDeleteVertexArraysAPPLE, kNameVertexArray, n, arrays, false)
+		CE_NAMES(glDeleteVertexArraysOES, kNameVertexArray, n, arrays, false)
 		CE_NAMES(glGenProgramPipelines, kNamePipeline, n, pipelines, true)
 		CE_NAMES(glCreateProgramPipelines, kNamePipeline, n, pipelines, true)
 		CE_NAMES(glDeleteProgramPipelines, kNamePipeline, n, pipelines, false)
@@ -1981,6 +2070,7 @@ static void noteNames(uintptr_t op, uintptr_t a, uintptr_t r)
  * the state. Null for a guest that does not keep one, and once its session
  * has ended. */
 static const ChimeraGlNameMarks *g_nameMarks;
+static const ChimeraGlNameMarksLive *g_nameMarksLive;
 static_assert(int(CHIMERA_GL_NAME_TEXTURE) == int(kNameTexture) && int(CHIMERA_GL_NAME_BUFFER) == int(kNameBuffer)
 	&& int(CHIMERA_GL_NAME_FRAMEBUFFER) == int(kNameFramebuffer) && int(CHIMERA_GL_NAME_RENDERBUFFER) == int(kNameRenderbuffer)
 	&& int(CHIMERA_GL_NAME_SAMPLER) == int(kNameSampler) && int(CHIMERA_GL_NAME_QUERY) == int(kNameQuery)
@@ -2003,6 +2093,52 @@ static bool keepsMark(int kind)
 static uint32_t nameMark(int kind)
 {
 	return keepsMark(kind) ? g_nameMarks->high[kind] : 0;
+}
+
+/* Returns the guest's live-name bitset for `kind` when the guest provides
+ * ChimeraGlNameMarksLive and every address is readable guest memory. */
+static bool liveBitmapOf(int kind, const uint64_t *&bits, uint32_t &words)
+{
+	const ChimeraGlNameMarksLive *ml = g_nameMarksLive;
+	if (ml == nullptr || !guestCan(ml, sizeof(*ml), false))
+		return false;
+	if (ml->live_magic != CHIMERA_GL_NAME_LIVE_MAGIC || kind < 0
+		|| (uint32_t)kind >= ml->live_kinds || kind >= 16)
+		return false;
+	const uint32_t w = ml->words[kind];
+	const uint64_t addr = ml->bits[kind];
+	if (w == 0)
+	{
+		bits = nullptr;
+		words = 0;
+		return true;
+	}
+	if (w > (1u << 18) || addr == 0)
+		return false;
+	const auto *ptr = reinterpret_cast<const uint64_t *>((uintptr_t)addr);
+	if (!guestCan(ptr, (size_t)w * sizeof(uint64_t), false))
+		return false;
+	bits = ptr;
+	words = w;
+	return true;
+}
+
+/* The names reserveNames took again as empty programs, in this context.
+ * Programs and shaders share one namespace, and a stand-in is a program: a
+ * core that held a SHADER's name and deletes it in the fresh context, as the
+ * porting rule asks (docs/porting-a-core.md), would hand glDeleteShader a
+ * program's name, which the driver refuses (GL_INVALID_OPERATION) and keeps
+ * taken. So a delete of a stand-in deletes it as what it is (glDeleteShader's
+ * case), whichever of the two calls names it. */
+static std::vector<bool> &standInPrograms()
+{
+	static std::vector<bool> v;
+	return v;
+}
+
+static bool isStandInProgram(GLuint name)
+{
+	return name < standInPrograms().size() && standInPrograms()[name];
 }
 
 /* In a fresh context (renewContext), every name the core held is taken
@@ -2039,6 +2175,19 @@ static size_t reserveNames()
 		const uint32_t mark = nameMark(k);
 		const uint32_t top = marked ? mark : glNames().highest(k);
 		if (top == 0) continue;
+		const uint64_t *liveBits = nullptr;
+		uint32_t liveWords = 0;
+		const bool hasLive = marked && liveBitmapOf(k, liveBits, liveWords);
+		auto want = [&](uint32_t n) -> bool {
+			if (n == 0 || n > top) return false;
+			if (hasLive)
+			{
+				const uint32_t w = n >> 6;
+				return w < liveWords ? (((liveBits[w] >> (n & 63u)) & 1ull) != 0) : true;
+			}
+			if (marked) return n <= mark;
+			return glNames().isLive(k, n);
+		};
 		std::vector<GLuint> got;
 		if (k == kNameList)
 		{
@@ -2084,13 +2233,20 @@ static size_t reserveNames()
 		std::vector<bool> taken(top + 1, false);
 		for (GLuint g : got)
 		{
-			if (g == 0) continue;
-			if (g <= top && (glNames().isLive(k, g) || g <= mark)) taken[g] = true;
-			else back.push_back(g);
+			if (want(g))
+			{
+				taken[g] = true;
+				if (k == kNameProgram)
+				{
+					if (standInPrograms().size() <= g) standInPrograms().resize((size_t)g + 1, false);
+					standInPrograms()[g] = true;
+				}
+			}
+			else if (g != 0) back.push_back(g);
 		}
 		for (uint32_t n = 1; n <= top; n++)
 		{
-			if (!glNames().isLive(k, n)) continue;
+			if (hasLive ? !want(n) : !glNames().isLive(k, n)) continue;
 			if (taken[n]) kept++;
 			else missed++;
 		}
@@ -2591,7 +2747,19 @@ static uintptr_t ce_gl_dispatch_one(uintptr_t op, uintptr_t a, uintptr_t b,
 			GL_PROVIDED_OR_REFUSE(glClientWaitSync);
 			GLsync sync = syncFor(p->sync);
 			if (sync == nullptr) return (uintptr_t)GL_ALREADY_SIGNALED;
-			return (uintptr_t)glClientWaitSync(sync, p->flags, p->timeout);
+			if (!glSettled()) return (uintptr_t)glClientWaitSync(sync, p->flags, p->timeout);
+			/* a wait with a limit: the card is waited for, then the fence is
+			 * only looked at (see glSettled). A wait without a limit is the
+			 * driver's, and "it passed while I waited" is answered as "it had
+			 * passed", which is what a settled wait says. */
+			if (p->timeout == GL_TIMEOUT_IGNORED)
+			{
+				const GLenum r = glClientWaitSync(sync, p->flags, p->timeout);
+				return (uintptr_t)(r == GL_CONDITION_SATISFIED ? GL_ALREADY_SIGNALED : r);
+			}
+			glSettle();
+			const GLenum r = glClientWaitSync(sync, p->flags, 0);
+			return (uintptr_t)(r == GL_CONDITION_SATISFIED ? GL_ALREADY_SIGNALED : r);
 		}
 
 		case CHIMERA_GL_OP_glWaitSync:
@@ -2610,6 +2778,7 @@ static uintptr_t ce_gl_dispatch_one(uintptr_t op, uintptr_t a, uintptr_t b,
 			GLsync sync = syncFor(p->sync);
 			if (sync != nullptr)
 			{
+				if (p->pname == GL_SYNC_STATUS && glSettled()) glSettle();
 				glGetSynciv(sync, p->pname, p->count, p->length, p->values);
 				return 0;
 			}
@@ -2630,6 +2799,22 @@ static uintptr_t ce_gl_dispatch_one(uintptr_t op, uintptr_t a, uintptr_t b,
 			return 0;
 		}
 
+		/* a stand-in deleted as what it is (see standInPrograms) */
+		case CHIMERA_GL_OP_glDeleteShader:
+		{
+			const GLuint name = reinterpret_cast<ChimeraGlArgs_glDeleteShader *>(a)->shader;
+			if (!isStandInProgram(name)) break;
+			standInPrograms()[name] = false;
+			glDeleteProgram(name);
+			return 0;
+		}
+		case CHIMERA_GL_OP_glDeleteProgram:
+		{
+			const GLuint name = reinterpret_cast<ChimeraGlArgs_glDeleteProgram *>(a)->program;
+			if (isStandInProgram(name)) standInPrograms()[name] = false;
+			break;
+		}
+
 		case CHIMERA_GL_OP_glDeleteSync:
 		{
 			auto *p = reinterpret_cast<ChimeraGlArgs_glDeleteSync *>(a);
@@ -2645,6 +2830,62 @@ static uintptr_t ce_gl_dispatch_one(uintptr_t op, uintptr_t a, uintptr_t b,
 			auto *p = reinterpret_cast<ChimeraGlArgs_glIsSync *>(a);
 			return (uintptr_t)(syncFor(p->sync) != nullptr ? GL_TRUE : GL_FALSE);
 		}
+
+		/* Whether a query's result is there yet: asked after the card is
+		 * waited for (see glSettled), then answered by the generated case. */
+#define CE_GL_SETTLE_QUERY(fn) \
+		case CHIMERA_GL_OP_##fn: \
+			if (glSettled() && askedProgress(reinterpret_cast<ChimeraGlArgs_##fn *>(a)->pname)) glSettle(); \
+			break;
+		CE_GL_SETTLE_QUERY(glGetQueryObjectiv)
+		CE_GL_SETTLE_QUERY(glGetQueryObjectuiv)
+		CE_GL_SETTLE_QUERY(glGetQueryObjecti64v)
+		CE_GL_SETTLE_QUERY(glGetQueryObjectui64v)
+		CE_GL_SETTLE_QUERY(glGetQueryObjectivEXT)
+		CE_GL_SETTLE_QUERY(glGetQueryObjectuivEXT)
+		CE_GL_SETTLE_QUERY(glGetQueryObjecti64vEXT)
+		CE_GL_SETTLE_QUERY(glGetQueryObjectui64vEXT)
+		CE_GL_SETTLE_QUERY(glGetQueryBufferObjectiv)
+		CE_GL_SETTLE_QUERY(glGetQueryBufferObjectuiv)
+		CE_GL_SETTLE_QUERY(glGetQueryBufferObjecti64v)
+		CE_GL_SETTLE_QUERY(glGetQueryBufferObjectui64v)
+		/* NV_occlusion_query: GL_PIXEL_COUNT_AVAILABLE_NV has the number of
+		 * GL_QUERY_RESULT_AVAILABLE */
+		CE_GL_SETTLE_QUERY(glGetOcclusionQueryivNV)
+		CE_GL_SETTLE_QUERY(glGetOcclusionQueryuivNV)
+#undef CE_GL_SETTLE_QUERY
+
+		/* Readings of the card's memory and clock: fixed (see fixedReading).
+		 * Answered even by a driver without the extension, which a renderer
+		 * only asks when the driver names it. */
+#define CE_GL_FIXED_READING(fn, T, AS) \
+		case CHIMERA_GL_OP_##fn: \
+		{ \
+			auto *p = reinterpret_cast<ChimeraGlArgs_##fn *>(a); \
+			GLint64 fixed[4]; \
+			const int n = glSettled() && p->data != nullptr ? fixedReading(p->pname, fixed) : 0; \
+			if (n == 0) break; \
+			if (!guestCan(p->data, (size_t)n * sizeof(T), true)) return glRefused(op, #fn, CE_GL_BAD_POINTER); \
+			for (int i = 0; i < n; i++) p->data[i] = AS(fixed[i]); \
+			return 0; \
+		}
+#define CE_GL_AS_INT(v) ((GLint)(v))
+#define CE_GL_AS_INT64(v) ((GLint64)(v))
+#define CE_GL_AS_FLOAT(v) ((GLfloat)(v))
+#define CE_GL_AS_DOUBLE(v) ((GLdouble)(v))
+#define CE_GL_AS_BOOLEAN(v) ((GLboolean)((v) != 0 ? GL_TRUE : GL_FALSE))
+		CE_GL_FIXED_READING(glGetIntegerv, GLint, CE_GL_AS_INT)
+		CE_GL_FIXED_READING(glGetInteger64v, GLint64, CE_GL_AS_INT64)
+		CE_GL_FIXED_READING(glGetInteger64vEXT, GLint64, CE_GL_AS_INT64)
+		CE_GL_FIXED_READING(glGetFloatv, GLfloat, CE_GL_AS_FLOAT)
+		CE_GL_FIXED_READING(glGetDoublev, GLdouble, CE_GL_AS_DOUBLE)
+		CE_GL_FIXED_READING(glGetBooleanv, GLboolean, CE_GL_AS_BOOLEAN)
+#undef CE_GL_AS_INT
+#undef CE_GL_AS_INT64
+#undef CE_GL_AS_FLOAT
+#undef CE_GL_AS_DOUBLE
+#undef CE_GL_AS_BOOLEAN
+#undef CE_GL_FIXED_READING
 
 		/* What the buffer pool must know of, noted on the way to the generated
 		 * case below (see BoundRecord and bufferPool()). */
@@ -2699,6 +2940,7 @@ static uintptr_t ce_gl_dispatch_one(uintptr_t op, uintptr_t a, uintptr_t b,
 		case GL_OP_NAME_MARKS:
 			/* where the guest keeps its marks; see g_nameMarks */
 			g_nameMarks = a != 0 && b >= sizeof(ChimeraGlNameMarks) ? reinterpret_cast<const ChimeraGlNameMarks *>(a) : nullptr;
+			g_nameMarksLive = a != 0 && b >= sizeof(ChimeraGlNameMarksLive) ? reinterpret_cast<const ChimeraGlNameMarksLive *>(a) : nullptr;
 			return g_nameMarks != nullptr ? 1 : 0;
 
 		case GL_OP_LIST_LENGTH:
@@ -2778,6 +3020,16 @@ extern "C" int32_t ce_gl_available(void)
 extern "C" const char *ce_gl_description(void)
 {
 	return g_ready ? g_description : "";
+}
+
+extern "C" const char *ce_gl_renderer(void)
+{
+	return g_ready ? g_renderer : "";
+}
+
+extern "C" const char *ce_gl_version(void)
+{
+	return g_ready ? g_versionText : "";
 }
 
 extern "C" void *ce_gl_flight_recorder(uint32_t *bytes)
@@ -2900,6 +3152,8 @@ extern "C" int32_t ce_gl_start(char *error_out, int32_t error_len)
 	snprintf(g_description, sizeof g_description, "%s on %s, %s profile",
 		version ? version : "?", renderer ? renderer : "?",
 		(profile & GL_CONTEXT_CORE_PROFILE_BIT) != 0 ? "core" : "compatibility");
+	snprintf(g_renderer, sizeof g_renderer, "%s", renderer ? renderer : "");
+	snprintf(g_versionText, sizeof g_versionText, "%s", version ? version : "");
 
 	/* Every renderer here is written for OpenGL 3.3 or later, and saying a
 	 * driver offers less here is kinder than a null call in the middle of a
@@ -2933,6 +3187,7 @@ extern "C" int32_t ce_gl_start(char *error_out, int32_t error_len)
 static void forgetContext()
 {
 	bufferPool().reset();
+	standInPrograms().clear();
 	for (BoundRecord &r : g_bound) r.name = 0;
 	/* the fences went with the context; the next one starts the names again
 	 * (syncSeed) */
@@ -2961,10 +3216,69 @@ static void forgetContext()
  * CHIMERA_GL_SAME_CONTEXT_ON_LOAD keeps the old behaviour (the same context,
  * the id moved), for A/B. */
 static uint64_t g_renewed;
+
+/* A limit under the names a load takes again (user-decided, 2026-12-15). A
+ * core that makes its objects again after a load without first deleting the
+ * names its restored memory holds raises its marks by about its object count
+ * on every load-play-load cycle, and the states keep the growth: measured on
+ * the published cores, PCSX2's programs about 215 a load and Dolphin's queries
+ * 512. Every load takes every name up to the marks again (reserveNames), so
+ * the work, and the empty programs, grow without end. When a kind's mark is at
+ * or above the limit, the load keeps the old context instead, as
+ * CHIMERA_GL_SAME_CONTEXT_ON_LOAD does, and says so once: that load does not
+ * give the same names as another load of the state, and the objects the frames
+ * after the restored one made stay in the driver. It is a safety net; the fix
+ * is the core's (docs/porting-a-core.md, "a rebuild deletes the names it held
+ * first"). ce_gl_name_mark_limit sets it, for the tests; 0 only asks. */
+static uint32_t g_markLimit = 1u << 20;
+static uint64_t g_overLimit;   /* in this session: said when it ends */
+
+extern "C" uint32_t ce_gl_name_mark_limit(uint32_t limit)
+{
+	const uint32_t was = g_markLimit;
+	if (limit != 0) g_markLimit = limit;
+	return was;
+}
+
+/* the first kind whose names a load would take again reach the limit, or -1 */
+static int markOverLimit(uint32_t *top)
+{
+	for (int k = 0; k < kNameKinds; k++)
+	{
+		const uint32_t t = keepsMark(k) ? nameMark(k) : glNames().highest(k);
+		if (t >= g_markLimit)
+		{
+			*top = t;
+			return k;
+		}
+	}
+	return -1;
+}
+
 static void renewContext()
 {
 	static const bool off = getenv("CHIMERA_GL_SAME_CONTEXT_ON_LOAD") != nullptr;
 	if (off || !g_ready || g_holders != 1) return;
+	uint32_t top = 0;
+	const int over = markOverLimit(&top);
+	if (over >= 0)
+	{
+		g_overLimit++;
+		static bool said;
+		if (!said)
+		{
+			said = true;
+			static const char *const kinds[] = { "texture", "buffer", "framebuffer", "renderbuffer", "sampler",
+				"query", "vertex-array", "pipeline", "transform-feedback", "program", "display-list",
+				"assembly-program" };
+			static_assert(sizeof kinds / sizeof kinds[0] == kNameKinds, "a name for every kind");
+			fprintf(stderr, "chimera gl: the restored machine holds %s names up to %u, at or above the %u a load"
+				" takes again; this load, and every load like it, keeps the old context, so two loads of one state"
+				" may not give the core the same names. The core should delete the names it held before it makes"
+				" its objects again (docs/porting-a-core.md)\n", kinds[over], (unsigned)top, (unsigned)g_markLimit);
+		}
+		return;
+	}
 	ce_gl_release();
 	save_current();
 	if (!replace_context())
@@ -3001,13 +3315,24 @@ extern "C" void ce_gl_session_end(void)
 	g_holders = 0;
 	ce_gl_release();
 	flightNote(kFlightStopped, 0);
+	if (g_sessionSettles != 0)
+		fprintf(stderr, "chimera gl: %llu waits for the card in this session, before a question about its progress (CHIMERA_GL_SETTLED)\n",
+			(unsigned long long)g_sessionSettles);
+	g_sessionSettles = 0;
+	if (g_overLimit != 0)
+		fprintf(stderr, "chimera gl: %llu loads in this session kept the old context: a name mark was at or above the limit\n",
+			(unsigned long long)g_overLimit);
+	g_overLimit = 0;
 	end_context();
 	forgetContext();
 	glNames().clear();
 	g_nameMarks = nullptr;   /* the guest's memory goes with its session */
+	g_nameMarksLive = nullptr;
 	g_ready = false;
 	g_context_id = 0;
 	g_description[0] = 0;
+	g_renderer[0] = 0;
+	g_versionText[0] = 0;
 }
 
 extern "C" void ce_gl_stop(void)
@@ -3020,6 +3345,8 @@ extern "C" void ce_gl_stop(void)
 	g_ready = false;
 	g_context_id = 0;
 	g_description[0] = 0;
+	g_renderer[0] = 0;
+	g_versionText[0] = 0;
 }
 
 #else /* !CE_GL_BRIDGE - a build without a GPU bridge answers honestly */
@@ -3033,6 +3360,8 @@ extern "C" void ce_gl_request(int32_t want) { g_requested = want ? 1 : 0; }
 extern "C" int32_t ce_gl_requested(void) { return g_requested; }
 extern "C" int32_t ce_gl_available(void) { return 0; }
 extern "C" const char *ce_gl_description(void) { return ""; }
+extern "C" const char *ce_gl_renderer(void) { return ""; }
+extern "C" const char *ce_gl_version(void) { return ""; }
 extern "C" void *ce_gl_flight_recorder(uint32_t *bytes) { if (bytes) *bytes = 0; return nullptr; }
 extern "C" void ce_vk_flight_note(unsigned) { }
 extern "C" void ce_gl_release(void) { }
@@ -3041,6 +3370,7 @@ extern "C" void ce_gl_guest_check(int (*)(void *, uintptr_t, uintptr_t, int), vo
 extern "C" uint64_t ce_gl_readback_overruns(void) { return 0; }
 extern "C" void ce_gl_state_loaded(int64_t) { }
 extern "C" uint64_t ce_gl_contexts_renewed(void) { return 0; }
+extern "C" uint64_t ce_gl_settles(void) { return 0; }
 extern "C" uintptr_t ce_gl_dispatch(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t) { return 0; }
 extern "C" int32_t ce_gl_start(char *error_out, int32_t error_len)
 {

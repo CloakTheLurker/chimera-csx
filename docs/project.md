@@ -12,7 +12,7 @@ A single JSON file (extension `.chimeraProject`) that contains literally everyth
 
 - **Core identity**: package name, version, hash - pinned at creation, and re-pinned by a save to the core that actually ran. Opening a project on another build warns and starts the greenzone empty (the cached states were another machine's); saving then records the build in use (its version and its hash, those of the package the session opened, read once when it opened and not again at each save, so a file put in its place meanwhile is not what a save names; the core's name stays), so the question is asked once rather than at every open (upstream issue 614: the save did not do this before, and the note came back at every open). The Chimera version is rewritten by every save the same way, with the one that created the project kept beside it (`OriginalEmuVersion`).
 - **What the cached states are** (issue #115): `StateFormat`, the savestate format number the engine was on when this project was last saved, and `StateWrittenBy`, the build that wrote them. Read at the next open: when the number has moved, the person is told once that those states cannot be loaded and why, instead of finding out one refused branch at a time. The engine still checks every state file for itself - this is the same news, said earlier and about the whole cache (docs/state-manager.md, "The savestate format number"). A project saved before these existed says nothing, and silence is not a disagreement.
-- **File manifest**: names + SHA1 + the core-defined slot id each file fills (cdrom, floppy, hdd, config, ...), order within a slot = swap order, cue-referenced bins auto-added as support, cue closure enforced. The generic image/support/savedata role triple retires; opening validates the manifest against the core's slot declaration. The standalone `.chimeraMultiFile` format does not survive as a GUI-facing concept; the engine's `ce_multifile_*` code evolves into this section, and headless descriptors remain available during the transition.
+- **File manifest**: names + SHA1 + the core-defined slot id each file fills (cdrom, floppy, hdd, config, ...), order within a slot = swap order, cue-referenced bins auto-added as support, cue closure enforced. The generic image/support/savedata role triple retires; opening validates the manifest against the core's slot declaration. The standalone `.chimeraMultiFile` descriptor is refused by name; a game of several files is a project of several files.
 - **Firmware**: resolved at creation, pinned by hash.
 - **Compiled code**: for a core that translates the machine's code before running it, the list of objects it compiled for this game - names and SHA1s, never the files, which regenerate from the game and the package (docs/compile-cache.md). The wizard will not create a project until they all exist.
 - **The clock's start** (user-decided, 2026-10-24, issue #366): the second the machine's clock starts at, the same on every run, so a movie replays. It is the sandbox's own, 2017-05-27 12:44:28 UTC, unless the creation wizard was given another ("The machine's clock starts at", under the settings); a game that takes its luck from the date and time then deals other luck. The file says `clockStart` (`2030-01-02T03:04:05Z`) only for another start, so a project at the default still opens in an older Chimera, and one with another start is refused there rather than run at the wrong time. It is part of the machine: the cached states of one start are not used for another. A core whose clock is its own and not the sandbox's (an emulated real-time clock set some other way, Ruffle's own virtual date) does not follow it yet.
@@ -236,8 +236,16 @@ Before 2026-10-12 these steps were written twice, in `chimera-run.cpp` and in th
 
 ## Architecture decisions
 
-- **Serializer in the engine**: `ce_project_*` in libchimera reads, writes and validates the project (manifest, core pin, settings, input log, markers, branches), evolving `ce_multifile_*` and the engine-resident input log. chimera-run and every gate consume projects for free; C# only renders UI over it.
-- **Movie code is absorbed**: the engine's input-log/movie code becomes the project's input-log section and the standalone movie format retires from the GUI. Headless chimera-run and the gates keep old movie files working during the transition, then migrate to projects.
+- **Serializer in the engine**: `ce_project_*` in libchimera reads,
+  writes and validates the project (manifest, core pin, settings, input
+  log, markers, branches). The file list's rules (bare names, slot ids,
+  SHA1s, cue closure) are in `project.cpp` and `manifest_util.cpp`.
+  chimera-run and every gate consume projects for free; the window only
+  shows it.
+- **Movie code is absorbed**: the engine's input-log/movie code becomes
+  the project's input-log section and the standalone movie format retires
+  from the GUI. Headless chimera-run and the gates keep old movie files
+  working during the transition, then migrate to projects.
 
 ## Status
 

@@ -26,6 +26,7 @@
 #include "sha1.hpp"
 #include "game_properties.hpp"
 #include "mcp.hpp"
+#include "machine_settings.hpp"
 
 #include "../../extern/cjson/cJSON.h"
 
@@ -131,7 +132,7 @@ struct SessionConfig
 	 * kind of OpenGL context the GPU bridge makes for this core (user-decided,
 	 * 2026-12-08) */
 	bool glCompatibility = false;
-	std::string defaultsJson; // JSON object: every declared setting at its default
+	std::string defaultsJson; // JSON object: every setting that applies to the machine, at its default
 	std::string settingsJson; // the effective settings, serialized for the guest
 };
 
@@ -149,51 +150,6 @@ int32_t intOf(const cJSON *obj, const char *key, int32_t fallback = 0)
 {
 	const cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, key);
 	return cJSON_IsNumber(item) ? item->valueint : fallback;
-}
-
-/* WHICH MACHINE this session is, for a package that is several (one core.wbx
- * that is a Mega Drive, a Master System, a Game Gear and an SG-1000). The
- * choice is a setting like any other, so it is already in the overrides or in
- * the package's own defaults; what it selects is the machine's system id,
- * controller and picture. A package that is one machine has no machines array
- * and this answers nullptr. */
-const cJSON *chooseMachine(const cJSON *root, const char *overrides)
-{
-	const cJSON *machines = cJSON_GetObjectItemCaseSensitive(root, "machines");
-	if (!cJSON_IsArray(machines) || machines->child == nullptr) return nullptr;
-
-	const char *settingName = strOf(root, "machineSetting", nullptr);
-	std::string chosen;
-	if (settingName != nullptr)
-	{
-		/* the package's default first, then whatever the caller pinned */
-		const cJSON *decls = cJSON_GetObjectItemCaseSensitive(root, "settings");
-		const cJSON *decl = nullptr;
-		cJSON_ArrayForEach(decl, decls)
-		{
-			if (std::string(strOf(decl, "name")) != settingName) continue;
-			chosen = strOf(decl, "default");
-			break;
-		}
-		cJSON *over = overrides != nullptr && overrides[0] != '\0' ? cJSON_Parse(overrides) : nullptr;
-		const cJSON *pinned = cJSON_GetObjectItemCaseSensitive(over, settingName);
-		if (cJSON_IsString(pinned)) chosen = pinned->valuestring;
-		cJSON_Delete(over);
-	}
-
-	const cJSON *machine = nullptr;
-	cJSON_ArrayForEach(machine, machines)
-	{
-		const cJSON *when = cJSON_GetObjectItemCaseSensitive(machine, "when");
-		const cJSON *value = nullptr;
-		cJSON_ArrayForEach(value, when)
-		{
-			if (cJSON_IsString(value) && chosen == value->valuestring) return machine;
-		}
-		if (!cJSON_IsArray(when) && std::string(strOf(machine, "id")) == chosen) return machine;
-	}
-	/* a value naming no machine is the first one: a session always has a machine */
-	return machines->child;
 }
 
 const char *const kConfigNotJson = "waterbox.config is not readable JSON";
@@ -238,7 +194,14 @@ bool parseConfig(const char *json, uint64_t len, const char *overrides, SessionC
 		error = kConfigNotJson;
 		return false;
 	}
-	const cJSON *machine = chooseMachine(root, overrides);
+	/* WHICH MACHINE this session is, for a package that is several (one
+	 * core.wbx that is a Mega Drive, a Master System, a Game Gear and an
+	 * SG-1000): the machine setting's value, pinned or at its default, chooses
+	 * it (machine_settings.hpp), and it selects the system id, the controller
+	 * and the picture */
+	const std::unique_ptr<cJSON, void (*)(cJSON *)> over(
+		overrides != nullptr && overrides[0] != '\0' ? cJSON_Parse(overrides) : nullptr, cJSON_Delete);
+	const cJSON *machine = ceChooseMachine(root, over.get());
 	cfg.coreName = strOf(root, "coreName", "Waterbox");
 	cfg.systemId = machine != nullptr ? strOf(machine, "id") : strOf(root, "systemId");
 	cfg.romFile = strOf(root, "romFile", "rom");
@@ -407,22 +370,10 @@ bool parseConfig(const char *json, uint64_t len, const char *overrides, SessionC
 	const cJSON *lag = cJSON_GetObjectItemCaseSensitive(root, "lag");
 	if (cJSON_IsObject(lag)) cfg.inputWasRead = strOf(lag, "inputWasRead");
 
-	/* every declared setting at its default, kept for open AND for live
-	 * re-applies - what the C# EffectiveSettings started from */
-	cJSON *defaults = cJSON_CreateObject();
-	const cJSON *decls = cJSON_GetObjectItemCaseSensitive(root, "settings");
-	if (cJSON_IsArray(decls))
-	{
-		cJSON_ArrayForEach(item, decls)
-		{
-			const char *name = strOf(item, "name", nullptr);
-			const cJSON *fallback = cJSON_GetObjectItemCaseSensitive(item, "default");
-			if (name != nullptr && fallback != nullptr)
-			{
-				cJSON_AddItemToObject(defaults, name, cJSON_Duplicate(fallback, 1));
-			}
-		}
-	}
+	/* every setting that applies to this machine, once, at the machine's own
+	 * default (a declaration's "when", the machine's "settingOverrides"),
+	 * kept for open AND for live re-applies (design log, 2026-12-15) */
+	cJSON *defaults = ceMachineDefaults(root, over.get());
 	char *printed = cJSON_PrintUnformatted(defaults);
 	cfg.defaultsJson = printed != nullptr ? printed : "{}";
 	if (printed != nullptr) cJSON_free(printed);
@@ -2082,6 +2033,27 @@ static const uint8_t *domainReadView(const ce_session *s, int32_t index, int64_t
 	return r.errorMessage[0] == 0 ? reinterpret_cast<const uint8_t *>(r.data) : nullptr;
 }
 
+/* The same bytes copied into `out`, for a read that keeps no pointer (Lua,
+ * RAM Watch, the MCP server): through miniBox's copy call, which on Windows
+ * keeps no piece of a big core's memory back from the system the way a read
+ * view's pointer does (2026-12-15). A miniBox without the call is read
+ * through the view. False when the bytes are not the core's. */
+static bool domainReadCopy(const ce_session *s, int32_t index, int64_t offset, int64_t len, void *out)
+{
+	if (s->host->wbx_guest_read_copy == nullptr)
+	{
+		const uint8_t *src = domainReadView(s, index, offset, len);
+		if (src == nullptr) return false;
+		std::memcpy(out, src, static_cast<size_t>(len));
+		return true;
+	}
+	const uintptr_t base = s->mdPtr(index);
+	if (base == 0 || offset < 0 || len <= 0) return false;
+	chimera::WbxReturn r{};
+	s->host->wbx_guest_read_copy(s->obj, base + static_cast<uintptr_t>(offset), static_cast<uintptr_t>(len), out, &r);
+	return r.ok();
+}
+
 extern "C" {
 
 /* ce_session_open's and ce_session_open_project's refusal, from outside them */
@@ -2239,21 +2211,31 @@ static ce_session *openSession(
 		doneWith(s->streams.back());
 		return abort(taken);
 	}
+	/* The clock's start goes in as the machine is made, before the core's
+	 * start-up code runs: a game may read the clock as it starts (issue 366;
+	 * told after the machine was made until 2026-12-15, which start-up code
+	 * never saw). */
+	if (t_clockStart >= 0 && host->wbx_create_host_with == nullptr)
+	{
+		doneWith(s->streams.back());
+		return abort("this project starts the machine's clock at another time, and this Chimera's sandbox cannot");
+	}
 	/* for this host alone: the setting is the process's, read as it is made */
 	if (host->wbx_set_compare_writes != nullptr) host->wbx_set_compare_writes(s->cfg.readsDeadStack);
-	host->wbx_create_host(&layout, "core.wbx", streamRead, reinterpret_cast<uintptr_t>(&s->streams.back()), &r);
+	if (t_clockStart >= 0)
+	{
+		chimera::WbxHostOptions options{};
+		options.size = sizeof options;
+		options.flags = chimera::kWbxClockStart;
+		options.clockStart = static_cast<uint64_t>(t_clockStart);
+		host->wbx_create_host_with(&layout, "core.wbx", streamRead, reinterpret_cast<uintptr_t>(&s->streams.back()), &options, &r);
+	}
+	else
+		host->wbx_create_host(&layout, "core.wbx", streamRead, reinterpret_cast<uintptr_t>(&s->streams.back()), &r);
 	if (host->wbx_set_compare_writes != nullptr) host->wbx_set_compare_writes(false);
 	doneWith(s->streams.back());
 	if (!r.ok()) return abort(r.errorMessage);
 	s->obj = reinterpret_cast<void *>(r.data);
-	/* before the core first runs: a game may read the clock as it starts */
-	if (t_clockStart >= 0)
-	{
-		if (host->wbx_set_clock_start == nullptr)
-			return abort("this project starts the machine's clock at another time, and this Chimera's sandbox cannot");
-		host->wbx_set_clock_start(s->obj, static_cast<uint64_t>(t_clockStart), &r);
-		if (!r.ok()) return abort(r.errorMessage);
-	}
 
 	/* The core's own files travel in the package and are mounted with the
 	 * "assets" prefix dropped: assets/sys/... becomes /sys/... in the guest.
@@ -4034,10 +4016,7 @@ int64_t ce_session_domain_read(const ce_session *s, int32_t index, int64_t offse
 	int64_t size = s->mdSize(index);
 	if (offset < 0 || offset >= size || len <= 0) return 0;
 	int64_t n = len < size - offset ? len : size - offset;
-	const uint8_t *src = domainReadView(s, index, offset, n);
-	if (src == nullptr) return 0;
-	std::memcpy(buf, src, static_cast<size_t>(n));
-	return n;
+	return domainReadCopy(s, index, offset, n, buf) ? n : 0;
 }
 
 int64_t ce_session_domain_write(ce_session *s, int32_t index, int64_t offset, const uint8_t *buf, int64_t len)

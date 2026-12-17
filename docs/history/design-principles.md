@@ -5962,3 +5962,55 @@ upstream's checks did. The full witness round is in the round's later
 commits. Not tried here: two machines in one process through the window
 (the refusal is the engine's, and the window never asks), and a graphics
 card (the GL tests ran on Mesa's software renderer).
+
+## The engine candidates of the fourteenth batch (2026-12-17, upstream 9491aa7d, 06df89bb, 5985f76b, 5b5446a0, 7cc81fd2, 2fefd2d4, cf2760b6, 22dd0372, 88a787b4, a7228e65, 7dc92a88, 25cc994f, 8e1ecdce, 6a6d5081)
+
+The GL bridge now waits for the card before it answers how far the card
+has got (settled answers, including NV occlusion queries and the fixed
+memory and clock readings through every getter), keeps the old context
+when a load would take back more names than a limit, frees a held shader's
+name a core deletes after a load, and returns deleted names at once using
+the guest's live-name bitsets. A compiled-code object is kept under its
+name plus `.chimera` with a 16-byte trailer (length and CRC-32C): a fetch
+checks it and a damaged or cut file is compiled again instead of run,
+files stored before the trailer are still taken whole, and the size
+question checks too. The Pre-Compiled Modules window counts an object
+under either name. Memory reads that only copy go through miniBox's copy
+call where the miniBox has it, keeping no piece of a big core's memory
+back from the system on Windows. A project's clock start is given at
+machine creation, so start-up code reads it too; on a miniBox without the
+call a project with its own start is refused cleanly. An empty folder is
+packed into a media image instead of being left out. The `.chimeraMultiFile`
+descriptor code is gone: chimera-run refuses such a file by name, and a
+game of several files is a project. `ce_mcp_service` takes no frame;
+answers name the machine's frame where it has one, as this fork's
+screenshot answer already did. A setting a project leaves out starts at
+its machine's own default (`ce_package_settings` and the machine-settings
+rules), and the machine id gains a line only where that changed the value.
+miniBox moves to c6550548 with this round, which carries the copy call,
+the clock-at-creation call and the GL live names.
+
+Ported here with three fork adaptations. The fork's engine had no
+`language.hpp` texts, so upstream's two new refusal sentences are literals
+here, as the fork's other engine sentences are. `McpLink` gains the
+`greet()` its test already called but the fork's greeting adaptation had
+not ported, and the tools-turned-off test follows this fork's greeting
+pattern (the listing arrives on the link's own thread after the greeting,
+so the change is waited for; the two tools are seeded off as an earlier
+upstream test left them off). The media test that packs a file literally
+named `LONGNA~2.TXT` cannot run on this checkout's `/mnt/c` share, where
+Windows' 8.3 aliasing maps that name onto `longname2.txt`; it passes from
+ext4. Measured here: the Linux engine suite is 31 of 35, the four failures
+all this share's - the media test above, `engine_sha1` and
+`engine_state_history` (the known filesystem pair), and `engine_mcp`,
+whose tools-turned-off test this round adapted (below) and which then
+passes alone. The witness is 131 passed and 1 failed, `E:core-working`
+stopped by the timeout on the `/mnt/c` compile-cache path, as before;
+the clock-start tests pass with start-up code reading the project's
+start. The C# solution builds, `McpServerFormTests` passes 8 of 8 and
+`PrecompiledCodeSurveyTests` 8 of 8 (the new `.chimera` name test seen
+to fail with the check taken back to bare names, then restored), and the
+engine compiles for Windows. The GL tests ran on Mesa's software
+renderer. Not proved here: a real graphics card, the copy call's benefit
+on Windows, and RPCS3 with the trailer (its fetch code was read upstream,
+not run here).

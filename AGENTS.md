@@ -13,7 +13,7 @@ Start with **[docs/new-core.md](docs/new-core.md)**: what a core request has to 
 - [docs/history/waterbox-analysis.md](docs/history/waterbox-analysis.md) and `extern/chimera-common-minibox/docs/MACHINE-SPEC.md` - the sandbox.
 - [docs/gpu-bridge.md](docs/gpu-bridge.md) - a renderer on a real GPU.
 - [docs/game-cores.md](docs/game-cores.md) - a core that is a game.
-- [docs/multi-file.md](docs/multi-file.md), [docs/save-data.md](docs/save-data.md), [docs/core-manager.md](docs/core-manager.md), [docs/history/issue-intake.md](docs/history/issue-intake.md).
+- [docs/project.md](docs/project.md) (a game of several files), [docs/save-data.md](docs/save-data.md), [docs/core-manager.md](docs/core-manager.md), [docs/history/issue-intake.md](docs/history/issue-intake.md).
 - The closest core's own `AGENTS.md`, `docs/BUILDING.md` and `docs/PLAN.md`.
 
 The requests are the issues labelled `core-request`: `gh issue list -R ToolAssisted-run/chimera --label core-request`.

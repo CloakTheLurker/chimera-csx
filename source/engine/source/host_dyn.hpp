@@ -35,6 +35,17 @@ struct WbxLayout
 	uintptr_t sbrkSize, sealedSize, invisSize, plainSize, mmapSize;
 };
 
+/* What a machine is made with beyond the layout (mirrors mb_host_options):
+ * `size` is this struct's size, so miniBox reads only the fields the engine
+ * knows, and `flags` says which are given. */
+struct WbxHostOptions
+{
+	uint32_t size;
+	uint32_t flags;
+	uint64_t clockStart;   /* kWbxClockStart: the second the machine's clock starts at */
+};
+constexpr uint32_t kWbxClockStart = 1u;
+
 struct HostApi
 {
 	const char *(*wbx_build_info)(void);
@@ -62,6 +73,11 @@ struct HostApi
 	 * never runs the guest's own fault handler (data, or an error); optional -
 	 * an older host is read through the guest's pointer, as before */
 	void (*wbx_guest_read_view)(void *obj, uintptr_t addr, uintptr_t len, WbxReturn *ret);
+	/* the same bytes COPIED into a buffer, keeping nothing: on Windows a big
+	 * core's memory keeps no piece back from the OS for a copy, as it does
+	 * for a read view's pointer (2026-12-15); optional - with an older host
+	 * the bytes are copied out of a read view */
+	void (*wbx_guest_read_copy)(void *obj, uintptr_t addr, uintptr_t len, void *dest, WbxReturn *ret);
 	/* Whether the guest has died - aborted, halted, faulted, exited - and why.
 	 * A dead guest returns from the call it died in, runs nothing until a state
 	 * is loaded, and the session reports it as an error. Optional: an older host
@@ -129,8 +145,11 @@ struct HostApi
 	 * file, or stopped with nullptr. Process-wide. Optional: an older host
 	 * has no way to keep a core's log, and says so through ce_core_log. */
 	void (*wbx_set_output_file)(const char *path, WbxReturn *ret);
-	/* optional: a host older than the clock's start (issue 366) has none */
-	void (*wbx_set_clock_start)(void *obj, uint64_t unix_seconds, WbxReturn *ret);
+	/* wbx_create_host with options: the clock's start, told before the
+	 * core's start-up code runs (issue 366, 2026-12-15). Optional: an older
+	 * host has none, and a project with a clock start is refused there. */
+	void (*wbx_create_host_with)(const WbxLayout *layout, const char *moduleName, WbxReadCb cb, uintptr_t userdata,
+	                             const WbxHostOptions *options, WbxReturn *ret);
 	/* For the hosts made from now on: on Windows, the guest's writes found by
 	 * comparing pages instead of by faults (a package's readsDeadStack, upstream
 	 * issue 555). Process-wide. Optional: an older host faults for every core. */

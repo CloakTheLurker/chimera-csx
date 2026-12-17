@@ -63,6 +63,7 @@ void loadOnce()
 		&& (bind(g_api.wbx_get_page_data, "wbx_get_page_data") || true)
 		&& (bind(g_api.wbx_guest_range_ok, "wbx_guest_range_ok") || true)
 		&& (bind(g_api.wbx_guest_read_view, "wbx_guest_read_view") || true)
+		&& (bind(g_api.wbx_guest_read_copy, "wbx_guest_read_copy") || true)
 		&& (bind(g_api.wbx_get_death, "wbx_get_death") || true)
 		&& (bind(g_api.wbx_stop_from_here, "wbx_stop_from_here") || true)
 		&& (bind(g_api.wbx_stop_guest, "wbx_stop_guest") || true)
@@ -94,7 +95,7 @@ void loadOnce()
 	if (!g_ok || !bind(g_api.wbx_compose_delta, "wbx_compose_delta")) g_api.wbx_compose_delta = nullptr;
 	/* the core log, which an older host cannot keep */
 	if (!g_ok || !bind(g_api.wbx_set_output_file, "wbx_set_output_file")) g_api.wbx_set_output_file = nullptr;
-	if (!g_ok || !bind(g_api.wbx_set_clock_start, "wbx_set_clock_start")) g_api.wbx_set_clock_start = nullptr;
+	if (!g_ok || !bind(g_api.wbx_create_host_with, "wbx_create_host_with")) g_api.wbx_create_host_with = nullptr;
 	if (!g_ok || !bind(g_api.wbx_set_compare_writes, "wbx_set_compare_writes")) g_api.wbx_set_compare_writes = nullptr;
 	/* a core's memory at a fixed address: keeping a range is useful alone; what
 	 * holds one and the range an image takes go together (docs/fixed-addresses.md) */

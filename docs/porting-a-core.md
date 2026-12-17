@@ -134,9 +134,74 @@ changed at least once; a few hundred frames is enough for most games, and
 
 What that comparison found in two cores (2026-10-13), each a thing to look for in a new one:
 
-- **The card's answer in the machine's memory.** An emulator that asks the real card how many pixels were visible (an occlusion query) and writes the answer when it arrives has a machine that depends on the card and on the moment. Give the made-up answer, or wait for the real one at a fixed place.
-- **The host's random numbers.** In the sandbox `getrandom` is a fixed sequence, but C++'s `std::random_device` does not ask it: built for x86 it uses the processor's own instruction (RDRAND), which nothing can stand in front of. Two runs of one movie then differ. Give the emulator a sequence of its own, kept in guest memory, and check that no object of the guest build refers to `std::random_device`.
-- **Turns handed out by the renderer's rebuild.** After a load the renderer is made again; if that waits through the emulator's own scheduler, the machine's threads run beside it and the rewound run is no longer the straight one.
+**A core that makes its OpenGL objects again after a load deletes the names
+it held first** (user-decided, 2026-12-15). After a load the bridge gives the
+core a fresh context and takes again, empty, every name up to the highest of
+each kind the core's memory holds (its "marks", which miniBox's guest kit
+keeps in the core's memory, so in every state). A renderer that forgets its
+old objects without deleting them makes the new ones above the marks, so the
+marks rise by about its object count with every load, play and save, and the
+states keep the rise. Every later load then takes all of those names again:
+the work grows, and a program taken again is a real, empty object in the
+driver. So before making its objects again, a renderer calls
+`glDeleteTextures`, `glDeleteProgram` and the others on the names its
+restored memory holds. In the fresh context those are the bridge's empty
+stand-ins: deleting them frees the numbers, the new objects get them, and the
+marks stop rising. A shader's name is deleted with `glDeleteShader` as usual:
+the bridge's stand-in for it is an empty program (shaders and programs share
+one set of numbers), and the bridge deletes a stand-in as what it is, so the
+number is freed whichever of the two calls names it. Rebuilding against a
+current miniBox also tracks live names in `ChimeraGlNameMarksLive` so temporary
+shaders or scratch objects deleted before a state save do not keep growing the
+marks across loads (user-decided, 2026-12-16). Every OpenGL core measured on 2026-12-15 grows (Azahar,
+Dolphin, Ruffle, PCSX2, DuckStation, Flycast: docs/gpu-bridge.md, "The marks
+grow when a core does not delete its names"). As a safety net, a load whose
+marks reach 1,048,576 names of one kind keeps the old context instead and
+says so once (`chimera gl: the restored machine holds ... names up to ...`);
+that load does not give the same names as another load of the state, and at
+the session's end standard error says how many loads did that.
+
+A core that draws on a real card needs a third comparison, and the two above
+do not make it: **a run with a rewind in it against a straight run, on the
+card**. Play a movie straight; play it again with a state taken every few
+hundred frames and none loaded; play it a third time with one rewind
+(`chimera-run ... --gpu --greenzone 32768 --greenzone-period 300
+--rewind-loop <frame>,1`). All three must end with the same machine. Compare
+a memory domain (`--dump <domain>=<file>`), or, for a core that has only a
+bus, the fingerprints `--dump <bus>=<file>` writes: eight bytes for every
+64 KiB of the address space, so two files differ exactly where the machines
+do; `--dump '<bus>@<hex address>+<hex length>=<file>'` then gives the bytes
+of one place to read.
+
+**Count frames from 0** when you compare a loaded state with a straight
+run. `chimera-run` numbers frames from 0, so `--save-state 149=<file>`
+stores the machine after 150 frames, and a fresh process that loads it
+(`--state <file>`) and plays `--frames 150` ends where a straight run of 300
+frames does. Played with `--save-state 150`, the load runs one frame too
+many and the machines differ: Flycast, Odin and DuckStation each reported
+such a difference (2026-12-12), and it was this alone. Also, `--state`
+starts the movie again at its first line, so the input after the load is
+the movie's first lines: compare only where that input is the same (an idle
+stretch), or rewind with the greenzone instead, which keeps the movie's
+place.
+
+What that comparison found in two cores (2026-10-13), each a thing to look
+for in a new one:
+
+- **The card's answer in the machine's memory.** An emulator that asks the
+  real card how many pixels were visible (an occlusion query) and writes the
+  answer when it arrives has a machine that depends on the card and on the
+  moment. Give the made-up answer, or wait for the real one at a fixed place.
+- **The host's random numbers.** In the sandbox `getrandom` is a fixed
+  sequence, but C++'s `std::random_device` does not ask it: built for x86 it
+  uses the processor's own instruction (RDRAND), which nothing can stand in
+  front of. Two runs of one movie then differ. Give the emulator a sequence
+  of its own, kept in guest memory, and check that no object of the guest
+  build refers to `std::random_device`.
+- **Turns handed out by the renderer's rebuild.** After a load the renderer
+  is made again; if that waits through the emulator's own scheduler, the
+  machine's threads run beside it and the rewound run is no longer the
+  straight one.
 
 **A guest that reads its dead stack runs differently on Windows unless the
 package says so** (upstream issue 555). On Windows the sandbox learns that the

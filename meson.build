@@ -307,7 +307,7 @@ engine_src = files(
   'source/engine/source/progress.cpp',
   'source/engine/source/firmware.cpp',
   'source/engine/source/conditions.cpp',
-  'source/engine/source/multifile.cpp',
+  'source/engine/source/machine_settings.cpp',
   'source/engine/source/manifest_util.cpp',
   'source/engine/source/project.cpp',
   'source/engine/source/file_io.cpp',
@@ -566,7 +566,7 @@ if not meson.is_cross_build()
     build_by_default: false,
   )
 
-  foreach engine_test : ['sha1', 'movie_log', 'movie_text', 'movie_entry', 'control_names', 'state_container', 'state_format', 'package', 'multifile', 'project', 'firmware', 'state_history', 'media', 'gl_flight', 'gl_sync', 'gl_buffer_pool', 'stride_tuner', 'plain_numbers', 'greenzone_shape', 'ram_search', 'kept_pictures', 'game_properties', 'mcp', 'average_fps', 'compile_sessions', 'host_machine', 'utf8_paths', 'work_thread', 'guest_calls', 'gl_session', 'gl_profile', 'core_functions']
+  foreach engine_test : ['sha1', 'movie_log', 'movie_text', 'movie_entry', 'control_names', 'state_container', 'state_format', 'package', 'project', 'firmware', 'state_history', 'media', 'gl_flight', 'gl_sync', 'gl_buffer_pool', 'stride_tuner', 'plain_numbers', 'greenzone_shape', 'ram_search', 'kept_pictures', 'game_properties', 'mcp', 'average_fps', 'compile_sessions', 'host_machine', 'utf8_paths', 'compile_cache', 'work_thread', 'guest_calls', 'gl_session', 'gl_profile', 'core_functions']
     engine_test_exe = executable(
       'test_' + engine_test,
       ['source/engine/tests/test_' + engine_test + '.cpp'],
@@ -587,6 +587,9 @@ if not meson.is_cross_build()
       test('engine_mcp_partly_sent', engine_test_exe, args: ['--partly-sent'], timeout: 30)
       # and calls nobody waits for any more (issue 808)
       test('engine_mcp_let_go', engine_test_exe, args: ['--let-go'], timeout: 30)
+    endif
+    if engine_test == 'gl_session'
+      test('engine_gl_session_unsettled', engine_test_exe, args: ['--unsettled'], timeout: 30)
     endif
   endforeach
 endif

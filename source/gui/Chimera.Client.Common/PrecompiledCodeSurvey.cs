@@ -114,7 +114,7 @@ namespace Chimera.Client.Common
 			foreach (var dir in Directories(root))
 			{
 				var manifest = CoreCacheManifest.Load(dir);
-				var present = manifest?.Files.Count(f => File.Exists(ObjectPath(dir, f.Name))) ?? 0;
+				var present = manifest?.Files.Count(f => ObjectThere(dir, f.Name)) ?? 0;
 				games.Add(new PrecompiledGame
 				{
 					GameSha1 = System.IO.Path.GetFileName(dir),
@@ -167,6 +167,17 @@ namespace Chimera.Client.Common
 		/// <summary>An object's path from the name the core filed it under.</summary>
 		private static string ObjectPath(string dir, string name)
 			=> System.IO.Path.Combine(dir, name.Replace('/', System.IO.Path.DirectorySeparatorChar));
+
+		/// <summary>
+		/// Whether an object is there: under the `.chimera` name the engine stores
+		/// it under now (with its trailer), or under the core's own name, as
+		/// objects stored before the trailer are kept (upstream 22dd0372).
+		/// </summary>
+		private static bool ObjectThere(string dir, string name)
+		{
+			var path = ObjectPath(dir, name);
+			return File.Exists(path + ".chimera") || File.Exists(path);
+		}
 
 		private static IEnumerable<string> Directories(string? root)
 		{

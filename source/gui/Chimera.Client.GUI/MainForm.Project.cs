@@ -129,8 +129,11 @@ namespace Chimera.Client.GUI
 			if (!this.ShowDialogWithTempMute(form).IsOk() || !form.Changed) return;
 			if (!this.ModalMessageBox2(
 				"Restart the machine with the new settings?\n\n"
-					+ "The greenzone is cleared and the project goes back to frame 0. The inputs are kept"
-					+ " and play again, but with other settings they may not do what they did before.",
+					+ "The greenzone is cleared and the project goes back to frame 0. Branches' saved"
+					+ " states were made with the old settings, so a loaded branch is replayed from"
+					+ " its inputs. The inputs, markers and branches are kept and play again, but with"
+					+ " other settings they may not do what they did before, and changes not saved yet"
+					+ " are kept too.",
 				"Project Settings",
 				EMsgBoxIcon.Question))
 			{

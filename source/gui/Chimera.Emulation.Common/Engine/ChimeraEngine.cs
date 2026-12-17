@@ -1163,9 +1163,6 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract IntPtr ce_host_build_info();
 
 		[ChimeraImport(CallingConvention.Cdecl)]
-		public abstract int ce_session_apply_settings(IntPtr session, string overridesJson);
-
-		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_session_surface_count(IntPtr session);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -3331,16 +3328,6 @@ namespace Chimera.Emulation.Common.Engine
 
 		/// <summary>The first frame the machine was changed by something its movie does not hold, or -1 (upstream e040f65d).</summary>
 		public long ChangedAt => E.ce_session_changed_at(Live);
-
-		/// <returns>true when the running guest took the settings; false when it has no live-settings group (reboot instead)</returns>
-		/// <exception cref="InvalidOperationException">the guest has the group but the push failed</exception>
-		public bool ApplySettings(string overridesJson)
-			=> E.ce_session_apply_settings(Live, overridesJson) switch
-			{
-				0 => true,
-				1 => false,
-				_ => throw new InvalidOperationException(LastError),
-			};
 
 		// ---- the optional guest ABI groups (zero count / false = absent) ----
 

@@ -106,6 +106,8 @@ namespace Chimera.Tests.Client.GUI
 			Assert.IsNotNull(settings, "ProjectSettingsDialog was not found");
 			Assert.IsTrue(settings!.Contains("Tools.AskSave(\"Project Settings\")"),
 				"Project Settings restarts the machine without asking about changes not saved");
+			Assert.IsTrue(settings.Contains("replayed from"),
+				"the restart question does not say branches are replayed from their inputs under the new settings");
 			Assert.IsTrue(settings.IndexOf("Tools.AskSave(\"Project Settings\")", StringComparison.Ordinal)
 				< settings.IndexOf("ApplyProjectSettings(", StringComparison.Ordinal),
 				"Project Settings asks after it has already restarted");

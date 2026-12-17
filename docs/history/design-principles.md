@@ -6058,3 +6058,22 @@ media maker tests 28 of 28. With the oldest readable format put back to
 engine compiles for Windows. Not proved here: a format 1 state from a
 real older build (only fixtures), a blank floppy booted by a machine, and
 the C# piano roll on the new range calls.
+
+
+## Settings changes restart the machine, never apply live (upstream 69becd38, 3930f56c, 729dc337)
+
+A core's settings shape the machine a movie replays on, so changing them
+under a running machine makes the movie stop matching itself. Upstream
+removed the live path in 69becd38: `ce_session_apply_settings` is gone,
+and every change restarts the machine at frame 0 after a question that
+says what is lost. This fork never had the live path to remove - no caller
+used `EngineSession.ApplySettings`, there is no Lua `settings.apply`, and
+Project Settings already restarted after asking - so the port is the
+removal of the export and its binding, and a restart question that names
+what this fork's reboot actually does: the greenzone is cleared, the
+project goes back to frame 0, branches' saved states were made with the
+old settings so a loaded branch is replayed from its inputs, and the
+inputs, markers, branches and changes not saved are kept. Measured here:
+the engine builds for Linux and Windows with the export gone,
+`RestartAsksTests` passes 4 of 4, and with the branches sentence taken
+back out it fails, then restored.

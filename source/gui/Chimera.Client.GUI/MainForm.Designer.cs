@@ -393,7 +393,7 @@ namespace Chimera.Client.GUI
 			// 
 			// CacheManagerMenuItem
 			// 
-			this.CacheManagerMenuItem.Text = "Cac&he Manager...";
+			this.CacheManagerMenuItem.Text = "Cache Manag&er...";
 			this.CacheManagerMenuItem.Click += new System.EventHandler(this.CacheManagerMenuItem_Click);
 			// 
 			// ScreenshotSubMenu
@@ -405,7 +405,7 @@ namespace Chimera.Client.GUI
             this.ScreenshotClientClipboardMenuItem,
             this.toolStripSeparator20,
             this.ScreenshotCaptureOSDMenuItem1});
-			this.ScreenshotSubMenu.Text = "Scree&nshot";
+			this.ScreenshotSubMenu.Text = "Screens&hot";
 			this.ScreenshotSubMenu.DropDownOpening += new System.EventHandler(this.ScreenshotSubMenu_DropDownOpening);
 			// 
 			// ScreenshotMenuItem
@@ -649,7 +649,7 @@ namespace Chimera.Client.GUI
 			// 
 			// ClientOptionsMenuItem
 			// 
-			this.ClientOptionsMenuItem.Text = "&Customize...";
+			this.ClientOptionsMenuItem.Text = "C&ustomize...";
 			this.ClientOptionsMenuItem.Click += new System.EventHandler(this.CustomizeMenuItem_Click);
 			// 
 			// SpeedSkipSubMenu
@@ -804,7 +804,7 @@ namespace Chimera.Client.GUI
 			// 
 			// RamSearchMenuItem
 			// 
-			this.RamSearchMenuItem.Text = "RAM &Search";
+			this.RamSearchMenuItem.Text = "RAM Se&arch";
 			this.RamSearchMenuItem.Click += new System.EventHandler(this.RamSearchMenuItem_Click);
 			// 
 			// LuaConsoleMenuItem

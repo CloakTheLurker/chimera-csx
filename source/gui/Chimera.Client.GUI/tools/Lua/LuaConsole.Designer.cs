@@ -271,7 +271,7 @@ namespace Chimera.Client.GUI
 			// RefreshScriptMenuItem
 			// 
 			this.RefreshScriptMenuItem.ShortcutKeys = System.Windows.Forms.Keys.F5;
-			this.RefreshScriptMenuItem.Text = "&Re&fresh";
+			this.RefreshScriptMenuItem.Text = "Re&fresh";
 			this.RefreshScriptMenuItem.Click += new System.EventHandler(this.RefreshScriptMenuItem_Click);
 			// 
 			// ToggleScriptMenuItem
@@ -322,7 +322,7 @@ namespace Chimera.Client.GUI
 			// MoveDownMenuItem
 			// 
 			this.MoveDownMenuItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.D)));
-			this.MoveDownMenuItem.Text = "Move &Down";
+			this.MoveDownMenuItem.Text = "Mo&ve Down";
 			this.MoveDownMenuItem.Click += new System.EventHandler(this.MoveDownMenuItem_Click);
 			// 
 			// SelectAllMenuItem
@@ -339,7 +339,7 @@ namespace Chimera.Client.GUI
 			// RegisteredFunctionsMenuItem
 			// 
 			this.RegisteredFunctionsMenuItem.ShortcutKeyDisplayString = "F12";
-			this.RegisteredFunctionsMenuItem.Text = "&Registered Functions...";
+			this.RegisteredFunctionsMenuItem.Text = "Re&gistered Functions...";
 			this.RegisteredFunctionsMenuItem.Click += new System.EventHandler(this.RegisteredFunctionsMenuItem_Click);
 			// 
 			// SettingsSubMenu
@@ -350,7 +350,7 @@ namespace Chimera.Client.GUI
             this.ReloadWhenScriptFileChangesMenuItem,
             this.toolStripSeparator4,
             this.RegisterToTextEditorsSubMenu});
-			this.SettingsSubMenu.Text = "&Settings";
+			this.SettingsSubMenu.Text = "S&ettings";
 			this.SettingsSubMenu.DropDownOpened += new System.EventHandler(this.OptionsSubMenu_DropDownOpened);
 			// 
 			// DisableScriptsOnLoadMenuItem

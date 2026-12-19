@@ -223,7 +223,7 @@ namespace Chimera.Client.GUI
 			// MoveDownContextMenuItem
 			// 
 			this.MoveDownContextMenuItem.ShortcutKeyDisplayString = "Ctrl+Down";
-			this.MoveDownContextMenuItem.Text = "Move &Down";
+			this.MoveDownContextMenuItem.Text = "M&ove Down";
 			this.MoveDownContextMenuItem.Click += new System.EventHandler(this.MoveDownMenuItem_Click);
 			// 
 			// MoveTopContextMenuItem
@@ -575,7 +575,7 @@ namespace Chimera.Client.GUI
 			// MoveDownMenuItem
 			// 
 			this.MoveDownMenuItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Down)));
-			this.MoveDownMenuItem.Text = "Move &Down";
+			this.MoveDownMenuItem.Text = "M&ove Down";
 			this.MoveDownMenuItem.Click += new System.EventHandler(this.MoveDownMenuItem_Click);
 			// 
 			// MoveTopMenuItem

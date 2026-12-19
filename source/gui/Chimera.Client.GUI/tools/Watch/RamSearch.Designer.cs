@@ -218,7 +218,7 @@ namespace Chimera.Client.GUI
 			// 
 			// NewSearchContextMenuItem
 			// 
-			this.NewSearchContextMenuItem.Text = "&Start New Search";
+			this.NewSearchContextMenuItem.Text = "Star&t New Search";
 			this.NewSearchContextMenuItem.Click += new System.EventHandler(this.NewSearchMenuMenuItem_Click);
 			// 
 			// RemoveContextMenuItem
@@ -302,7 +302,7 @@ namespace Chimera.Client.GUI
 			// 
 			// AppendFileMenuItem
 			// 
-			this.AppendFileMenuItem.Text = "&Append File...";
+			this.AppendFileMenuItem.Text = "A&ppend File...";
 			this.AppendFileMenuItem.Click += new System.EventHandler(this.OpenMenuItem_Click);
 			// 
 			// TruncateFromFileMenuItem
@@ -353,7 +353,7 @@ namespace Chimera.Client.GUI
 			// 
 			this.MemoryDomainsSubMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.toolStripSeparator6});
-			this.MemoryDomainsSubMenu.Text = "&Memory Domains";
+			this.MemoryDomainsSubMenu.Text = "M&emory Domains";
 			this.MemoryDomainsSubMenu.DropDownOpened += new System.EventHandler(this.MemoryDomainsSubMenu_DropDownOpened);
 			// 
 			// sizeToolStripMenuItem
@@ -480,7 +480,7 @@ namespace Chimera.Client.GUI
 			// RemoveMenuItem
 			// 
 			this.RemoveMenuItem.ShortcutKeyDisplayString = "Delete";
-			this.RemoveMenuItem.Text = "&Remove selected";
+			this.RemoveMenuItem.Text = "Re&move selected";
 			this.RemoveMenuItem.Click += new System.EventHandler(this.RemoveMenuItem_Click);
 			// 
 			// GoToAddressMenuItem
@@ -528,7 +528,7 @@ namespace Chimera.Client.GUI
             this.toolStripSeparator9,
             this.ExcludeRamWatchMenuItem,
             this.UseUndoHistoryMenuItem});
-			this.SettingsMenuItem.Text = "&Settings";
+			this.SettingsMenuItem.Text = "S&ettings";
 			this.SettingsMenuItem.DropDownOpened += new System.EventHandler(this.SettingsSubMenu_DropDownOpened);
 			// 
 			// PreviewModeMenuItem
@@ -543,7 +543,7 @@ namespace Chimera.Client.GUI
 			// 
 			// AutoSearchAccountForLagMenuItem
 			// 
-			this.AutoSearchAccountForLagMenuItem.Text = "&Auto-Search Account for Lag";
+			this.AutoSearchAccountForLagMenuItem.Text = "Auto-Search Account for &Lag";
 			this.AutoSearchAccountForLagMenuItem.Click += new System.EventHandler(this.AutoSearchAccountForLagMenuItem_Click);
 			// 
 			// ExcludeRamWatchMenuItem

@@ -39,6 +39,71 @@ namespace Chimera.Tests.Client.GUI
 			return dir is null ? null : Path.Combine(dir.FullName, "source", "gui", "Chimera.Client.GUI");
 		}
 
+		/// <summary>
+		/// No two items of one menu share a shortcut letter (upstream 48d16ab5):
+		/// the letter after the first "&" in an item's text is its shortcut, and
+		/// two items with the same letter in one menu make the pressed letter
+		/// ambiguous. Read from the Designer files, as the test above reads them;
+		/// menus a window fills in code of its own are not covered here.
+		/// </summary>
+		[TestMethod]
+		public void NoTwoItemsOfOneMenuShareAShortcutLetter()
+		{
+			var root = SourceRoot();
+			if (root is null || !Directory.Exists(root))
+			{
+				Assert.Inconclusive("the source tree is not beside this assembly, so the Designer files cannot be read");
+				return;
+			}
+
+			Regex textOf = new(@"this\.(\w+)\.Text = ""((?:[^""\\]|\\.)*)"";", RegexOptions.Compiled);
+			Regex group = new(@"this\.([^\s;]+?)\.(?:Items|DropDownItems)\.AddRange\(new [^\[]*\[\] \{(.*?)\}\);",
+				RegexOptions.Compiled | RegexOptions.Singleline);
+			Regex itemOf = new(@"this\.(\w+)", RegexOptions.Compiled);
+
+			static char? LetterOf(string text)
+			{
+				for (int i = 0; i < text.Length; i++)
+				{
+					if (text[i] != '&') continue;
+					if (i + 1 < text.Length && text[i + 1] == '&') { i++; continue; }
+					return i + 1 < text.Length ? char.ToLowerInvariant(text[i + 1]) : null;
+				}
+				return null;
+			}
+
+			List<string> shared = new();
+			var looked = 0;
+			foreach (var file in Directory.EnumerateFiles(root, "*.Designer.cs", SearchOption.AllDirectories)
+				.OrderBy(static p => p, StringComparer.Ordinal))
+			{
+				var text = File.ReadAllText(file);
+				var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+				foreach (Match mm in textOf.Matches(text)) texts[mm.Groups[1].Value] = mm.Groups[2].Value;
+				foreach (Match g in group.Matches(text))
+				{
+					looked++;
+					var seen = new Dictionary<char, string>();
+					foreach (Match mm in itemOf.Matches(g.Groups[2].Value))
+					{
+						var item = mm.Groups[1].Value;
+						if (!texts.TryGetValue(item, out var itemText) || LetterOf(itemText) is not { } letter) continue;
+						if (seen.TryGetValue(letter, out var other))
+						{
+							shared.Add($"{Path.GetFileName(file)}: {g.Groups[1].Value}: '{letter}' is shared by {other} and {item} ({itemText})");
+						}
+						else
+						{
+							seen[letter] = item;
+						}
+					}
+				}
+			}
+
+			Assert.IsTrue(looked > 0, "no Designer menus were found to check");
+			Assert.AreEqual(0, shared.Count, "menus sharing a shortcut letter:\n" + string.Join("\n", shared));
+		}
+
 		[TestMethod]
 		public void AMenuThatFillsItselfWhenItOpensHasSomethingInItToOpenWith()
 		{

@@ -6365,3 +6365,21 @@ here: the rest of `WizardSuggestionTests`, whose shown-form tests hang under
 this machine's Windows test thread (a pre-existing DragDrop registration
 hang, seen on the unmodified test before this change); they are the
 Linux/Mono gate's, and CI runs them there.
+
+
+## Every menu gives each item a shortcut letter of its own (user-decided, 2026-12-19, upstream 48d16ab5)
+
+The letter after "&" in a menu item's text is its shortcut: with the menu
+open, pressing it runs the item. Twenty-one pairs of items in one menu
+shared a letter in this window's Designer menus, so the pressed letter was
+ambiguous there. Each pair now has distinct letters, chosen the upstream
+way: File and Edit keep theirs, otherwise the item whose letter starts a
+word keeps it and the other takes a free letter in its word. In Config,
+Customize is now U (Controllers keeps C); in Tools, Cache Manager is E and
+RAM Search is A; in File, Screenshot is H. `MenuContractTests` gains a
+check that reads every Designer menu and fails on any shared letter;
+menus a window fills in code of its own are not covered by it.
+
+Measured here: `MenuContractTests` passes 2 of 2 (seen to fail with
+Customize's letter put back, then restored), and an independent per-file
+audit of the same Designer files finds no shared letter left.

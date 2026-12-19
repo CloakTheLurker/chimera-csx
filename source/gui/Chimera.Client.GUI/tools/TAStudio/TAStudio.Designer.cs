@@ -267,7 +267,7 @@ namespace Chimera.Client.GUI
 			// 
 			// PasteInsertMenuItem
 			// 
-			this.PasteInsertMenuItem.Text = "&Paste Insert";
+			this.PasteInsertMenuItem.Text = "Paste I&nsert";
 			this.PasteInsertMenuItem.Click += new System.EventHandler(this.PasteInsertMenuItem_Click);
 			// 
 			// CutMenuItem
@@ -300,7 +300,7 @@ namespace Chimera.Client.GUI
 			// 
 			// CloneFramesMenuItem
 			// 
-			this.CloneFramesMenuItem.Text = "&Clone";
+			this.CloneFramesMenuItem.Text = "C&lone";
 			this.CloneFramesMenuItem.Click += new System.EventHandler(this.CloneFramesMenuItem_Click);
 			// 
 			// CloneFramesXTimesMenuItem
@@ -315,7 +315,7 @@ namespace Chimera.Client.GUI
 			// 
 			// ClearGreenzoneMenuItem
 			// 
-			this.ClearGreenzoneMenuItem.Text = "&Clear Greenzone";
+			this.ClearGreenzoneMenuItem.Text = "Cl&ear Greenzone";
 			this.ClearGreenzoneMenuItem.Click += new System.EventHandler(this.ClearGreenzoneMenuItem_Click);
 			// 
 			// StateHistoryIntegrityCheckMenuItem

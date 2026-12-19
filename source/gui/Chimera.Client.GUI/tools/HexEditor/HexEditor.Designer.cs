@@ -376,7 +376,7 @@ namespace Chimera.Client.GUI
 			// PokeContextItem
 			// 
 			this.PokeContextItem.ShortcutKeyDisplayString = "Ctrl+P";
-			this.PokeContextItem.Text = "&Poke Address";
+			this.PokeContextItem.Text = "P&oke Address";
 			this.PokeContextItem.Click += new System.EventHandler(this.PokeAddressMenuItem_Click);
 			// 
 			// IncrementContextItem

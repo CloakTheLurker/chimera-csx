@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -138,6 +138,87 @@ namespace Chimera.Tests.Client.GUI
 			Assert.AreEqual("boot.rom", outcome.Missing[0].Accepted.Single().Name);
 			Assert.AreEqual(BiosSha1, outcome.Missing[0].Accepted.Single().Sha1);
 			CollectionAssert.AreEqual(new[] { empty }, outcome.Searched.ToArray());
+		}
+
+		/// <summary>A package with two renderers declared, beside agentbox.</summary>
+		private static string MakeRendererPackage()
+		{
+			var path = Path.Combine(_dir, "renderbox.chimeraCore");
+			if (File.Exists(path)) return path;
+			using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+			void Add(string name, string text)
+			{
+				using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+				writer.Write(text);
+			}
+			Add("waterbox.config", """
+				{
+				  "coreName": "renderbox",
+				  "video": { "width": 256, "height": 240 },
+				  "audio": { "samplesPerFrame": 1024 },
+				  "input": { "buttons": [] },
+				  "settings": [
+				    { "name": "renderer", "type": "enum", "options": ["software", "vulkan-hw"], "default": "software" },
+				    { "name": "region", "type": "enum", "options": ["ntsc", "pal"], "default": "ntsc" }
+				  ]
+				}
+				""");
+			Add("file_slots.json", """
+				{ "slots": [
+				  { "id": "rom", "title": "Cartridge", "min": 0, "max": 1, "formats": ["crt"] }
+				] }
+				""");
+			Add("core.wbx", "not a real guest, and nothing here runs one");
+			return path;
+		}
+
+		private static NewProjectWizard MakeRendererForm()
+		{
+			List<DiscoveredCorePackage> cores =
+			[
+				new() { Name = "renderbox", Path = MakeRendererPackage(), Systems = [ "CART" ], Version = "" },
+			];
+			return new(cores, static _ => [ ]);
+		}
+
+		/// <summary>
+		/// create_project takes a renderer among its settings and refuses the
+		/// setting that chooses the machine (upstream 09a39fad): the machine
+		/// setting in the settings is refused with a pointer to `system`, an
+		/// unknown renderer is refused naming the ones there are, a renderer a
+		/// core does not declare is refused as having none to choose, and a
+		/// renderer the machine offers is taken and reaches the project.
+		/// </summary>
+		[TestMethod]
+		public void TheMachineSettingIsRefusedAndARendererIsChecked()
+		{
+			using (var form = MakeForm())
+			{
+				var refused = Complete(form, settings: new() { ["machine"] = "disc" }).Refusal;
+				StringAssert.Contains(refused, "'machine' chooses the machine");
+				StringAssert.Contains(refused, "'system'");
+			}
+			using (var form = MakeForm())
+			{
+				StringAssert.Contains(Complete(form, settings: new() { ["renderer"] = "software" }).Refusal,
+					"has no renderer to choose");
+			}
+			using (var form = MakeRendererForm())
+			{
+				var refused = Complete(form, core: "renderbox", settings: new() { ["renderer"] = "nope" }).Refusal;
+				StringAssert.Contains(refused, "'nope' is not a renderer of renderbox");
+				StringAssert.Contains(refused, "software");
+				StringAssert.Contains(refused, "vulkan-hw");
+			}
+			using (var form = MakeRendererForm())
+			{
+				var outcome = Complete(form, core: "renderbox", games: [ MakeFile("render.crt", "a cartridge") ],
+					settings: new() { ["renderer"] = "vulkan-hw" });
+				Assert.IsTrue(outcome.Made, outcome.Refusal);
+				using var project = form.CreatedProject!;
+				Assert.AreEqual("vulkan-hw", (string) JObject.Parse(project.SettingsJson)["renderer"]!,
+					"the renderer the agent gave reaches the project");
+			}
 		}
 
 		[TestMethod]

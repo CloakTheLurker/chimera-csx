@@ -67,6 +67,13 @@ namespace Chimera.Client.GUI
 			LoadChosenPackage();
 			if (_cfg is null) return Refused($"{core.Name} has no usable {WaterboxCoreFactory.ConfigFileName} in its package.");
 
+			// the setting that chooses the machine is the 'system' argument's job, not
+			// one the settings may carry in silently after the machine was chosen
+			if (_cfg.MachineSetting is { Length: not 0 } machineSettingName && settings.ContainsKey(machineSettingName))
+			{
+				return Refused($"'{machineSettingName}' chooses the machine. Give the machine with the 'system' argument.");
+			}
+
 			Dictionary<string, object> answered = new();
 			foreach (var (name, value) in settings) answered[name] = value;
 			if (system is { Length: not 0 })
@@ -121,6 +128,24 @@ namespace Chimera.Client.GUI
 				.ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
 			foreach (var (name, value) in settings)
 			{
+				if (name == RendererSetting)
+				{
+					// the renderer is asked for apart on the wizard's first page, so an
+					// agent's goes by the machine's own list, refused by name when it is
+					// not one of them - never coerced to the first (upstream 09a39fad)
+					if (!declared.TryGetValue(name, out var rendererDecl))
+					{
+						return Refused($"{core.Name} has no renderer to choose on this machine.");
+					}
+					var offered = rendererDecl.Options is { Count: > 0 } options ? options : new List<string> { "default" };
+					var wanted = value?.ToString() ?? "";
+					if (!offered.Contains(wanted))
+					{
+						return Refused($"'{wanted}' is not a renderer of {core.Name}. Its renderers: {string.Join(", ", offered)}.");
+					}
+					_settings!.Values[name] = wanted;
+					continue;
+				}
 				if (!declared.TryGetValue(name, out var decl))
 				{
 					return Refused($"{core.Name} has no setting called '{name}'. describe_core lists its settings.");

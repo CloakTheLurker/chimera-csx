@@ -6322,3 +6322,25 @@ Measured here: `MovieUndoTests` passes 30 of 30, including the new budget
 test (seen to fail with the trim taken out, then restored): six small
 steps under a 220-byte budget leave fewer than six with the newest still
 undoing, and one step bigger than the whole budget is kept alone.
+
+
+## An agent's `create_project` takes a renderer and refuses the machine setting (user-decided, 2026-12-19, upstream 09a39fad)
+
+The wizard asks for the renderer on its first page, apart from the other
+settings, so `create_project`'s settings did not treat it apart: a renderer
+the machine offers was coerced like any setting (an unknown one silently
+became the first), and the setting that chooses the machine, given in the
+settings instead of as `system`, was taken in silently after the machine
+and slots had been chosen. Now `renderer` in the settings is checked
+against the chosen machine's renderers: one of them is used, as if chosen
+on the first page; another is refused naming the ones there are; and a
+core declaring no renderer refuses it as having none to choose. The
+machine-choosing setting in the settings is refused with a pointer to
+`system`. The tool's `settings` description in the engine and the
+`create_project` row of `docs/mcp-server.md` say both - that document
+changes only through a change named to the owner, which this is
+(user-decided, 2026-12-19).
+
+Measured here: `WizardForAgentTests` passes 5 of 5, including the new
+refusals-and-taking test (seen to fail with the machine refusal taken
+out, then restored).

@@ -417,7 +417,6 @@ namespace Chimera.Client.GUI
 				PinMachine();
 				// a value this machine does not offer goes back to its default, said
 				SayPutBackToDefault(KeepOfferedSettings());
-				RefreshExposedSettings();
 				// a package that is several machines may offer different renderers
 				RefreshRendererChoices();
 			};

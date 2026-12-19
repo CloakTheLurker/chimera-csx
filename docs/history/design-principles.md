@@ -6204,3 +6204,18 @@ reads the roster for `id` and `repo` only.
 
 Measured here: `official-cores.json` still holds 83 rows and parses;
 `RosterNamesTests` passes. Nothing in the frontend reads the file.
+
+
+## The detach script for the one move of 2026-09-07 is gone (user-decided, 2026-12-19, upstream f7ff86cd)
+
+`tools/detach-core-checkout.sh` existed for one job: moving the cores'
+checkouts out of this repository on 2026-09-07, git directory and nested
+submodules included. That move is long done and the cores now live in their
+own repositories beside this one, so the script goes, as upstream removed
+it. `docs/core-manager.md` keeps the story in the past tense and names the
+last commit that still had the script, so `git show` can still print it for
+anyone holding a checkout from before the move.
+
+Measured here: no other file in the tree named the script (checked by
+searching the repository); nothing built or run - a deleted tool and its
+paragraph.

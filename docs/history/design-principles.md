@@ -6219,3 +6219,55 @@ anyone holding a checkout from before the move.
 Measured here: no other file in the tree named the script (checked by
 searching the repository); nothing built or run - a deleted tool and its
 paragraph.
+
+## Encode Video writes one file at the largest size (user-decided, 2026-12-13, upstream 1530629b, issue 815)
+
+A picture that changes size mid-run made an encode start a new file at each
+new size. Upstream's answer is a box on the window, "One file at the largest
+size", off by default and kept with the window's other settings. This fork
+ports it onto its own job-driven encode: the window and its request gain the
+box, and with the box ticked and no output size set the job first plays the
+marked range once only to learn each picture's size and pixel shape ("Step 1
+of 2" in the status line), then plays it again and writes one file at the
+largest size ("Step 2 of 2", with the size). A smaller picture goes in the
+middle with black borders with Pad, or stretched without it; pictures of
+different pixel shapes are written in square pixels. The fit is pure
+arithmetic in `EncodeFit`, pinned by its own tests; the two passes are one
+borrow of the machine, with the range's start kept in a scratch state file
+(`encode-measure-<id>.state`) read back between the passes and deleted with
+the rest. Stop works in both passes; stopped in the first, nothing is
+written, because no file was ever opened. With an output size set the box is
+greyed and the window says the video is already one file at that size. A
+script asks for it with two more answers on `client.encodevideo`, one file
+and padding in that order, each falling back to the window's choice when
+left out; the synthetic core's `changingSize` setting (0 the default,
+unchanged) makes its picture change size the way a PlayStation's does, and
+the witness encodes such a run and checks the one file.
+
+Measured here: the solution builds with no errors (the post-build native
+script needs Visual Studio's clang-cl, which this machine does not have, so
+builds made for tests skipped only that script). New tests pass: 7
+`EncodeFitTests`, and `OneFileChoiceGoesIntoTheRequest`,
+`RestoreDefaultsPutsOneFileBack` and `MeasuringShowsWhichStepItIs` beside
+the window's own (35 of 35 with the window's, one run). The Lua suite passes
+(126 of 126). The Common suite is 725 of 729: the 2 failures are
+`TasMovieProjectFormatTests` (a `work.journal` SQLite file still held when
+the playground is deleted; the test never disposes its movie, so this is
+garbage-collector timing), and they fail the same way with this change
+stashed. Broken on purpose once, the mixed-shapes fit expecting one pixel
+too many, and seen to fail; restored, no marker remains. The witness then ran
+with WSL back: 131 checks passed and 2 failed, both this machine's share,
+not this change - `E:core-working`, stopped by the timeout on the `/mnt/c`
+compile-cache path, and `E:test-packages`, whose run over `build/Cores`
+timed out with everything it reached passing (the rebuilt synthetic package
+passes the same checker alone, exit 0). All three encode legs pass,
+including the new `V:box:encode-onefile`: 30 frames at 128x120 in one file,
+the emulator handed back, no scratch file left. The leg itself caught one
+real bug on the first run: the size was read off the ffmpeg "Video:" line
+with a pattern the codec tag's hex (`0x...`) also matches, so the leg
+reported the tag instead of the size; the pattern now only matches the
+comma-delimited size, and the re-run proves it. The window's `PictureIt`
+theme round-trip fails on this machine with the whole window a shade off
+after Dark and back - it fails
+the same way with these changes stashed, on the unmodified window, so it is
+this machine's, not this change's.

@@ -3261,6 +3261,52 @@ namespace Chimera.Client.GUI
 					bmpIn?.Dispose();
 				}
 			}
+			else if (_encode is { OneFile: true, Fitted: true } fit)
+			{
+				// One file at the largest size: every frame goes out at the settled
+				// fit, made the file's pixel shape first so it shows as the machine
+				// shows it, then letterboxed (Pad) or stretched onto it (issue 815).
+				BitmapBuffer bbFit = null;
+				Bitmap bmpFitIn = null;
+				try
+				{
+					bbFit = Config.AviCaptureOsd
+						? CaptureOSD()
+						: new BitmapBuffer(_currentVideoProvider.BufferWidth, _currentVideoProvider.BufferHeight, _currentVideoProvider.GetVideoBuffer());
+
+					bbFit.DiscardAlpha();
+
+					var (shapeNum, shapeDen) = EncodeFit.ShapeOf(
+						_currentVideoProvider.BufferWidth, _currentVideoProvider.BufferHeight,
+						_currentVideoProvider.VirtualWidth, _currentVideoProvider.VirtualHeight);
+					var (fw, fh) = fit.FitPicture(bbFit.Width, bbFit.Height, shapeNum, shapeDen);
+
+					Bitmap bmpFitOut = new(width: fit.FitW, height: fit.FitH, PixelFormat.Format32bppArgb);
+					bmpFitIn = bbFit.ToSysdrawingBitmap();
+					using (var g = Graphics.FromImage(bmpFitOut))
+					{
+						g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+						g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+						if (Config.AVWriterPad)
+						{
+							g.Clear(Color.FromArgb(_currentVideoProvider.BackgroundColor));
+							g.DrawImage(bmpFitIn, new Rectangle((bmpFitOut.Width - fw) / 2, (bmpFitOut.Height - fh) / 2, fw, fh));
+						}
+						else
+						{
+							g.DrawImage(bmpFitIn, new Rectangle(0, 0, bmpFitOut.Width, bmpFitOut.Height));
+						}
+					}
+
+					IVideoProvider output = new BmpVideoProvider(bmpFitOut, _currentVideoProvider.VsyncNumerator, _currentVideoProvider.VsyncDenominator);
+					return (output, bmpFitOut.Dispose);
+				}
+				finally
+				{
+					bbFit?.Dispose();
+					bmpFitIn?.Dispose();
+				}
+			}
 			else
 			{
 				BitmapBuffer source = null;

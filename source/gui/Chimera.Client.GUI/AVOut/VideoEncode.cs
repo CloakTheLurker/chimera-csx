@@ -1,7 +1,9 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace Chimera.Client.GUI
 {
@@ -32,6 +34,12 @@ namespace Chimera.Client.GUI
 		public bool Pad;
 
 		/// <summary>
+		/// One file at the largest picture size seen (issue 815): with no output size set, the run
+		/// is played once to find the largest picture, then written once at that size.
+		/// </summary>
+		public bool OneFile;
+
+		/// <summary>
 		/// Stretch the video to fit the audio rather than the other way round. The
 		/// same choice the A/V writer chooser has always offered.
 		/// </summary>
@@ -54,6 +62,8 @@ namespace Chimera.Client.GUI
 		public readonly double FramesPerSecond;
 		public readonly TimeSpan? Remaining;
 		public readonly string? Message;
+		/// <summary>Which step a two-step encode is on ("Step 1 of 2"), or null for one step.</summary>
+		public readonly string? Step;
 
 		/// <summary>
 		/// The loudest sample in each channel of the frame just written, as a
@@ -73,7 +83,8 @@ namespace Chimera.Client.GUI
 			TimeSpan? remaining,
 			string? message,
 			double peakLeft = 0,
-			double peakRight = 0)
+			double peakRight = 0,
+			string? step = null)
 		{
 			Phase = phase;
 			FramesDone = framesDone;
@@ -82,8 +93,67 @@ namespace Chimera.Client.GUI
 			FramesPerSecond = framesPerSecond;
 			Remaining = remaining;
 			Message = message;
+			Step = step;
 			PeakLeft = peakLeft;
 			PeakRight = peakRight;
+		}
+	}
+
+	/// <summary>
+	/// The fit arithmetic for one file at the largest picture size (issue 815): pure functions,
+	/// so the witness and the window tests can pin them without opening the dialog.
+	/// A pixel shape is (width shown per pixel wide, height shown per pixel tall), reduced;
+	/// (1, 1) is square.
+	/// </summary>
+	public static class EncodeFit
+	{
+		/// <summary>The shape a w-by-h picture shows at when its shown size is vw-by-vh; (1, 1) when degenerate.</summary>
+		public static (long Num, long Den) ShapeOf(int w, int h, int vw, int vh)
+		{
+			if (w <= 0 || h <= 0 || vw <= 0 || vh <= 0) return (1, 1);
+			var num = (long)vw * h;
+			var den = (long)vh * w;
+			var g = Gcd(num, den);
+			return (num / g, den / g);
+		}
+
+		/// <summary>A w-by-h picture of the given shape, made the file's shape: stretched along the side that keeps every pixel.</summary>
+		public static (int W, int H) FitSize(int w, int h, long num, long den, long fitNum, long fitDen)
+		{
+			var n = num * fitDen;
+			var d = den * fitNum;
+			if (n == d || n <= 0 || d <= 0) return (w, h);
+			if (n > d) return ((int)((long)w * n + d / 2) / (int)d, h);
+			return (w, (int)((long)h * d + n / 2) / (int)n);
+		}
+
+		/// <summary>
+		/// What every seen picture is written at: the largest fitted size. Pictures of one pixel shape
+		/// keep it; pictures of different shapes are written in square pixels. Nothing seen means no fit.
+		/// </summary>
+		public static (bool Fitted, int FitW, int FitH, long ShapeNum, long ShapeDen) Settle(IEnumerable<(int W, int H, long Num, long Den)> seen)
+		{
+			var list = seen.ToList();
+			if (list.Count == 0) return (false, 0, 0, 1, 1);
+			(long Num, long Den) shape = (list[0].Num, list[0].Den);
+			if (list.Any(t => t.Num != shape.Num || t.Den != shape.Den)) shape = (1, 1);
+			var fitW = 0;
+			var fitH = 0;
+			foreach (var (w, h, num, den) in list)
+			{
+				var (fw, fh) = FitSize(w, h, num, den, shape.Num, shape.Den);
+				fitW = Math.Max(fitW, fw);
+				fitH = Math.Max(fitH, fh);
+			}
+			return (true, fitW, fitH, shape.Num, shape.Den);
+		}
+
+		private static long Gcd(long a, long b)
+		{
+			a = Math.Abs(a);
+			b = Math.Abs(b);
+			while (b != 0) { var t = a % b; a = b; b = t; }
+			return a == 0 ? 1 : a;
 		}
 	}
 
@@ -94,6 +164,9 @@ namespace Chimera.Client.GUI
 
 		/// <summary>winding the run to the first frame, with nothing written out</summary>
 		Seeking,
+
+		/// <summary>playing the range once to learn each picture's size (one file at the largest size)</summary>
+		Measuring,
 
 		/// <summary>reproducing the run into the file</summary>
 		Encoding,
@@ -169,7 +242,58 @@ namespace Chimera.Client.GUI
 		/// <summary>true once the file is open and frames are going into it</summary>
 		internal bool IsEncoding => Phase is VideoEncodePhase.Encoding;
 
-		internal bool IsRunning => Phase is VideoEncodePhase.Seeking or VideoEncodePhase.Encoding;
+		/// <summary>true while the range is played once to learn each picture's size (issue 815)</summary>
+		internal bool IsMeasuring => Phase is VideoEncodePhase.Measuring;
+
+		internal bool IsRunning => Phase is VideoEncodePhase.Seeking or VideoEncodePhase.Measuring or VideoEncodePhase.Encoding;
+
+		/// <summary>
+		/// One file at the largest size: with no output size asked for, the range is played once
+		/// first to find its largest picture, and every frame is then written at that size (issue 815).
+		/// </summary>
+		internal bool OneFile => Request.OneFile && Request.Width <= 0 && Request.Height <= 0;
+
+		/// <summary>Each distinct picture seen while measuring: its size and pixel shape.</summary>
+		internal List<(int W, int H, long Num, long Den)> SeenSizes { get; } = new();
+
+		/// <summary>Whether the measuring pass settled on a picture to write, and which.</summary>
+		internal bool Fitted { get; private set; }
+		internal int FitW { get; private set; }
+		internal int FitH { get; private set; }
+		internal long FitShapeNum { get; private set; } = 1;
+		internal long FitShapeDen { get; private set; } = 1;
+
+		/// <summary>A scratch state file holding the run's start for the second pass (issue 815).</summary>
+		internal string? MeasureRestorePath { get; set; }
+
+		/// <summary>Notes one measured picture's size and pixel shape.</summary>
+		internal void NotePictureSize(int w, int h, long shapeNum, long shapeDen)
+		{
+			var seen = (w, h, shapeNum, shapeDen);
+			if (!SeenSizes.Contains(seen)) SeenSizes.Add(seen);
+		}
+
+		/// <summary>
+		/// Between the two passes: what every frame is written at. Pictures of one pixel shape
+		/// keep it; pictures of different shapes are written in square pixels. Nothing measured
+		/// means no fit, and the encode writes as it would without the option.
+		/// </summary>
+		internal void SettleFit()
+		{
+			var (fitted, fitW, fitH, shapeNum, shapeDen) = EncodeFit.Settle(SeenSizes);
+			Fitted = fitted;
+			FitW = fitW;
+			FitH = fitH;
+			FitShapeNum = shapeNum;
+			FitShapeDen = shapeDen;
+		}
+
+		/// <summary>
+		/// A frame's picture, first made the file's pixel shape so it is shown as the machine
+		/// shows it (issue 815).
+		/// </summary>
+		internal (int W, int H) FitPicture(int w, int h, long shapeNum, long shapeDen)
+			=> EncodeFit.FitSize(w, h, shapeNum, shapeDen, FitShapeNum, FitShapeDen);
 
 		private DateTime _startedAt;
 
@@ -185,8 +309,22 @@ namespace Chimera.Client.GUI
 		internal void StartEncoding()
 		{
 			Phase = VideoEncodePhase.Encoding;
+			ResetCount();
+		}
+
+		/// <summary>The run reached the first frame to measure it; nothing is written yet.</summary>
+		internal void StartMeasuring()
+		{
+			Phase = VideoEncodePhase.Measuring;
+			ResetCount();
+		}
+
+		/// <summary>The second pass starts over: the count and the speed are the pass's own.</summary>
+		internal void ResetCount()
+		{
 			_startedAt = _windowStart = DateTime.UtcNow;
 			_windowFrames = 0;
+			FramesDone = 0;
 			_fps = 0;
 		}
 
@@ -249,7 +387,10 @@ namespace Chimera.Client.GUI
 				remaining = TimeSpan.FromSeconds(Math.Max(0, total - FramesDone) / fps);
 			}
 
-			return new(Phase, FramesDone, total, currentFrame, fps, remaining, Message, _peakLeft, _peakRight);
+			string? step = null;
+			if (OneFile && IsMeasuring) step = "Step 1 of 2";
+			else if (OneFile && Fitted) step = $"Step 2 of 2 ({FitW}x{FitH})";
+			return new(Phase, FramesDone, total, currentFrame, fps, remaining, Message, _peakLeft, _peakRight, step);
 		}
 	}
 }

@@ -54,6 +54,13 @@ namespace Chimera.Client.Common
 		string BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand);
 
 		/// <summary>
+		/// The same encode with the one-file and pad choices made by the caller:
+		/// null means the window's choice, as the line above reads it (issue 815).
+		/// </summary>
+		/// <remarks>only referenced from <see cref="ClientLuaLibrary"/></remarks>
+		string BeginVideoEncode(string path, int fromFrame, int toFrame, string ffmpegCommand, bool? oneFile, bool? pad);
+
+		/// <summary>
 		/// Opens a .chimeraProject, ending whatever session is running first. The
 		/// same thing File &gt; Open Project does.
 		/// </summary>

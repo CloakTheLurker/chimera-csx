@@ -142,11 +142,15 @@ namespace Chimera.Client.GUI
 		private void ScreenshotAsMenuItem_Click(object sender, EventArgs e)
 		{
 			var (dir, file) = $"{ScreenshotPrefix()}.{DateTime.Now:yyyy-MM-dd HH.mm.ss}.png".SplitPathToDirAndFile();
-			_ = Directory.CreateDirectory(dir);
+			// the folder is made for this dialog (upstream 5ecc48ab): remembered here
+			// so a cancelled dialog leaves no empty Output folder behind
+			var madeForDialog = new System.Collections.Generic.List<string>();
+			dir = Config.PathEntries.MakeOutputFolderForDialog(Emulator.Attributes().CoreName, madeForDialog);
 			var result = this.ShowFileSaveDialog(
 				filter: ScreenshotsFSFilterSet,
 				initDir: dir,
 				initFileName: file);
+			PathEntryExtensions.RemoveDialogFolders(madeForDialog, result);
 			if (result is not null) TakeScreenshot(result);
 		}
 

@@ -345,11 +345,16 @@ namespace Chimera.Client.GUI
 
 		public static void SaveAsFile(this Bitmap bitmap, IGameInfo game, string suffix, string coreName, PathEntryCollection paths, IDialogParent parent)
 		{
+			// the core's folder of Output, made for this dialog and taken away again
+			// when nothing is saved there (upstream 5ecc48ab)
+			var madeForDialog = new System.Collections.Generic.List<string>();
+			var initDir = paths.MakeOutputFolderForDialog(coreName, madeForDialog);
 			var result = parent.ShowFileSaveDialog(
 				discardCWDChange: true,
 				filter: FilesystemFilterSet.Screenshots,
-				initDir: paths.OutputForCore(coreName),
+				initDir: initDir,
 				initFileName: $"{game.FilesystemSafeName()}-{suffix}");
+			PathEntryExtensions.RemoveDialogFolders(madeForDialog, result);
 			if (result is null) return;
 			FileInfo file = new(result);
 			string extension = file.Extension.ToUpperInvariant();

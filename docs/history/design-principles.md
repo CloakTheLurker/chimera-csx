@@ -6271,3 +6271,21 @@ theme round-trip fails on this machine with the whole window a shade off
 after Dark and back - it fails
 the same way with these changes stashed, on the unmodified window, so it is
 this machine's, not this change's.
+
+
+## A folder made for a save dialog in Output goes again when nothing is saved there (user-decided, 2026-12-19, upstream 5ecc48ab)
+
+Output is "created on first use" (issue 655), but Export Core Log made the
+core's folder (and Output with it) as its dialog opened, and Screenshot As
+did the same, so cancelling those dialogs left empty folders behind. The
+folders a dialog's opening made are now remembered
+(`MakeOutputFolderForDialog` in `PathEntryCollectionExtensions`), and when
+the dialog closes each is removed, deepest first, while it is still empty
+and does not hold the file chosen; a folder that was there before, or that
+holds anything, stays. Export Core Log, Screenshot As, a bitmap's Save As
+and the Surface Viewer's save take part; the dialog still opens in the
+core's folder, made as it opens, as before.
+
+Measured here: `CoreLogDialogTests` passes 2 of 2, including the new
+cancelled-dialog test (seen to fail with the removal taken out, then
+restored).

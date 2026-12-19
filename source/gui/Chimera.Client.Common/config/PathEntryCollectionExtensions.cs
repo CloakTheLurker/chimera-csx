@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using Chimera.Common;
 using Chimera.Common.PathExtensions;
@@ -51,6 +52,54 @@ namespace Chimera.Client.Common
 			var output = collection.OutputAbsolutePath();
 			var id = PathEntryCollection.CoreIdFor(coreName);
 			return id.Length is 0 ? output : Path.Combine(output, id);
+		}
+
+		/// <summary>
+		/// Makes a core's Output folder for a save dialog and remembers, in
+		/// <paramref name="made"/> (deepest first), the folders it made that were
+		/// not there before: the core's folder, and Output itself when it was not
+		/// there either (upstream 5ecc48ab). RemoveDialogFolders takes them away
+		/// again when the dialog closes and nothing was saved there, so a
+		/// cancelled dialog leaves no empty folders behind.
+		/// </summary>
+		public static string MakeOutputFolderForDialog(this PathEntryCollection collection, string coreName, List<string> made)
+		{
+			var dir = collection.OutputForCore(coreName);
+			var output = collection.OutputAbsolutePath();
+			if (!Directory.Exists(dir)) made.Add(dir);
+			if (!string.Equals(dir, output, StringComparison.Ordinal) && !Directory.Exists(output)) made.Add(output);
+			Directory.CreateDirectory(dir);
+			return dir;
+		}
+
+		/// <summary>
+		/// Takes away the folders MakeOutputFolderForDialog made, deepest first,
+		/// while each is still empty and does not hold the file the dialog chose;
+		/// a folder holding anything is kept. Forgotten either way.
+		/// </summary>
+		public static void RemoveDialogFolders(List<string> made, string? chosenFile)
+		{
+			foreach (var dir in made)
+			{
+				if (chosenFile is not null && IsInsideDialogFolder(chosenFile, dir)) continue;
+				try
+				{
+					Directory.Delete(dir);
+				}
+				catch
+				{
+					// not empty (something was saved or was always there), or gone already: kept
+				}
+			}
+			made.Clear();
+		}
+
+		private static bool IsInsideDialogFolder(string chosenFile, string dir)
+		{
+			var file = Path.GetFullPath(chosenFile);
+			var folder = Path.GetFullPath(dir);
+			return file.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+				|| file.StartsWith(folder + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>

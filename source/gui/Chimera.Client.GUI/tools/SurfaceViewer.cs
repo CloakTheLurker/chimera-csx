@@ -156,11 +156,15 @@ namespace Chimera.Client.GUI
 		{
 			if (_bmp is null) return;
 			var name = new string(Surfaces.SurfaceNames[_index].Where(static c => char.IsLetterOrDigit(c)).ToArray());
+			// the core's folder of Output, made for this dialog and taken away again
+			// when nothing is saved there (upstream 5ecc48ab)
+			var madeForDialog = new System.Collections.Generic.List<string>();
 			var path = this.ShowFileSaveDialog(
-				initDir: Config!.PathEntries.OutputForCore(MainForm.CoreName),
+				initDir: Config!.PathEntries.MakeOutputFolderForDialog(MainForm.CoreName, madeForDialog),
 				fileExt: ".png",
 				filter: new FilesystemFilterSet(FilesystemFilter.PNGs),
 				initFileName: $"{Game.FilesystemSafeName()}-{name}.png");
+			PathEntryExtensions.RemoveDialogFolders(madeForDialog, path);
 			if (path is not null) _bmp.Save(path, ImageFormat.Png);
 		}
 

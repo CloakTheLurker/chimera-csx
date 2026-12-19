@@ -28,12 +28,15 @@ namespace Chimera.Client.GUI
 			}
 
 			var core = Emulator.IsNull() ? "" : Emulator.Attributes().CoreName;
-			var dir = CoreLogDialogDir(Config.PathEntries, core);
+			var madeForDialog = new System.Collections.Generic.List<string>();
+			var dir = CoreLogDialogFolder(Config.PathEntries, core, madeForDialog);
 			var path = this.ShowFileSaveDialog(
 				initDir: dir,
 				fileExt: "txt",
 				filter: new FilesystemFilterSet(FilesystemFilter.TextFiles),
 				initFileName: $"{(core.Length is 0 ? "Chimera" : core)} core log {DateTime.Now:yyyy-MM-dd HH.mm.ss}.txt");
+			// a folder made for this dialog goes again when nothing is saved there (upstream 5ecc48ab)
+			PathEntryExtensions.RemoveDialogFolders(madeForDialog, path);
 			if (path is null) return;
 
 			if (!ChimeraEngine.StartCoreLog(path, out var error))
@@ -69,11 +72,15 @@ namespace Chimera.Client.GUI
 		/// fits it. Another folder can still be picked in the dialog.
 		/// </summary>
 		internal static string CoreLogDialogDir(PathEntryCollection paths, string coreName)
-		{
-			var dir = paths.OutputForCore(coreName);
-			Directory.CreateDirectory(dir);
-			return dir;
-		}
+			=> CoreLogDialogFolder(paths, coreName, new System.Collections.Generic.List<string>());
+
+		/// <summary>
+		/// The same, remembering the folders it made in <paramref name="made"/> so
+		/// the caller can take them away again when the dialog closes with nothing
+		/// saved there (upstream 5ecc48ab).
+		/// </summary>
+		internal static string CoreLogDialogFolder(PathEntryCollection paths, string coreName, System.Collections.Generic.List<string> made)
+			=> paths.MakeOutputFolderForDialog(coreName, made);
 
 		private void StopCoreLogAsked(string current)
 		{

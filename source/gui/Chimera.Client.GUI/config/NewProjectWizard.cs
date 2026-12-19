@@ -415,6 +415,9 @@ namespace Chimera.Client.GUI
 			_machine.SelectedIndexChanged += (_, _) =>
 			{
 				PinMachine();
+				// a value this machine does not offer goes back to its default, said
+				SayPutBackToDefault(KeepOfferedSettings());
+				RefreshExposedSettings();
 				// a package that is several machines may offer different renderers
 				RefreshRendererChoices();
 			};
@@ -1077,6 +1080,60 @@ namespace Chimera.Client.GUI
 		/// machine and renderer pickers read themselves back out of it - they are
 		/// settings like any other, and this is where they were recorded.
 		/// </summary>
+		/// <summary>
+		/// A held value the machine now chosen does not offer (another machine's,
+		/// or the last project's under another package) goes back to that
+		/// machine's default - by being taken out, so the default applies - and
+		/// is said on the bottom line (upstream 376a6182, be3c83c2). The renderer
+		/// is a setting like any other here, so a renderer the new machine does
+		/// not offer is put back and said the same way. Returns the display names
+		/// put back.
+		/// </summary>
+		private List<string> KeepOfferedSettings()
+		{
+			var put = new List<string>();
+			if (_cfg is null || _settings is null) return put;
+			var effective = WaterboxCore.EffectiveSettingsFor(_cfg, _settings);
+			foreach (var decl in _cfg.SettingsFor(_cfg.MachineFor(effective)))
+			{
+				if (decl.Name is not { Length: > 0 } name || name == _cfg.MachineSetting) continue;
+				if (!_settings.Values.TryGetValue(name, out var held)) continue;
+				if (IsOffered(decl, held)) continue;
+				_settings.Values.Remove(name);
+				put.Add(decl.DisplayName);
+			}
+			return put;
+		}
+
+		private static bool IsOffered(WaterboxConfig.SettingDecl decl, object? held)
+		{
+			if (decl.Options is { Count: > 0 } options)
+			{
+				var wanted = held?.ToString() ?? "";
+				return options.Contains(wanted);
+			}
+			if ((decl.Min is not null || decl.Max is not null)
+				&& decimal.TryParse(Convert.ToString(held, System.Globalization.CultureInfo.InvariantCulture),
+					System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var number))
+			{
+				if (decl.Min is { } min && number < min) return false;
+				if (decl.Max is { } max && number > max) return false;
+			}
+			return true;
+		}
+
+		/// <summary>Says on the bottom line which settings went back to this machine's default, when any did.</summary>
+		private void SayPutBackToDefault(List<string> put)
+		{
+			if (put.Count is not 0)
+			{
+				_status.Text = $"This machine does not offer the value chosen for {string.Join(", ", put)}: it is at the machine's default.";
+			}
+		}
+
+		/// <summary>The bottom line's text, for tests.</summary>
+		internal string WizardStatusText => _status.Text;
+
 		private void SeedSettings(string flatJson)
 		{
 			_settings ??= new WaterboxCoreSettings();
@@ -1107,6 +1164,10 @@ namespace Chimera.Client.GUI
 				// it back in the picker so re-saving does not silently change it
 				if (machine is not null) ShowMachine(machine);
 			}
+			// values this machine does not offer go back to its default, and are
+			// said - before the pickers read back, which would overwrite them quietly
+			SayPutBackToDefault(KeepOfferedSettings());
+
 			// read before the pickers are refreshed: refreshing them selects the
 			// core's default and writes THAT back over what the project said
 			var renderer = _settings.Values.TryGetValue(RendererSetting, out var chosen) ? chosen?.ToString() : null;

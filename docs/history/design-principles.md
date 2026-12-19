@@ -6344,3 +6344,24 @@ changes only through a change named to the owner, which this is
 Measured here: `WizardForAgentTests` passes 5 of 5, including the new
 refusals-and-taking test (seen to fail with the machine refusal taken
 out, then restored).
+
+
+## A value this machine does not offer goes back to its default, and is said (user-decided, 2026-12-19, upstream 376a6182, be3c83c2)
+
+Changing the machine in New Project, or opening it on a last project whose
+settings were another machine's, could leave a held value the new machine
+does not offer in place, silently coerced later by the grid. The wizard now
+puts such values back - by taking them out, so the machine's default
+applies - and says which on its bottom line: "This machine does not offer
+the value chosen for Region, Renderer: it is at the machine's default." The
+renderer is a setting like any other here, so a renderer the new machine
+does not offer is put back and said the same way. Checking a value means:
+menu values outside the machine's options, and numbers outside a declared
+range. Project Settings is not changed.
+
+Measured here: `AValueThisMachineDoesNotOfferGoesBackToItsDefaultAndIsSaid`
+passes (seen to fail with the put-back taken out, then restored). Not run
+here: the rest of `WizardSuggestionTests`, whose shown-form tests hang under
+this machine's Windows test thread (a pre-existing DragDrop registration
+hang, seen on the unmodified test before this change); they are the
+Linux/Mono gate's, and CI runs them there.

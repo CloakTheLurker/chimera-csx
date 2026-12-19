@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -325,6 +325,53 @@ namespace Chimera.Tests.Client.GUI
 		}
 
 		/// <summary>The seeded game itself keeps the project's settings, as it did.</summary>
+		/// <summary>
+		/// A value the machine now chosen does not offer goes back to that
+		/// machine's default, and is said (upstream 376a6182; the renderer the
+		/// same way, be3c83c2): seeded on the disc machine with the cartridge
+		/// machine's region and renderer, both are put back and named.
+		/// </summary>
+		[TestMethod]
+		public void AValueThisMachineDoesNotOfferGoesBackToItsDefaultAndIsSaid()
+		{
+			var cfg = TestPackages.Config("""
+				{
+				  "coreName": "offerbox",
+				  "machineSetting": "machine",
+				  "machines": [
+				    { "id": "CART", "label": "Cartridge Console", "when": [ "cart" ] },
+				    { "id": "DISC", "label": "Disc Console", "when": [ "disc" ],
+				      "settingOverrides": {
+				        "region": { "options": ["ntsc"] },
+				        "renderer": { "options": ["software"] }
+				      } }
+				  ],
+				  "video": { "width": 256, "height": 240 },
+				  "audio": { "samplesPerFrame": 1024 },
+				  "input": { "buttons": [] },
+				  "settings": [
+				    { "name": "machine", "type": "enum", "options": ["cart", "disc"], "default": "cart" },
+				    { "name": "region", "display": "Region", "type": "enum", "options": ["ntsc", "pal"], "default": "ntsc" },
+				    { "name": "renderer", "display": "Renderer", "type": "enum", "options": ["software", "vulkan-hw"], "default": "software" }
+				  ]
+				}
+				""");
+			// not shown: showing the wizard hangs under this machine's test thread
+			// (the DragDrop registration dialog), as the other tests here can tell
+			using var form = new NewProjectWizard([ ], static _ => [ ]);
+			form.UseDeclaration(TestPackages.Slots(Declaration));
+			form.UseSettingsFrom(cfg);
+			form.SeedSettingsForTest(
+				"""{"machine":"disc","region":"pal","renderer":"vulkan-hw"}""",
+				"last.iso");
+
+			Assert.AreEqual(Default, Value(form, "region"),
+				"pal is not offered on the disc machine: at its default");
+			StringAssert.Contains(form.WizardStatusText, "Region");
+			StringAssert.Contains(form.WizardStatusText, "Renderer");
+			StringAssert.Contains(form.WizardStatusText, "at the machine's default");
+		}
+
 		[TestMethod]
 		public void ASeededWizardKeepsTheProjectsSettingsForItsOwnGame()
 		{

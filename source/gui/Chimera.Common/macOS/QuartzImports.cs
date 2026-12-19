@@ -62,6 +62,7 @@ namespace Chimera.Common
 			kVK_Space = 0x31,
 			kVK_ANSI_Grave = 0x32,
 			kVK_Delete = 0x33,
+			kVK_ISO_Section = 0x0A,
 			kVK_Escape = 0x35,
 			kVK_RightCommand = 0x36,
 			kVK_Command = 0x37,

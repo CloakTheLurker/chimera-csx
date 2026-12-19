@@ -6383,3 +6383,24 @@ menus a window fills in code of its own are not covered by it.
 Measured here: `MenuContractTests` passes 2 of 2 (seen to fail with
 Customize's letter put back, then restored), and an independent per-file
 audit of the same Designer files finds no shared letter left.
+
+
+## A key has the same stored name on every system (user-decided, 2026-12-19, upstream 9d2d03aa)
+
+Bindings store key names, and a name must mean the same physical key
+wherever it was made. The Windows table already said so. The Mac's did
+not: its backspace key (labelled delete) and its forward delete were both
+stored as "Delete", its ANSI backslash as "OEM102", and the ISO section
+key had no name at all. Linux named the beside-Shift key (LSGT) after the
+backslash key. Now the Mac names 0x33 "Backspace", 0x2A "Backslash" and
+0x0A "OEM102", and Linux names LSGT (and its less/greater keysyms)
+"OEM102" and backslash/bar "Backslash" - through the one
+`DistinctKeyNameOverrides` table every system already shared. Mac users:
+bind Backspace and backslash again, as upstream's note says; a Linux user
+who bound the beside-Shift key as backslash binds it again as OEM102.
+
+Measured here: `KeyNamesTests` pins all three tables (Quartz, X11 keysyms
+and XKB names, Windows as yardstick) and passes 3 of 3 (seen to fail with
+the Mac backspace put back to Delete, then restored). Not tried: a Mac or
+a Linux desktop - the tables are read, not exercised through a real
+keyboard, as upstream's were.

@@ -1141,3 +1141,441 @@ fetched.
 The numbers in the larger commits are upstream's measurements on their
 machines. Which of the candidates are taken, and whether the roster
 changes are the owner's, are decisions for the owner.
+
+## The fourteenth batch: upstream after the thirteenth (2026-12-16)
+
+Upstream main is 3422b18d (2026-12-16), 100 commits that are not merges
+(159 with merges) after afa1be3c, where the thirteenth batch's table stops.
+The miniBox submodule moves from d6750696 to c6550548 in nine of these
+commits. The roster stays at 83 cores: no core joins or leaves, but two
+fields only one upstream tool read (`emulator` and `tested`) are taken out
+of `official-cores.json` (972da573); this fork's roster still carries both
+in all 83 rows. Since the thirteenth batch was written, this fork took the
+thirteenth batch's candidates and #815, and cut nothing new. Nothing was
+ported, built or run for this reading; the fork surfaces named below were
+checked by reading the C# that binds or paints the thing in question.
+
+### The short answer
+
+- **Engine candidates, in groups.** The GL bridge set (9491aa7d settled
+  answers wait for the card, 06df89bb NV queries and every getter,
+  5985f76b a load keeps the old context past a name limit, 5b5446a0 a
+  deleted held shader's name is freed, and 7cc81fd2 live-name bitsets,
+  which rides the miniBox bump) touches the same `gl_bridge.cpp` this fork
+  carries, so each ports as an engine commit; the measured figures are
+  upstream's and want remeasuring here. The compile-cache trailer pair
+  (2fefd2d4 a damaged object's CRC is checked at fetch, cf2760b6 a cut or
+  damaged file is compiled again and stored under a `.chimera` name,
+  22dd0372 the engine half) also ports as engine commits, and is worth
+  taking for the same reason upstream took it: a damaged file is code a
+  core is about to run. Copy-only memory reads (88a787b4) and the clock
+  start reaching start-up code (a7228e65) port as engine commits and
+  degrade cleanly without the miniBox bump: the copy call is bound
+  optionally with a read-view fallback, and a project with its own clock
+  start is refused on a miniBox without `wbx_create_host_with`. The
+  empty-folder media fix (7dc92a88) ports as an engine commit.
+- **Engine batches that change what a project record means.** Savestate
+  format 3 (c4363f7b drops format 1 states and old history files,
+  fd2069a6 a marker behind the greenzone's end keeps its state, 5e6a3411
+  kept marker states drop when unpinned) is one raise of the format
+  number with the marker keeping inside it; this fork's engine is at
+  format 2 (`CESTATE2`, and it still reads `CESTATE1`), so taking any of
+  the three means taking the raise. One machine in a process (dc4cc461,
+  with ebc683c4 on questions holding the place and scripts ending a held
+  frame first) ports as an engine commit, with one caution: probe opens
+  (`ce_project_suggest_settings`, `ce_package_run_tool`) are refused
+  while a machine is open, and this fork's wizard asks for suggested
+  settings before it opens (checked in `NewProjectWizard`), so every
+  fork call site of a probe wants an audit before the refusal lands.
+  The `.chimeraMultiFile` removal (25cc994f) is a clean engine cleanup
+  here, as nothing in this fork binds `ce_multifile_*`; its
+  `docs/multi-file.md` would go with it.
+- **New and changed engine exports (the owner's word, as with every
+  addition upstream's `engine.h` policy now names).** `ce_package_settings`
+  (6a6d5081: a setting a project leaves out starts at its machine's own
+  default), the five `ce_package_*` functions behind chimera-run's
+  `--new-project` sharing New Project's rules (1c20e549),
+  `ce_session_movie_lines` and `ce_session_movie_set_range` (b3af145a:
+  one line read without the whole movie, a paste writing the journal
+  once, with a84e1d71 writing large edits in pieces),
+  `ce_media_make_floppy` (28494b3c: FAT12 sizes, blank floppies, raw
+  sector writes; this fork has a MediaMaker window to check against it),
+  `ce_cache_object_sha1` (2fefd2d4, with the trailer pair above), the
+  `required` field of `ce_firmware_evaluate` (aef7751b), and the changed
+  signature of `ce_mcp_service` (8e1ecdce drops its frame argument; this
+  fork's `EngineMcp` passes one). The firmware window's row rules ride
+  the `required` field: dac3b6bf (a row is optional only when every
+  declaration is), 8b1d10c5 (a merged row shows the requiring
+  declaration's condition) and 476699e3 (firmware picked with the
+  machine's own settings) are checks against this fork's firmware
+  window, as are the New Project checks be3c83c2 (a machine named only
+  by its id), 376a6182 (a value the new machine does not offer goes back
+  to its default, and is said) and 12938ebf (the package tests read such
+  a machine as the engine does).
+- **The engine removals do not port as-is.** 805c705c (the zip-of-lumps
+  state container), b269fd79 (asking a core for its surfaces), e1faefde
+  (driving the history by hand), dfe7e9d7 (the control-name functions)
+  and most of 0c5ff867 remove functions upstream nothing calls. This fork
+  calls them: `ZipStateSaver` and the branch state files use
+  `ce_state_writer_*` and `ce_state_reader_*`, the surface viewer uses
+  `ce_session_surface_*`, `ChimeraEngine` drives the greenzone by hand
+  with `ce_session_greenzone_capture` and kin, RAM Search uses
+  `ce_ramsearch_would_remove`, and the naming rules use
+  `ce_control_mnemonic` and kin. Only `ce_session_frozen`,
+  `ce_session_stops_reported`, `ce_session_greenzone_disk_bytes` and the
+  `ce_multifile_*` set have no caller here. Taking the removals means
+  dropping those bindings and what uses them, which is C# work of its
+  own, not a port.
+- **The miniBox bump is the owner's.** d6750696 to c6550548 carries the
+  refused-memory-protection stops (2b45660e, a0b1de70, 5829aaf9: a page
+  the system refuses to make read-only, or a core's own refused change,
+  stops the machine instead of losing writes), the copy call (88a787b4),
+  the GL live-name bitsets (7cc81fd2), the TLS check in `check-wbx.sh`
+  (641859a3) and the specification's wording on what a state holds of a
+  game's files (caecc0c6). Nothing in the bump runs here until it is
+  taken; the copy call and the clock start above are the only engine
+  pieces that degrade gracefully without it.
+- **Window candidates, each checked against the WinForms window.**
+  Settings always restart the machine (69becd38, with 3930f56c's honest
+  restart question and 729dc337's unsaved mark for a script's change) is
+  the larger one: this fork binds `ce_session_apply_settings` and
+  applies a script's settings to the running machine, so the batch is
+  dropping that path for a restart here too. Recovery follows upstream's
+  decisions (8954570a compares the kept work instead of deleting it by
+  file time, f6cd0d82 keeps a folder per window and offers every ended
+  window's, a015284d compares a copy whose journal does not read); this
+  fork's `ProjectRecovery` keeps one folder per project, so the concepts
+  port and the code is a C# rewrite. Quitting (2bf9272d, ff00c527) is
+  mostly already here: this window's tools answer `AskSaveChanges` and
+  `ToolManager.AskSave` asks each of them; what wants checking is the
+  failed-save-stops-the-quit and Escape-at-Macro-Input nuances. Lua
+  wants three checks: Stop ends a script whose code never waits
+  (887968f3; this fork sets a hook only inside an agent's chunk),
+  `closerom` and `openproject` say when unsaved changes go (d1afa023,
+  edbb9958; no such line here), and paused scripts wake during an encode
+  (2dbcc1bc's #843; this fork's encode unpauses the machine, so
+  `client.ispaused()` wants checking against that). The same commit's
+  #840 (branch rows keep their own lag colour) is a check of this fork's
+  Branches list. TAStudio wants the undo history's byte budget (941be6ef;
+  this fork caps by step count only), the context menu's order (19764afb,
+  #836), Up and Down on a picked analog cell (d189627a) and the
+  previous-frame-input colour in the OSD (51e401b8). The theme roles
+  taken out (c344249a) want a fork audit of their own: all 60 shipped
+  themes here carry the 29 roles, but WinForms paints with some that Qt
+  does not (the level meter's `ShadedBackground`, for one), so upstream's
+  list is not this fork's. Menu shortcut letters (48d16ab5), list
+  colours (ab168a0c), key names on every system (9d2d03aa), the Output
+  folder a cancelled save dialog leaves (5ecc48ab) and the hotkey old
+  names (9ba839e3; this fork still calls them Open ROM, Close ROM and
+  Load Last ROM, so there is no alias to drop until it renames) are
+  checks. 11c68302 (a save records the build and format again) is
+  already here: this fork writes all four headers and says the
+  format note at open.
+- **Portable docs.** 54bfa68c's rule (a declared default must not
+  override an emulator's own per-game settings) is not in
+  `docs/porting-a-core.md` yet. ba067303 (`rebuildOnStateLoad` is for
+  OpenGL renderers), 8072944f (Mesa first on a Mac), ff862133 (the
+  compiled-code list is information only), e8ff5955 and c05538fc (media
+  order and empty folders) and 48ce0985 (format 3's date, riding the
+  format raise) port as docs. fb8d1de4, 5440d777 and 06099936 want a
+  check of this fork's publishing, core-manager and single-instance
+  words.
+- **Skip: the rest.** The Qt and QML work (0a9bd8a5, f30c716c, b7748f22,
+  30d5642a), the Qt test changes (2a80ccd9, cc98019e, 8d623862), the
+  view-model file moves (66d589c8, 907c076b, c0ee08e9, d0048679), the
+  upstream CI, release and issue workflows (07c2e728, 336450f7, 22a282f0,
+  50581f20), the upstream design-log-only commits (5c67703b, 1bec453e),
+  the Lua errors' translation (1ecdf4e9; this fork has no Lua message
+  tables), and the comment for a removal not taken (7ddc33d7, 4879058b,
+  a649d21e beyond a comment check).
+
+
+### Fork theme audit (2026-12-17), for c344249a, ab168a0c and 0a9bd8a5 (#850)
+
+The fork audit of upstream's theme changes, done role by role against this
+fork's enum (`ThemeColorRole`, 107 roles - exactly the set upstream had
+before c344249a left 78), every `ThemeColorRole.X` reference in the C#
+(windows, custom controls, theme engine, preview and tests separated), all
+60 shipped themes, the two built-in themes, and `tools/theme-contrast.py`:
+
+- **28 of the 29 roles upstream took out paint here.** The menus and strips
+  (MenuSelectedBackground, MenuSelectedText, MenuBorder,
+  ToolStripBackground, ToolStripText, StatusBarBackground, StatusBarText)
+  are drawn by `ThemeToolStripRenderer` and the theme engine's tool-strip
+  walk; the selection states (InactiveSelection, InactiveSelectionText,
+  HoverBackground) are the ListView row colours in `ThemeEngine`;
+  GlyphForeground is the drop-down arrow and check glyphs; AccentReady is
+  NewProjectWizard's already-there text; AccentWarningBackground tints RAM
+  Search and RAM Watch rows; the five AnalogRange roles are the
+  analog-range widget; the six Meter roles are the Encode Video level
+  meter; EmulatorViewport is behind the picture in the viewport panels;
+  OsdStickyInput and OsdCurrentAndPreviousInput are two of the input
+  display's colours in `OSDManager`; ShadedBackground backs that meter.
+  Theme authors use them too: across the 60 shipped themes each of the 29
+  takes 54 to 60 distinct values (the two OSD input colours 34, the rest
+  inherited defaults).
+- **ReadOnlyBackground is the one with no paint here.** Its only uses are
+  the theme chooser's preview mock and the tests. `ThemeEngine` colours a
+  read-only box as an ordinary field and says a box that should look
+  different opts in with `SetBackRole(ReadOnlyBackground)`; no control
+  does. Removing it is still a format change, not a cleanup: `ThemeFile`
+  refuses a colour name this build does not know, so the role would leave
+  the enum, all 60 shipped themes, both built-ins, the preview, the
+  contrast tests and `theme-contrast.py`'s pairs in one change.
+- **ab168a0c already conforms here.** List grids take GridLines (property
+  grid, DataGridView, the custom-drawn lists), ListView column headers
+  are owner-drawn in HeaderBackground and HeaderText, and state rows take
+  the Row roles (RAM Watch, RAM Search, the Lua console's script list,
+  breakpoints). Plain rows in the rolls are the roll's paper
+  (`RollBackground`) by design, which is upstream's RollGridLines
+  complaint with the names swapped.
+- **#850's marker values are a check by eye, not a port.** Upstream moved
+  its Light and Dark permanent-marker colours to lavender so a selected
+  roll row stays readable in Qt. This fork's built-ins are #C9E4FF (Light)
+  and #1F3350 (Dark), chosen as a colder tint than the marker yellow
+  (`TAStudioPalette`), and the 60 shipped themes each carry their own.
+  Whether a selected permanent-marker row reads well here is a look at
+  the window, not a diff to copy.
+- Baseline on this machine, code untouched: ThemeContrastTests and
+  LightThemeBaselineTests pass (5 of 5). ThemeChooserFormTests passes 5
+  of 6; `TheDrawingIsInThePickedThemesColours` reads dark shades off the
+  screen where Light's are expected, the same capture mismatch as the
+  window round-trip tests on this machine.
+
+So c344249a does not apply to this fork beyond the one preview-only role,
+and that one is a format decision with the shipped themes in it. No theme
+file was changed for this audit.
+
+### The hundred commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 07c2e728 | ci(release): a nightly is made only from a commit that passed the macOS tests too | skip (upstream release workflow) |
+| 336450f7 | ci(issues): a reply from the reporter reopens an issue closed for missing information | skip (upstream issue workflow) |
+| 25cc994f | refactor(engine): the unused .chimeraMultiFile descriptor code is removed | portable (engine cleanup; nothing here binds ce_multifile_*) |
+| 972da573 | chore(tools): remove core-versions.py and the two roster fields only it read | owner's cleanup (two roster fields; check fork readers first) |
+| 8072944f | docs(gpu-bridge): on a Mac the bridge uses Mesa's OpenGL first, then Apple's, as the code does | portable (docs, gpu-bridge Mac) |
+| d189627a | fix(tastudio): Up and Down change a picked analog cell's value in the piano roll | check (C# TAStudio roll analog keys) |
+| ba067303 | docs(gpu-bridge): video.rebuildOnStateLoad is for OpenGL renderers only | portable (docs, rebuildOnStateLoad is GL only) |
+| 51e401b8 | fix(qt): the input display shows the Previous Frame Input colour while recording | check (C# OSD previous-input colour) |
+| 8954570a | fix(recovery): a crash's unsaved work is no longer deleted because the project file is newer | portable-check (C# ProjectRecovery: compare, do not delete by file time) |
+| 9d2d03aa | fix(keys): a key has the same stored name on Windows, Linux and macOS | check (C# key-name tables) |
+| f7ff86cd | chore(tools): remove detach-core-checkout.sh, a tool for the one move of 2026-09-07 | check (fork tools/ still has the script) |
+| fb8d1de4 | docs(publishing): the cores' version index is written for Chimera builds from before 2026-10-07 | portable-check (docs/tools wording on the version index) |
+| 22a282f0 | ci(issues): the reply workflow reopens only an issue the clock closed, not one a person closed | skip (upstream issue workflow) |
+| 5440d777 | docs(core-manager): the old data folder's count is gone, and why the cores' version index is still written | docs check (fork core-manager.md) |
+| 06099936 | docs(window): single instance mode keeps Chimera's names when several people share a Windows computer | docs check (single-instance names) |
+| 805c705c | refactor(engine): the unused zip-of-lumps state container is removed | skip as-is (fork binds ce_state_writer_*/ce_state_reader_*) |
+| 6a6d5081 | fix(engine): a setting a project leaves out starts at its machine's own default | portable (engine; new ce_package_settings, owner's word) |
+| 7ddc33d7 | chore(build): a comment no longer names the removed state container test | skip (comment for 805c705c) |
+| 9ba839e3 | fix(hotkeys): keys saved under the old names Open ROM, Close ROM and Load Last ROM are no longer read | check (fork still names these Open/Close/Load Last ROM) |
+| 2b45660e | fix(minibox): a page the system refuses to make read-only stops the machine instead of losing writes | rides the miniBox bump (owner's) |
+| 48d16ab5 | fix(menus): no two items of one menu share a shortcut letter, in any language | check (WinForms menu shortcut letters) |
+| ab168a0c | fix(qt): RAM Watch, RAM Search, the Lua Console and column headings take the theme's list colours | check (theme list colours in WinForms lists) |
+| aef7751b | fix(firmware): a firmware entry that says "required": false is optional everywhere | portable (engine required field) + check (C# firmware window) |
+| dc4cc461 | fix(engine): one emulated machine in a process; a second open is refused | portable engine, with caution (probe opens while a machine is open are refused; audit fork call sites) |
+| b269fd79 | refactor(engine): the engine no longer asks a core for its surfaces | skip as-is (fork binds ce_session_surface_*) |
+| e1faefde | refactor(engine): remove the history functions nothing calls | skip as-is (fork binds the manual greenzone drive) |
+| dfe7e9d7 | refactor(engine): remove the control-name functions nothing calls | skip as-is (fork binds the control-name functions) |
+| 0c5ff867 | refactor(engine): remove six more engine functions nothing calls | skip as-is (fork binds most of the six) |
+| 8e1ecdce | refactor(mcp): ce_mcp_service takes no frame | portable (engine + C# signature change in EngineMcp) |
+| 4879058b | docs(state): the checksum paragraph no longer names the removed archive | docs check (rides 805c705c, not taken) |
+| f6cd0d82 | feat(recovery): each window keeps its own crash copy, and every window that ended is offered | portable-check (C# recovery: a folder per window) |
+| a649d21e | docs(engine): say truly why ce_gl_available stays, and what a failed write of the history to disk tells nobody | docs check (engine comments) |
+| a0b1de70 | fix(minibox): a core stopped by a refused memory protection stays stopped, and the message says how to fix it | rides the miniBox bump (owner's) |
+| 2bf9272d | fix(window): quitting asks about unsaved RAM Watch, Lua Console and Macro Input changes, and a failed save stops it | check (fork AskSave already asks per tool; failed-save nuance) |
+| 69becd38 | fix(settings): every change of a core's settings starts the machine again, after a question that says what is lost | larger C# batch (fork binds ce_session_apply_settings; behaviour decision is the owner's) |
+| c4363f7b | fix(state): savestate format 3 drops format 1 states and the old history files | engine batch with fd2069a6 (savestate format 2 to 3; owner's word) |
+| 941be6ef | feat(tastudio): the undo history forgets its oldest steps past 1 GiB of memory | portable-check (C# undo byte budget beside the step count) |
+| c344249a | refactor(themes): the 29 colour roles that painted nothing are taken out | check (fork themes carry the roles, but WinForms uses some: ShadedBackground) |
+| 476699e3 | fix(firmware): the window picks firmware with the machine's own settings | rides 6a6d5081 (engine) + check (C# firmware picking) |
+| 12938ebf | fix(packages): the package tests read a machine with only an id as the engine does | check (package tests read a machine by id only) |
+| 376a6182 | fix(new-project): a value the new machine does not offer goes back to its default, and is said | check (C# New Project wizard value fallback) |
+| 09a39fad | fix(mcp): create_project takes a renderer and refuses the machine setting | check (C# MCP create_project renderer/machine; docs through a change named to the owner) |
+| 729dc337 | fix(settings): new settings from a script mark the project as not saved | rides 69becd38 (script settings mark the project unsaved) |
+| b7748f22 | fix(qt): integer scale counts the screen's own pixels on a screen scaled to 125% or 150% | skip (Qt picture placing) |
+| 9491aa7d | fix(gl): the OpenGL bridge waits for the card before it answers how far the card has got | portable (engine GL bridge; same file here) |
+| 11c68302 | fix(project): a save records the Chimera build and savestate format again, and an open says when the states cannot be read | already here (fork writes all four headers and the open note) |
+| 88a787b4 | feat(engine): memory reads that only copy go through miniBox's new copy call | portable engine, rides the miniBox bump (optional bind, falls back) |
+| f30c716c | fix(qt): a paused picture is placed again when the window moves to a screen of another scale | skip (Qt picture item) |
+| be3c83c2 | fix(new-project): a machine with only an id is chosen as the engine chooses it | check (C# New Project wizard machine choice) |
+| fd2069a6 | feat(history): a marker behind the end of the greenzone keeps its state | engine batch with c4363f7b (marker states in format 3; owner's word) |
+| ebc683c4 | fix(engine): a question to a core holds the one machine; a script ends a held frame first | rides dc4cc461 |
+| b3af145a | perf(tastudio): one movie line is read without the whole movie, and a paste writes the journal once | portable (engine new exports; owner's word) + check (C# movie reads/edits) |
+| ff862133 | docs(project): a project's list of compiled code is for information only | portable (docs) |
+| 2fefd2d4 | fix(cache): a damaged compiled-code file is compiled again instead of run | portable (engine cache trailer; same file here) |
+| dac3b6bf | fix(firmware): a firmware row stands for every declaration of its id, and is optional only when all are | check (C# firmware window row optionality) |
+| 7dc92a88 | fix(media): an empty folder is packed into the image, as it is on the dump | portable (engine media) |
+| e8ff5955 | docs(media): the order of records inside an ISO folder is kept, and a test holds it | portable (docs) |
+| a015284d | fix(recovery): a crash copy with no readable journal is compared, not deleted, and nothing a window keeps goes unmentioned | portable-check (C# recovery with no readable journal) |
+| d0048679 | refactor(session): TAStudio's part of the project is read and written by two functions of their own | skip (upstream file move) |
+| c0ee08e9 | refactor(session): TAStudio's part of the project moves to a file of its own | skip (upstream file move) |
+| 907c076b | refactor(recovery): the crash copy's folder format is a class of its own, RecoveryFolder | skip (upstream file move) |
+| 5985f76b | fix(gl): a load keeps the old context when the names it would take again pass a limit | portable (engine GL bridge load limit; same file here) |
+| 50581f20 | fix(ci): the theme roles test is left out of a build for another system | skip (upstream CI packing) |
+| 48ce0985 | docs(state): format 3 refuses every state from before 2026-10-18, not only those from before 2026-09-20 | portable (docs; rides format 3) |
+| ff00c527 | fix(window): the quit's questions end the program from the close button, and a question left with Escape stops the quit for good | check (rides 2bf9272d; close-button and Escape nuances) |
+| 06df89bb | fix(gl): settled answers also cover NV occlusion queries and every getter, with the measured figures corrected | portable (engine GL bridge; rides 9491aa7d) |
+| 5ecc48ab | fix(window): a folder made in Output for a save dialog goes again when nothing is saved there | check (C# save dialogs in Output) |
+| 3930f56c | fix(settings): the restart question says truly what a restart does | rides 69becd38 (restart question wording) |
+| a84e1d71 | perf(tastudio): lengthening the movie and undoing a paste write the journal once, and large edits go in pieces | portable engine (rides b3af145a journal writes) + check (C# edits) |
+| cf2760b6 | fix(cache): a compiled-code file cut short or damaged at its end is compiled again too | portable (engine cache .chimera trailer; rides 2fefd2d4) |
+| 5829aaf9 | fix(minibox): a core's own refused memory protection stops it in the call, and the advice is Linux's only | rides the miniBox bump (owner's) |
+| 1ecae031 | docs(engine): RAM Search still keeps a read view of a core's memory, and a test checks the copy call is there | docs check (rides 88a787b4) |
+| 8b1d10c5 | fix(firmware): a merged firmware row shows the condition of the declaration that makes it required | check (C# firmware row condition) |
+| c05538fc | docs(media): the table of what is kept constant names an empty folder's mode, and the test reads every tree back | portable (docs; rides 7dc92a88) |
+| 5b5446a0 | fix(gl): a core that deletes a held shader's name after a load frees it, and the loads that kept the old context are counted aloud | portable (engine GL bridge) |
+| 66d589c8 | refactor(recovery): RecoveryFolder's functions move to a file of their own | skip (upstream file move) |
+| 5c67703b | docs(design): the crash copy's folder code and TAStudio's part of the project get files of their own | skip (upstream design log) |
+| 5e6a3411 | fix(state): kept marker states drop when unpinned, leave no hole on replay, and clarify seek timing | rides the format-3 batch (engine state history) |
+| 22dd0372 | fix(cache): Pre-Compiled Modules checks .chimera files, piece buffer drops thread_local, and old caches stay unchecked | portable engine (rides the cache trailer) + view-model part skip |
+| 30d5642a | fix(window): closing a file or folder dialog gives no answer on every system, and the quit test answers both dialogs | skip (Qt file dialogs) |
+| 54bfa68c | docs(cores): a declared default must not override an emulator's own settings for a game | portable (docs/porting-a-core.md rule; not here yet) |
+| 1bec453e | docs(design): record the survey for per-game emulator settings vs declared defaults | docs note (upstream survey) |
+| 19764afb | feat(tastudio): put editing actions at the top of the piano roll right-click menu (#836) | check (C# TAStudio context-menu order, #836) |
+| 8d623862 | test(ui): wait for recorded frames in quit-questions and sidebar places in test_theme | skip (Qt tests) |
+| 887968f3 | feat(lua): Stop, Toggle and Stop All end a running script whose code never waits | portable-check (C# Lua host must stop a script that never waits) |
+| bfba44bf | fix(mcp): the MCP server answers an agent in English whatever the window's language | check (fork MCP answers are English text already) |
+| 1ecdf4e9 | fix(lua): the Lua functions' own errors are in the window's language | skip (fork has no Lua translation tables) |
+| d1afa023 | fix(lua): client.closerom and client.openproject say when they let unsaved changes go | portable-check (C# closerom/openproject unsaved-changes line; absent here) |
+| 39f6a2f5 | docs(ui): say what a Lua script reaches of the view models, as it is | docs check (what a script reaches) |
+| edbb9958 | fix(mcp,lua): keep session MCP answers English and report unsaved changes when openproject closes a project that cannot start | portable-check (rides d1afa023) |
+| caecc0c6 | docs(minibox): the sandbox's specification says what a state holds of a game's files | rides the miniBox bump (owner's) |
+| a7228e65 | feat(engine): a project's clock start reaches the core's start-up code | portable (engine; optional miniBox bind, clean refusal without the bump) |
+| 641859a3 | chore(minibox): check-wbx.sh checks x86-64 thread-local images for Intel Macs | rides the miniBox bump (owner's) |
+| 1c20e549 | feat(engine,ui): chimera-run --new-project uses the same settings and slot rules as New Project | portable engine (new ce_package_* exports; owner's word) |
+| cc98019e | test(ui): normalize framesIn speed checks via rateIn helper | skip (view-model test helper) |
+| 7cc81fd2 | feat(gl): return deleted OpenGL names using guest live-name bitsets (WP-39) | portable engine, rides the miniBox bump (GL live-name bitsets) |
+| 2dbcc1bc | fix(ui): keep branch row colors per branch, wake paused Lua scripts during encode, and test core-window quit (#840, #842, #843) | mixed: #840 check (C# branch rows), #843 portable-check (wake paused Lua in encode), #842 skip (Qt test) |
+| 2a80ccd9 | test(ui): combine floating-tool and core-window quit checks in quit questions (#842) | skip (Qt test) |
+| 0a9bd8a5 | fix(qt): fix settings wrapping, inline analog edit, marker contrast, and theme refresh (#847, #849, #850, #851) | skip (Qt bundle) |
+| 28494b3c | feat(media-maker): support FAT12 floppy sizes, blank floppies, and raw sector writes | portable engine (new ce_media_make_floppy; owner's word) + check (C# MediaMakerForm) |
+
+The numbers in the larger commits are upstream's measurements on their
+machines. Which of the candidates are taken, whether the miniBox bump,
+the new exports and the format raise are the owner's, are decisions for
+the owner.
+
+## The fifteenth batch: upstream after the fourteenth (2026-12-19)
+
+Upstream main has not moved since the fourteenth batch was assessed:
+`git ls-remote upstream refs/heads/main` still answers 3422b18d
+(2026-12-16), verified 2026-12-19, and the topic branches upstream still
+carries (`decisions-1215-*` and the like) are already merged into it
+(`decisions-1215-1` checked to be an ancestor). So there is no fifteenth
+batch of new upstream work to assess. What follows instead is where the
+fourteenth table stands after this fork cut 1.9.0 (0f8de104) from it:
+what was taken, what checks found the work already here, and what
+remains. Nothing was ported, built or run for this reading; it is git
+history and reading the C# and docs named below.
+
+### Taken into 1.9.0 since the fourteenth assessment
+
+- **Engine rounds A, B and C** (`092be8a4`, `e247edff`, `508d9dd8`): one
+  machine in a process (dc4cc461, ebc683c4); the GL bridge set (9491aa7d,
+  06df89bb, 5985f76b, 5b5446a0) and the compile-cache trailer pair with
+  its engine half (2fefd2d4, cf2760b6, 22dd0372); the clock start at
+  creation (a7228e65); machine defaults (6a6d5081); copy-only reads
+  (88a787b4); empty folders in media (7dc92a88); the `.chimeraMultiFile`
+  removal (25cc994f); `ce_mcp_service` without its frame (8e1ecdce); the
+  miniBox bump to c6550548, which carries the refused-memory stops
+  (2b45660e, a0b1de70, 5829aaf9), the TLS check (641859a3) and the
+  specification wording (caecc0c6); savestate format 3 (c4363f7b,
+  fd2069a6, 5e6a3411); firmware `required` everywhere (aef7751b,
+  dac3b6bf, 8b1d10c5, and the wizard half of 476699e3); the shared
+  `ce_package_*` new-project rules (1c20e549); `ce_session_movie_lines`
+  and `ce_session_movie_set_range` (b3af145a, a84e1d71 as engine
+  exports); and `ce_media_make_floppy` with the Media Maker window's
+  size and sector fields (28494b3c).
+- **The four window candidates:** settings always restart the machine
+  (69becd38, 3930f56c, 729dc337; `5b3bd252`); per-window recovery
+  (8954570a, f6cd0d82, a015284d; `5142514d`); the quit questions
+  (2bf9272d, ff00c527; `0f6c5c61`); and the Lua four - stop for code
+  that never waits in this window's scoped form (887968f3), the
+  `closerom`/`openproject` unsaved-changes line (d1afa023, edbb9958),
+  paused scripts waking at encode start and branch rows keeping their
+  lag colour (2dbcc1bc's #843 and #840; `283c7b7a`).
+- **Two release fixes CI found on the 1.9.0 commit:** the missing
+  `<algorithm>` include for `std::stable_sort` in `project.cpp`
+  (`aa06fd76`), and the kept-pictures thread-count test fix (709ea0f4;
+  `0f8de104`), which the thirteenth assessment had left as skip
+  (test-only) until the runner failed it.
+
+### Already here when checked
+
+- 51e401b8 (the input display's Previous Frame Input colour while
+  recording): `OSDManager` already picks `LastInputColor` while the
+  movie is recording and `MovieInputColor` otherwise.
+- d189627a (Up and Down on a picked analog cell): already the fork's
+  `Analog Increment` / `Analog Decrement` hotkeys (Up, Down, Shift+Up,
+  Shift+Down), driving `TAStudio.AnalogIncrementByOne` and kin.
+- be3c83c2 and 12938ebf, engine-reading half: a machine with no `when`
+  list is selected by its `id` (`MachineConfig.Selects` falls back to
+  the id, and `MachineFor` falls back to the first machine declared),
+  which is also what the package tests read. The wizard's
+  value-not-offered half is separate, below.
+- ab168a0c (theme list colours): already conforms, per the fork theme
+  audit above - the lists take their row, header and gridline colours
+  from the theme.
+- bfba44bf and edbb9958's English half: this fork has no translation
+  tables, so session MCP answers are English literals already.
+
+### Still open
+
+- **The owner's calls.** 972da573's roster cleanup: `emulator` and
+  `tested` are still in all 83 rows of `official-cores.json`. The
+  engine removals (805c705c, b269fd79, e1faefde, dfe7e9d7, 0c5ff867)
+  stay untaken - this fork binds those functions and uses them. The
+  theme-role removal (c344249a) stays untaken: the audit above found
+  28 of the 29 roles paint here.
+- **#815 is ported but not merged.** Export Video writing one file at
+  the largest size (1530629b) is done on `feat/815-one-file-largest-size`
+  (`81a20b57`, `f7b2d30c`) and is in neither `chimera-csx` nor 1.9.0.
+  Merging that branch, or leaving it, is the owner's.
+- **C# checks not yet done:** the undo history's byte budget (941be6ef;
+  `TasMovie.History` caps by step count only); the piano-roll
+  right-click menu's order (19764afb, #836; in this window the editing
+  actions still sit below Markers, Deselect and the seek items in
+  `RightClickMenu`); MCP `create_project` taking a renderer and
+  refusing the machine setting (09a39fad; `McpProjectRequest` has no
+  renderer field, and `docs/mcp-server.md` changes go through a change
+  named to the owner); a wizard value the new machine does not offer
+  going back to its default and being said (376a6182; no such path was
+  found in `NewProjectWizard` in this reading); no two items of one
+  menu sharing a shortcut letter (48d16ab5; no check or test for it was
+  found); key names stored the same on every system (9d2d03aa; not
+  settled by this reading - bindings are name strings such as
+  `Shift+R` and `Equals`, parsed on the input side); the empty Output
+  folder a cancelled save dialog leaves (5ecc48ab;
+  `MainForm.CoreLog.CoreLogDialogDir` makes the folder as the dialog
+  opens and nothing removes it on cancel); the old hotkey names
+  (9ba839e3; this fork still calls them Open ROM, Close ROM and Load
+  Last ROM and reads them, so there is nothing to drop until it
+  renames); and `tools/detach-core-checkout.sh` (f7ff86cd; still in
+  `tools/`).
+- **Docs still to write:** the declared-default rule (54bfa68c; not in
+  `docs/porting-a-core.md`); format 3's date (48ce0985:
+  `docs/state-manager.md` and the `state_format.hpp` comment still say
+  the refused files were written before 2026-09-20, where the code
+  refuses every format 1 state by number - everything before
+  2026-10-18; the code is right and the words are wrong); Mesa first on
+  a Mac (8072944f; not in `docs/gpu-bridge.md`); the compiled-code list
+  being information only (ff862133; wording not found); the media
+  order and empty-folder table (e8ff5955, c05538fc; the engine halves
+  are in, the docs wording is unchecked); RAM Search's read view and
+  the copy call (1ecae031; wording not found); single instance mode on
+  a shared Windows computer (06099936; the mutex and pipe names here
+  are computer-wide GUIDs, the same behaviour, undocumented); and what
+  a Lua script reaches (39f6a2f5; no counterpart document here).
+  `rebuildOnStateLoad` being for OpenGL renderers (ba067303) is
+  implied by `docs/gpu-bridge.md` but never said in so many words.
+- **a649d21e does not apply as-is.** Upstream corrected comments for
+  functions it had removed. This fork kept
+  `ce_session_greenzone_spill_failed` and its window asks it
+  (`ChimeraEngine.GreenzoneSpillFailed`), and binds `ce_gl_available`;
+  the corrections become relevant only if the removals are ever taken.
+
+The numbers in the larger commits are upstream's measurements on their
+machines. Which of the candidates that remain are taken, whether the
+roster fields go, and whether the #815 branch merges, are decisions for
+the owner.

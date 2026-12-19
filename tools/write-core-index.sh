@@ -1,6 +1,9 @@
 #!/bin/bash
-# Publishes a core's version index: the file Chimera reads INSTEAD of asking
-# GitHub's API what a core has published.
+# Publishes a core's version index: the file Chimera builds from before
+# 2026-10-07 read INSTEAD of asking GitHub's API what a core had published.
+# No current Chimera reads it (nothing reaches the network since 2026-10-07);
+# it is still written for those older builds (user-decided, 2026-12-19,
+# upstream fb8d1de4), whose Core Manager reads it.
 #
 # Why this exists: api.github.com allows an unauthenticated address 60 requests
 # an hour, one per core per question, and a 304 costs one exactly as a 200 does.
@@ -96,10 +99,11 @@ if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
 
 Written by tools/write-core-index.sh on every publish. This release is permanent
 and carries no core package: it is a fixed address for one generated file, and
-Chimera reads it instead of asking GitHub's API, which allows an unauthenticated
-address only 60 requests an hour.
+Chimera builds from before 2026-10-07 read it instead of asking GitHub's API,
+which allows an unauthenticated address only 60 requests an hour; no current
+build reads it, and it is still written for those older builds.
 
-Do not delete it - the address is what every Chimera installation asks." \
+Do not delete it - the address is what those installations ask." \
 		--prerelease --latest=false
 fi
 

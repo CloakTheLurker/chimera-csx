@@ -6463,3 +6463,19 @@ and documented that; this fork's behaviour is the session-local one the
 code has, said here so nobody reads upstream's sentence as ours. Nothing
 was run on a Mac, and no second Windows user was tried: all of it is read
 from the code.
+
+
+## The version index is written for Chimera builds from before 2026-10-07 (user-decided, 2026-12-19, upstream fb8d1de4, 5440d777)
+
+Nothing in a current Chimera reaches the network, so nothing reads a core's
+`releases.json` version index any more; the comments in
+`tools/write-core-index.sh` and `publish-core.yml` still spoke in the
+present tense, as if the Core Manager read it today. They now say it is
+written for the builds from before 2026-10-07, whose Core Manager reads it
+instead of asking GitHub's API - the same reason `docs/core-manager.md`
+already gave. A core's publish keeps writing it from the full release list,
+written last, so it describes what is actually there. No command changed.
+
+Measured here: `bash -n` on the script and the workflow's YAML still parses
+(as upstream measured the same wording change); nothing else was run - two
+comments.

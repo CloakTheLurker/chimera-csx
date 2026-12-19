@@ -116,7 +116,7 @@ On Linux, running out of memory is settled by the kernel, which stops the proces
 
 **Create stays unavailable until every listed module is green.** A project whose game is not compiled is a project that boots into a minutes-long stall, so it is not created at all. This is the only place the cache is filled from; removing what it filled is `Tools > Pre-Compiled Modules...`, which lists the games and takes them away one at a time.
 
-What a game needs is remembered beside the objects, in the game's own directory as `manifest.json`: the list of names and hashes the sessions produced, and which core and package build produced them. The project records the same list under `coreCache`, so opening it later can say whether the compiled code is the same code. The files themselves are never in the project: they regenerate from the game and the package.
+What a game needs is remembered beside the objects, in the game's own directory as `manifest.json`: the list of names and hashes the sessions produced, and which core and package build produced them. The project records the same list under `coreCache`, for information only: it says what was compiled when the project was made, and nothing compares it with the cache when the project opens (user-decided, 2026-12-19, upstream ff862133). What keeps a session from running code it should not is the cache's own check, described under "One directory per game" below: each session removes code that another build of the core compiled, before the core sees the folder. Older projects have the field, so it is still read. The files themselves are never in the project: they regenerate from the game and the package.
 
 ## One directory per game (user-decided, 2026-09-17)
 

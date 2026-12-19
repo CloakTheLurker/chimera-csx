@@ -6404,3 +6404,33 @@ and XKB names, Windows as yardstick) and passes 3 of 3 (seen to fail with
 the Mac backspace put back to Delete, then restored). Not tried: a Mac or
 a Linux desktop - the tables are read, not exercised through a real
 keyboard, as upstream's were.
+
+
+## Docs carried over with the fifteenth batch: declared defaults, the compiled-code list, media order and modes, and the copy call (user-decided, 2026-12-19, upstream 54bfa68c, ff862133, e8ff5955, c05538fc, 1ecae031)
+
+Four documentation decisions taken upstream on 2026-12-15, written into
+this fork's documents where they belong. A declared default must not
+override an emulator's own per-game settings: where the emulator has a
+value of its own for some games, the setting gets a choice that pins
+nothing ("As Cemu decides for the game") and that choice is the declared
+default, so the core leaves the emulator's value in place game by game;
+the rule is now in `docs/porting-a-core.md` beside the reproduction
+contract. A project's `coreCache` list is for information only: nothing
+compares it with the cache when the project opens, and what keeps a
+session from running another build's code is the cache check itself;
+`docs/compile-cache.md` said otherwise and now says this. Inside an ISO
+folder the records stay folders first, then files, by disk name byte by
+byte, in both trees, though ECMA-119 asks for the written-name order:
+changing it would change almost every image's SHA1, and projects pin
+those hashes; `docs/media-maker.md` now says so, and the mode-bits row
+names the empty folder's `040755`. Reads that only copy use miniBox's
+copy call and keep nothing back: the header wording in `host_dyn.hpp`
+now says whose buffer it is, and `engine_guest_calls` checks the export
+is bound, since the engine binds it optional and would lose the copy
+without a word if a library lost it.
+
+Measured here: `engine_guest_calls` passes on Linux with the bind check
+(seen to fail with the check taken out, then restored - locally it fails
+only if the check itself is removed, the library having the export).
+Documents otherwise; nothing was run on a Mac for the media or cache
+wording, which describes this engine's own behaviour as built.

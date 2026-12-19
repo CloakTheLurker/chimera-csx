@@ -6304,3 +6304,21 @@ the order in `TAStudio.Designer.cs` changed; nothing the items do moved.
 Measured here: `TheRollMenuListsEditingActionsFirst` reads the order from
 the Designer and passes (seen to fail with copy put back below the marker
 actions, then restored).
+
+
+## TAStudio's undo history stays within a byte budget (user-decided, 2026-12-19, upstream 941be6ef)
+
+The history kept up to 1000 steps whatever their size, and the frames
+recorded while the game runs join one step that grows for as long as it
+runs, so a long session could hold gigabytes of undo. Beside the step cap
+it now has a byte budget, 1 GiB and not a setting: past it, the oldest
+steps are forgotten, the newest always stays, and a recording stays one
+step however large it grows alone. Each action sizes itself by what it
+holds (`IMovieAction.EstimatedBytes`: the input lines it keeps, the marker
+text, and so on, counted plainly), and the trim runs when a step is added
+and when a batch ends, never removing the step the cursor sits on.
+
+Measured here: `MovieUndoTests` passes 30 of 30, including the new budget
+test (seen to fail with the trim taken out, then restored): six small
+steps under a 220-byte budget leave fewer than six with the newest still
+undoing, and one step bigger than the whole budget is kept alone.

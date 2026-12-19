@@ -74,6 +74,9 @@ namespace Chimera.Client.Common
 		bool CanRedo { get; }
 		int MaxSteps { get; set; }
 
+		/// <summary>How much memory the undo history may hold before its oldest steps are forgotten (upstream 941be6ef).</summary>
+		long ByteBudget { get; set; }
+
 		/// <summary>
 		/// Creates a full copy of the change log.
 		/// </summary>
@@ -119,6 +122,7 @@ namespace Chimera.Client.Common
 		private readonly ITasMovie _movie;
 
 		private int _maxSteps = 1000;
+		private long _byteBudget = 1L << 30;
 		private int _totalSteps;
 		private bool _recordingBatch;
 
@@ -139,6 +143,55 @@ namespace Chimera.Client.Common
 				{
 					Clear(_history.Count - value);
 				}
+			}
+		}
+
+		/// <summary>
+		/// How much memory the history may hold (1 GiB at first, upstream
+		/// 941be6ef): past it, the oldest steps are forgotten - the newest always
+		/// stays, and a recording stays one step however long it runs. Beside the
+		/// step count cap above, not instead of it.
+		/// </summary>
+		public long ByteBudget
+		{
+			get => _byteBudget;
+			set
+			{
+				_byteBudget = value;
+				TrimToBudget();
+			}
+		}
+
+		private long ItemBytes(UndoItem item)
+		{
+			long bytes = 64 + 2L * (item.name?.Length ?? 0);
+			foreach (var action in item.actions)
+			{
+				bytes += action.EstimatedBytes;
+			}
+			return bytes;
+		}
+
+		private long HistoryBytes()
+		{
+			long total = 0;
+			foreach (var item in _history)
+			{
+				total += ItemBytes(item);
+			}
+			return total;
+		}
+
+		/// <summary>Forgets the oldest steps until the history fits its byte budget, keeping the newest.</summary>
+		private void TrimToBudget()
+		{
+			if (_byteBudget <= 0) return;
+			var total = HistoryBytes();
+			while (_history.Count > 1 && total > _byteBudget && UndoIndex > 0)
+			{
+				total -= ItemBytes(_history[0]);
+				_history.RemoveAt(0);
+				UndoIndex--;
 			}
 		}
 
@@ -230,6 +283,7 @@ namespace Chimera.Client.Common
 			{
 				last.Capacity = last.Count;
 			}
+			TrimToBudget();
 		}
 
 		public string GetActionName(int index)
@@ -337,6 +391,7 @@ namespace Chimera.Client.Common
 				{
 					_history.RemoveAt(0);
 				}
+				TrimToBudget();
 			}
 		}
 
@@ -471,12 +526,33 @@ namespace Chimera.Client.Common
 
 		int FirstFrame { get; }
 		int LastFrame { get; }
+
+		/// <summary>About how much memory this action's kept data takes (the undo byte budget).</summary>
+		long EstimatedBytes { get; }
+	}
+
+	/// <summary>How undo actions are sized for the byte budget: what they hold, counted plainly.</summary>
+	internal static class UndoSizing
+	{
+		public static long Strings(IEnumerable<string> values)
+		{
+			long bytes = 64;
+			foreach (var s in values)
+			{
+				bytes += 24 + 2L * (s?.Length ?? 0);
+			}
+			return bytes;
+		}
+
+		public static long Text(string? value) => 56 + 2L * (value?.Length ?? 0);
 	}
 
 	public class MovieAction : IMovieAction
 	{
 		public int FirstFrame { get; }
 		public int LastFrame { get; }
+
+		public long EstimatedBytes => UndoSizing.Strings(_oldLog) + (_newLog is null ? 0 : UndoSizing.Strings(_newLog));
 
 		private readonly int _undoLength;
 		private int _redoLength;
@@ -577,6 +653,8 @@ namespace Chimera.Client.Common
 		public int FirstFrame { get; }
 		public int LastFrame { get; }
 
+		public long EstimatedBytes => UndoSizing.Text(_oldMessage) + UndoSizing.Text(_newMessage);
+
 		private readonly string _oldMessage;
 		private readonly string _newMessage;
 
@@ -636,6 +714,8 @@ namespace Chimera.Client.Common
 		public int FirstFrame { get; }
 		public int LastFrame => FirstFrame;
 
+		public long EstimatedBytes => UndoSizing.Text(_buttonName);
+
 		private readonly int _oldState;
 		private readonly int _newState;
 
@@ -689,6 +769,8 @@ namespace Chimera.Client.Common
 		public int FirstFrame { get; }
 		public int LastFrame { get; }
 
+		public long EstimatedBytes => UndoSizing.Text(_log);
+
 		private readonly string _log;
 		private readonly bool _delete;
 
@@ -741,6 +823,8 @@ namespace Chimera.Client.Common
 	{
 		public int FirstFrame { get; }
 		public int LastFrame { get; }
+
+		public long EstimatedBytes => _newInputs is null ? 56 + 8L * _count : UndoSizing.Strings(_newInputs);
 		private readonly int _count;
 		private readonly bool _onlyEmpty;
 		private readonly bool _bindMarkers;
@@ -814,6 +898,8 @@ namespace Chimera.Client.Common
 		public int FirstFrame { get; }
 		public int LastFrame { get; }
 
+		public long EstimatedBytes => UndoSizing.Strings(_oldInputs);
+
 		private readonly List<string> _oldInputs;
 		private readonly bool _bindMarkers;
 		private readonly ControllerDefinition/*?*/ _activeDefinition;
@@ -866,6 +952,8 @@ namespace Chimera.Client.Common
 	{
 		public int FirstFrame { get; }
 		public int LastFrame => FirstFrame + _count - 1;
+
+		public long EstimatedBytes => UndoSizing.Text(_inputs);
 
 		private int _count;
 		private string _inputs;

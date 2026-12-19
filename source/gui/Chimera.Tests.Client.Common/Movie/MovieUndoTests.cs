@@ -351,6 +351,41 @@ namespace Chimera.Tests.Client.Common.Movie
 			);
 		}
 
+		/// <summary>
+		/// Past its byte budget the history forgets its oldest steps (upstream
+		/// 941be6ef): the count cap still applies beside it, the newest step is
+		/// always kept and still undoes, and one step larger than the whole
+		/// budget is kept alone rather than dropped.
+		/// </summary>
+		[TestMethod]
+		public void TheHistoryForgetsOldestStepsPastItsByteBudget()
+		{
+			ITasMovie movie = TasMovieTests.MakeMovie(5);
+			movie.ChangeLog.ByteBudget = 220;
+
+			for (int frame = 0; frame < 6; frame++)
+			{
+				movie.SetBoolState(frame, "A", true);
+			}
+
+			Assert.IsTrue(movie.ChangeLog.Count < 6, "the oldest steps were forgotten past the budget");
+			Assert.IsTrue(movie.ChangeLog.Count >= 1, "the newest step is kept");
+
+			ValidateActionCanUndoAndRedo(movie, () =>
+			{
+				movie.SetBoolState(10, "A", true);
+			}, 1, true);
+
+			// one step bigger than the whole budget is kept, not dropped
+			ITasMovie small = TasMovieTests.MakeMovie(5);
+			small.ChangeLog.ByteBudget = 1;
+			ValidateActionCanUndoAndRedo(small, () =>
+			{
+				small.SetBoolState(0, "A", true);
+			}, 1, true);
+			Assert.AreEqual(1, small.ChangeLog.Count);
+		}
+
 		[TestMethod]
 		public void WorkWithFullUndoHistory()
 		{

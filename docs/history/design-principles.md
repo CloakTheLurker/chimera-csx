@@ -6289,3 +6289,18 @@ core's folder, made as it opens, as before.
 Measured here: `CoreLogDialogTests` passes 2 of 2, including the new
 cancelled-dialog test (seen to fail with the removal taken out, then
 restored).
+
+
+## The piano roll's right-click menu lists its editing actions first (user-decided, 2026-12-19, upstream 19764afb, issue 836)
+
+The roll menu opened with Set Markers and its neighbours, and Copy through
+Clone # of times sat below the greenzone items. As Chimera's menu now does
+and the owner decided upstream, the editing actions come first - copy,
+paste, paste insert, cut, clear, delete, insert, insert # of frames,
+clone, clone # of times - then markers, deselect and select between
+markers, clear greenzone and cancel seek, truncate movie and branch. Only
+the order in `TAStudio.Designer.cs` changed; nothing the items do moved.
+
+Measured here: `TheRollMenuListsEditingActionsFirst` reads the order from
+the Designer and passes (seen to fail with copy put back below the marker
+actions, then restored).

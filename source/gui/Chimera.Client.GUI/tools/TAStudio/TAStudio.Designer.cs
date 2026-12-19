@@ -454,17 +454,10 @@ namespace Chimera.Client.GUI
 			// 
 			// RightClickMenu
 			// 
+			// the editing actions first (upstream 19764afb, issue 836), as Chimera's
+			// roll menu has them: copy, paste, cut, clear, delete, insert, clone -
+			// then markers, deselect, the greenzone, truncate and branch
 			this.RightClickMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.SetMarkersContextMenuItem,
-            this.SetMarkerWithTextContextMenuItem,
-            this.RemoveMarkersContextMenuItem,
-            this.toolStripSeparator15,
-            this.DeselectContextMenuItem,
-            this.SelectBetweenMarkersContextMenuItem,
-            this.toolStripSeparator16,
-            this.UngreenzoneContextMenuItem,
-            this.CancelSeekContextMenuItem,
-            this.toolStripSeparator17,
             this.copyToolStripMenuItem,
             this.pasteToolStripMenuItem,
             this.pasteInsertToolStripMenuItem,
@@ -477,6 +470,16 @@ namespace Chimera.Client.GUI
             this.CloneContextMenuItem,
             this.CloneXTimesContextMenuItem,
             this.toolStripSeparator18,
+            this.SetMarkersContextMenuItem,
+            this.SetMarkerWithTextContextMenuItem,
+            this.RemoveMarkersContextMenuItem,
+            this.toolStripSeparator15,
+            this.DeselectContextMenuItem,
+            this.SelectBetweenMarkersContextMenuItem,
+            this.toolStripSeparator16,
+            this.UngreenzoneContextMenuItem,
+            this.CancelSeekContextMenuItem,
+            this.toolStripSeparator17,
             this.TruncateContextMenuItem,
             this.BranchContextMenuItem});
 			this.RightClickMenu.Name = "RightClickMenu";

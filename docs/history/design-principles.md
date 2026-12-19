@@ -6189,3 +6189,18 @@ E:core-working timeout on this share as before. Not proved here:
 clicking Stop on a looping script by
 hand (by construction above), a HUD script's drawing on an encoded video,
 and branch colours in a hand-opened project.
+
+
+## The roster fields only a dead tool read are gone (user-decided, 2026-12-19, upstream 972da573)
+
+`tools/core-versions.py` generated a README table of the emulator each core
+builds; that table was taken out of this fork's README on 2026-10-08 at the
+owner's request, and the generator has only been able to fail since. The
+script goes, with the two fields of `official-cores.json` that only it read:
+`emulator` (one row, quickernes) and `tested` (empty in all 83 rows), and
+the `_comment` sentence that named `tested`. Checked first: no other reader
+in `tools/`, the workflows or the tests reads either field - `fetch-cores.sh`
+reads the roster for `id` and `repo` only.
+
+Measured here: `official-cores.json` still holds 83 rows and parses;
+`RosterNamesTests` passes. Nothing in the frontend reads the file.

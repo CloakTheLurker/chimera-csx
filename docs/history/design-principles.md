@@ -6434,3 +6434,32 @@ Measured here: `engine_guest_calls` passes on Linux with the bind check
 only if the check itself is removed, the library having the export).
 Documents otherwise; nothing was run on a Mac for the media or cache
 wording, which describes this engine's own behaviour as built.
+
+
+## On a Mac the bridge takes Mesa's EGL or nothing; `rebuildOnStateLoad` is for OpenGL renderers only; single instance names are per-session here (user-decided, 2026-12-19, upstream 8072944f, ba067303, 48ce0985, 06099936)
+
+Three documentation corrections, each written from this fork's code rather
+than upstream's. On a Mac this build has no Mesa-loading or CGL path:
+`create_context` in `gl_bridge.cpp` takes the EGL surfaceless Mesa platform
+first and then the default EGL display, the same code as on Linux, walking
+versions newest-first to 3.3 (there is no once-for-3.3 Mesa ask here);
+macOS ships no EGL, so without an installed Mesa EGL there is no context,
+and Apple's OpenGL is not used. `docs/gpu-bridge.md` now says so under
+"Turning it on", and the compatibility profile's context bullet carries
+the same sentence. `video.rebuildOnStateLoad` is for OpenGL renderers
+only: the Vulkan bridge makes a new context on a load whatever a package
+declares, which the gpu-bridge document and the comment in `session.cpp`
+now say where the declaration is explained. Format 3 refuses every state
+from before 2026-10-18, not only those from before 2026-09-20: the
+numbered format 1 states (2026-09-20 to 2026-10-18) are refused by their
+number beside the unnumbered `CESTATE1` files refused by name, and our
+words in `docs/state-manager.md` and `state_format.hpp` said only the
+unnumbered ones - the code was already right. Single instance mode here
+keeps session-local names (a GUID mutex and pipe with no `Global\`
+prefix): a second start in the same Windows session hands its files to the
+first, and another signed-in user's start is its own instance in its own
+session - upstream, whose names are computer-wide, decided the opposite
+and documented that; this fork's behaviour is the session-local one the
+code has, said here so nobody reads upstream's sentence as ours. Nothing
+was run on a Mac, and no second Windows user was tried: all of it is read
+from the code.

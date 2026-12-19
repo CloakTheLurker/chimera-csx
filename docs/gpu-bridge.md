@@ -49,7 +49,7 @@ A core can only be bridged if its own OpenGL renderer already runs inside the sa
 Two things have to be true, and either may not be:
 
 1. **The project asks.** The core declares a renderer whose value ends in `-hw` (PCSX2's are `opengl-hw` and `vulkan-hw`, shown in the wizard as "Hardware (OpenGL)" and "Hardware (Vulkan)"), and the project chose it. That suffix is the whole convention: the frontend recognises any core's hardware renderer without knowing the core.
-2. **This build has a bridge, and a driver gives it a context.** `-Dgl_bridge` is on by default and needs EGL on Linux (`libegl-dev`) and `opengl32` on Windows.
+2. **This build has a bridge, and a driver gives it a context.** `-Dgl_bridge` is on by default and needs EGL on Linux (`libegl-dev`) and `opengl32` on Windows. On a Mac the same EGL path as Linux is taken ("On a Mac", below); Apple's OpenGL framework is not used - this build has no CGL path.
 
 The context is the same kind on both systems: the newest OpenGL the driver has, 3.3 at the least, with the core profile, which leaves out the old fixed-function calls (owner, 2026-10-19; Windows had the compatibility profile before, so a call a renderer still made from the old OpenGL worked on Windows and failed on Linux). The newest version is asked for first because a driver may give exactly what is asked: NVIDIA's, asked for 3.3, made a 3.3 context. A Windows driver without `WGL_ARB_create_context` keeps the old kind, and a driver below 3.3 is refused.
 
@@ -59,6 +59,20 @@ When either fails the core draws the way it draws without a GPU - the determinis
     chimera gl: no context (...); drawing in software         <- no context
 
 `chimera-run --gpu` makes the same ask from the command line.
+
+### On a Mac (user-decided, 2026-12-19, upstream 8072944f)
+
+This build takes the same non-Windows path on a Mac as on Linux
+(`create_context` in `gl_bridge.cpp`): Mesa's surfaceless EGL platform
+first (`eglGetPlatformDisplayEXT` with `EGL_PLATFORM_SURFACELESS_MESA`),
+then the default EGL display, and the versions asked newest-first down to
+3.3, as everywhere. macOS ships no EGL of its own, so without a Mesa EGL
+installed there is no context and cores draw in software; neither Mesa nor
+a Vulkan loader comes with the app. Apple's OpenGL (CGL, stopping at 4.1)
+is not used: there is no CGL path in this build, and no loading of a Mesa
+library by name, so `DYLD_LIBRARY_PATH` games are not played here. Nothing
+was run on a Mac for this: it is written from the code, and Mesa's OpenGL
+on a Mac has never been tried here.
 
 ## The strings are the guest's own
 
@@ -303,7 +317,7 @@ For one core the rebuild is the damage rather than the repair. RPCS3 keeps the p
 
 The two events were being asked one question. A cross-session REOPEN really is a new context and every core must rebuild. A same-session LOAD is not: the context is alive and the objects are valid, and whether rebuilding helps depends on where the core keeps its picture.
 
-So a core answers for itself with `video.rebuildOnStateLoad`, and ABSENT MEANS TRUE - a package that never mentions it behaves exactly as before, and only RPCS3, which declares false, is changed. A reopen still mints at `ce_gl_start`, so the rebuild described above still happens where it is needed. The engine parses and applies it beside `video.drawEveryFrame`, for that declaration's own reason: it is a property of the core, and every host that opens the package - the frontend, chimera-run, a gate - needs it to hold without being told.
+So a core answers for itself with `video.rebuildOnStateLoad`, and ABSENT MEANS TRUE - a package that never mentions it behaves exactly as before, and only RPCS3, which declares false, is changed. The declaration is for OpenGL renderers only (user-decided, 2026-12-19, upstream ba067303): the Vulkan bridge makes a new context on every load whatever it says, as it always has. A reopen still mints at `ce_gl_start`, so the rebuild described above still happens where it is needed. The engine parses and applies it beside `video.drawEveryFrame`, for that declaration's own reason: it is a property of the core, and every host that opens the package - the frontend, chimera-run, a gate - needs it to hold without being told.
 
 Still open: WHY the flip produces black. The window is cleared to opaque black exactly when `image_to_flip` is null, and the CPU-upload fallback that should prevent that fires during normal forward play while the picture is correct. Five source-level explanations were checked and all were wrong.
 
@@ -765,7 +779,8 @@ core may ask; the first that does upstream is the Sega Lindbergh's, whose games
 are OpenGL 2.x programs with NVIDIA's Cg (chimera#650).
 
 - **The context.** Linux: EGL with the compatibility profile's bit, from 4.6
-  down to 2.1. Windows: WGL_ARB_create_context with the compatibility bit, from
+  down to 2.1. On a Mac the same EGL walk is taken as on Linux, from the same
+  code; there is no once-for-3.3 Mesa path in this build (above). Windows: WGL_ARB_create_context with the compatibility bit, from
   4.6 down to 2.1, or the old kind of context when the driver has no
   WGL_ARB_create_context (which is a compatibility one). A fresh context after a
   load (renewContext) is made the same way. `chimera gl:` and the run's

@@ -1378,10 +1378,15 @@ Nothing in a state changed. Format 3 removes readers of old files, as the rule
 "no code for old formats" asks (user-decided, 2026-12-15: the recommended
 answer, accepted with the others):
 
-- **Format 1 is no longer read.** A state file from before states carried a
-  number starts with `"CESTATE1"`; those were written before 2026-09-20. It is
-  refused by that name, and nothing after the name is read: the sentence says
-  it was written in format 1 by "a build from before states said which". A
+- **Format 1 is no longer read - every state from before 2026-10-18.** A
+  state file from before states carried a number starts with `"CESTATE1"`;
+  those were written before 2026-09-20, and the numbered format 1 states
+  (`"CESTATE2"` with the number 1) were written from 2026-09-20 to 2026-10-18.
+  Both are refused, the first by that name and the numbered ones by their
+  number, and nothing after the name is read: the sentence says it was
+  written in format 1 by "a build from before states said which" (corrected
+  2026-12-19, upstream 48ce0985 - this page first said only the unnumbered
+  ones, before 2026-09-20). A
   branch whose state is such a file is replayed from the movie to its frame,
   as a branch whose state is missing is, so no input is lost, and its state is
   written again in today's format.

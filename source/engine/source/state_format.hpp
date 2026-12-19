@@ -70,9 +70,10 @@ namespace chimera
  *    2026-10-18. A build before them cannot read either and, seeing format 2,
  *    refuses the file by its number before it touches the machine; this build
  *    reads format 1 still, the records being optional to its reader.
- * 3: nothing in a state changed. Format 1 is no longer read: a state file
- *    from before states carried a number ("CESTATE1", written before
- *    2026-09-20) is refused by that name, and a branch whose state it is
+ * 3: nothing in a state changed. Format 1 is no longer read: every state
+ *    from before format 2 arrived (2026-10-18) is refused - the unnumbered
+ *    "CESTATE1" files (written before 2026-09-20) by that name, and the
+ *    numbered format 1 states by their number - and a branch whose state it is
  *    replays from the movie instead. The history files "ChimeraHistory3" and
  *    "ChimeraHistory4" are no longer read either: they are dropped as a
  *    history of a version no longer read is, and rebuilt by playing. No code

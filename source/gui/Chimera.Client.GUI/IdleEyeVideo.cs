@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 
+using Chimera.Client.Common;
 using Chimera.Emulation.Common;
 
 namespace Chimera.Client.GUI
@@ -10,7 +12,9 @@ namespace Chimera.Client.GUI
 	/// and colourless, glancing about and blinking now and then - or, when it is
 	/// asked to hold still, the same mark as one unmoving picture. It is the idle
 	/// screen, so it must cost nothing - the frame is redrawn only while something
-	/// is actually moving, and held otherwise.
+	/// is actually moving, and held otherwise. Snow falling over the animated eye
+	/// (Config > Display, upstream ef64d66) is the exception: while it falls a new
+	/// picture is made every frame, the way snow does not hold still either.
 	/// </summary>
 	public sealed class IdleEyeVideo : IVideoProvider
 	{
@@ -27,6 +31,21 @@ namespace Chimera.Client.GUI
 
 		/// <summary>the mark's height as a fraction of the screen</summary>
 		private const float MarkScale = 0.62f;
+
+		/// <summary>and while it snows, bright enough that a flake behind the mark is plainly hidden by it</summary>
+		private const float SnowOpacity = 0.32f;
+
+		/// <summary>the falling snow: how many flakes, the tallest a pile may be on the eye, and
+		/// the steepest its sides may stand (both in pixels of the 480 x 360 picture)</summary>
+		private const int FlakeCount = 220;
+
+		private const float PileMax = 14f, Repose = 1.2f;
+
+		/// <summary>where the eye is solid enough to hold snow</summary>
+		private const float Solid = 0.30f;
+
+		/// <summary>flakes smaller than this fall behind the eye, the rest in front of it</summary>
+		private const float BehindRadius = 1.5f;
 
 		/// <summary>
 		/// The eye within the mark, in the source art: the central oval and the dark
@@ -82,6 +101,38 @@ namespace Chimera.Client.GUI
 
 		private int _drawnKey = -1;
 
+		/// <summary>When snow falls over the eye: never, always, or the week of Christmas
+		/// (December 20th to 26th). Only the animated eye gets snow: a picture held still does not fall.</summary>
+		public EFallingSnowWhen FallingSnowWhen { get; set; } = EFallingSnowWhen.WeekOfChristmas;
+
+		/// <summary>Whether snow that lands on the eye settles into drifts that follow the eyelid.
+		/// The far flakes fall behind the eye either way, and the near ones in front of it.</summary>
+		public bool FallingSnowPiles { get; set; } = true;
+
+		/// <summary>The day of the year, 1 for the first of January; the local date, unless a test says otherwise.</summary>
+		public Func<int> DayOfYear { get; set; } = static () => DateTime.Now.DayOfYear;
+
+		private sealed class Flake
+		{
+			public float X, Y, Radius, Speed, Sway, Phase, Rate, Alpha;
+		}
+
+		private readonly List<Flake> _flakes = [];
+
+		private readonly Random _flakeRng = new(0x5A0);
+
+		/// <summary>how much of each pixel the eye covers (0..1), the height of the pile in each
+		/// column, the snow's own opacity at each pixel, the topmost solid pixel of the eye in
+		/// each column (-1 where it has none), and the picture the snow is composed into</summary>
+		private readonly float[] _cover = new float[Width * Height];
+		private readonly float[] _pile = new float[Width];
+		private readonly float[] _snowAlpha = new float[Width * Height];
+		private readonly float[] _snowBehind = new float[Width * Height];
+		private readonly int[] _surface = new int[Width];
+		private readonly int[] _out = new int[Width * Height];
+
+		private bool _wasFalling, _brightEye;
+
 		private enum Act
 		{
 			Waiting,
@@ -95,6 +146,7 @@ namespace Chimera.Client.GUI
 		public IdleEyeVideo(bool animated = true)
 		{
 			_animated = animated;
+			for (var x = 0; x < _surface.Length; x++) _surface[x] = -1;
 		}
 
 		/// <summary>
@@ -138,6 +190,20 @@ namespace Chimera.Client.GUI
 				return _buffer;
 			}
 
+			var falling = FallingSnowing();
+			// the eye is drawn brighter under snow, so it is drawn again when that changes
+			if (falling != _brightEye)
+			{
+				_brightEye = falling;
+				_drawnKey = -1;
+			}
+			// the snow stopped: the eye is drawn again on its own, and the piles go with it
+			if (_wasFalling && !falling)
+			{
+				_wasFalling = false;
+				_drawnKey = -1;
+				Array.Clear(_pile, 0, _pile.Length);
+			}
 			Animate();
 			// the eye is still most of the time, and a still eye is the same picture:
 			// only redraw when what would be drawn has actually changed
@@ -146,6 +212,26 @@ namespace Chimera.Client.GUI
 			{
 				_drawnKey = key;
 				Draw();
+				FindSurface();
+			}
+			if (falling)
+			{
+				// the snow moves every frame, so a picture is made every frame: the eye
+				// composed under it, the far flakes behind it and the near ones over it
+				_wasFalling = true;
+				if (_flakes.Count is 0)
+				{
+					for (var i = 0; i < FlakeCount; i++)
+					{
+						var flake = new Flake();
+						Spawn(flake, anywhere: true);
+						_flakes.Add(flake);
+					}
+				}
+				var piling = FallingSnowPiles;
+				Fall(piling);
+				Compose(piling);
+				return _out;
 			}
 			return _buffer;
 		}
@@ -211,6 +297,7 @@ namespace Chimera.Client.GUI
 		{
 			Load();
 			Array.Clear(_buffer, 0, _buffer.Length);
+			Array.Clear(_cover, 0, _cover.Length);
 			if (_lid <= 0.01f) return;
 
 			var mark = Height * MarkScale;
@@ -219,7 +306,7 @@ namespace Chimera.Client.GUI
 			var midline = top + (mark / 2f);
 			var scale = _srcSize / mark;
 			var gaze = _gaze * MaxGaze;
-			var bright = 255f * Opacity * (0.85f + (Breath() / 100f));
+			var bright = 255f * (_brightEye ? SnowOpacity : Opacity) * (0.85f + (Breath() / 100f));
 
 			// the lid squashes the mark towards its midline, so more source rows fall
 			// into each drawn row the further it closes: average them, or a closing eye
@@ -249,8 +336,212 @@ namespace Chimera.Client.GUI
 
 					var level = (int) (value * bright);
 					if (level > 255) level = 255;
+					_cover[rowBase + x] = Math.Min(1f, value);
 					_buffer[rowBase + x] = unchecked((int) 0xFF000000) | (level << 16) | (level << 8) | level;
 				}
+			}
+		}
+
+		/// <summary>Whether snow is falling over the eye today, by <see cref="FallingSnowWhen"/>.</summary>
+		public bool FallingSnowing()
+		{
+			if (FallingSnowWhen == EFallingSnowWhen.Always) return true;
+			return FallingSnowWhen == EFallingSnowWhen.WeekOfChristmas && ChristmasWeek();
+		}
+
+		/// <summary>December 20th to 26th: days 354 to 360 of the year.</summary>
+		private bool ChristmasWeek()
+		{
+			var day = DayOfYear();
+			return day >= 354 && day <= 360;
+		}
+
+		/// <summary>the topmost solid pixel of the eye in each column: what snow lands on</summary>
+		private void FindSurface()
+		{
+			for (var x = 0; x < Width; x++)
+			{
+				_surface[x] = -1;
+				for (var y = 0; y < Height; y++)
+				{
+					if (_cover[(y * Width) + x] > Solid)
+					{
+						_surface[x] = y;
+						break;
+					}
+				}
+			}
+		}
+
+		/// <summary>a flake of a random depth: the near ones are big, bright and quick</summary>
+		private void Spawn(Flake f, bool anywhere)
+		{
+			float Unit() => (float) _flakeRng.NextDouble();
+
+			var depth = (float) Math.Pow(Unit(), 1.5);
+			f.Radius = 0.8f + (1.4f * depth);
+			f.Speed = 0.5f + (1.1f * depth);
+			f.Alpha = 0.45f + (0.55f * depth);
+			f.Sway = 2f + (9f * Unit());
+			f.Rate = 0.010f + (0.020f * Unit());
+			f.Phase = Unit() * (float) (2.0 * Math.PI);
+			f.X = Unit() * Width;
+			f.Y = anywhere ? Unit() * Height : -f.Radius - (Unit() * 12f);
+		}
+
+		/// <summary>where a flake is across the picture, swaying as it falls and wrapped at the edges</summary>
+		private static float FlakeX(Flake f)
+		{
+			var x = f.X + (f.Sway * (float) Math.Sin(f.Phase));
+			x %= Width;
+			if (x < 0) x += Width;
+			return x;
+		}
+
+		/// <summary>a flake that lands adds its snow to the columns it covers</summary>
+		private void Settle(Flake f)
+		{
+			var x = FlakeX(f);
+			var half = (int) Math.Ceiling(f.Radius);
+			var mass = f.Radius * f.Radius * 6f;
+			var total = 0f;
+			for (var c = ((int) x) - half; c <= ((int) x) + half; c++)
+			{
+				if (c >= 0 && c < Width && _surface[c] >= 0) total += 1f - (Math.Abs(c + 0.5f - x) / (half + 1f));
+			}
+			if (total <= 0f) return;
+			for (var c = ((int) x) - half; c <= ((int) x) + half; c++)
+			{
+				if (c >= 0 && c < Width && _surface[c] >= 0)
+				{
+					_pile[c] = Math.Min(PileMax, _pile[c] + ((mass * (1f - (Math.Abs(c + 0.5f - x) / (half + 1f)))) / total));
+				}
+			}
+		}
+
+		/// <summary>a pile slumps where it is steeper than snow stands, and sheds over an edge</summary>
+		private void Relax()
+		{
+			var forward = (_frame & 1) == 0;
+			for (var i = 0; i < Width - 1; i++)
+			{
+				var x = forward ? i : Width - 2 - i;
+				var a = _surface[x] >= 0;
+				var b = _surface[x + 1] >= 0;
+				if (a && b)
+				{
+					var topA = _surface[x] - _pile[x];
+					var topB = _surface[x + 1] - _pile[x + 1];
+					var diff = topB - topA;
+					if (Math.Abs(diff) <= Repose) continue;
+					var move = (Math.Abs(diff) - Repose) * 0.25f;
+					// from the higher to the lower, no more than the higher has
+					var from = diff > 0 ? x : x + 1;
+					var to = diff > 0 ? x + 1 : x;
+					var amount = Math.Min(move, _pile[from]);
+					_pile[from] -= amount;
+					_pile[to] = Math.Min(PileMax, _pile[to] + amount);
+				}
+				else if (a != b)
+				{
+					// over the edge of the eye
+					var c = a ? x : x + 1;
+					_pile[c] = Math.Max(0f, _pile[c] - 0.12f);
+				}
+			}
+			for (var x = 0; x < Width; x++)
+			{
+				if (_surface[x] < 0) _pile[x] *= 0.8f;
+			}
+		}
+
+		/// <summary>one frame of the snow: flakes drift down and sway, and on the eye they land</summary>
+		private void Fall(bool piling)
+		{
+			foreach (var f in _flakes)
+			{
+				f.Y += f.Speed;
+				f.Phase += f.Rate;
+				// only a flake in front of the eye can land on it
+				if (piling && f.Radius >= BehindRadius)
+				{
+					var x = FlakeX(f);
+					var c = Math.Min(Width - 1, (int) x);
+					if (_surface[c] >= 0)
+					{
+						var top = _surface[c] - _pile[c];
+						if (f.Y + (f.Radius * 0.6f) >= top && f.Y < top + 6f)
+						{
+							Settle(f);
+							Spawn(f, anywhere: false);
+							continue;
+						}
+					}
+				}
+				if (f.Y - f.Radius > Height) Spawn(f, anywhere: false);
+			}
+			if (piling) Relax();
+		}
+
+		/// <summary>the eye and the snow in one picture</summary>
+		private void Compose(bool piling)
+		{
+			Array.Clear(_snowAlpha, 0, _snowAlpha.Length);
+			Array.Clear(_snowBehind, 0, _snowBehind.Length);
+			foreach (var f in _flakes)
+			{
+				var x = FlakeX(f);
+				// a soft disc, so a flake moves smoothly between pixels; a flake at the edge is
+				// drawn again on the other side
+				var y0 = Math.Max(0, (int) Math.Floor(f.Y - f.Radius - 1f));
+				var y1 = Math.Min(Height - 1, (int) Math.Ceiling(f.Y + f.Radius + 1f));
+				for (var wrap = -1; wrap <= 1; wrap++)
+				{
+					var cx = x + (wrap * Width);
+					var x0 = Math.Max(0, (int) Math.Floor(cx - f.Radius - 1f));
+					var x1 = Math.Min(Width - 1, (int) Math.Ceiling(cx + f.Radius + 1f));
+					for (var py = y0; py <= y1; py++)
+					{
+						for (var px = x0; px <= x1; px++)
+						{
+							var dx = (px + 0.5f) - cx;
+							var dy = (py + 0.5f) - f.Y;
+							var c = Math.Max(0f, Math.Min(1f, f.Radius + 0.5f - (float) Math.Sqrt((dx * dx) + (dy * dy)))) * f.Alpha;
+							if (c <= 0f) continue;
+							var target = f.Radius < BehindRadius ? _snowBehind : _snowAlpha;
+							var i = (py * Width) + px;
+							target[i] = target[i] + c - (target[i] * c);
+						}
+					}
+				}
+			}
+			if (piling)
+			{
+				// the piles, their sides smoothed so they are drawn as drifts
+				for (var x = 0; x < Width; x++)
+				{
+					if (_surface[x] < 0) continue;
+					var left = _pile[Math.Max(0, x - 1)];
+					var right = _pile[Math.Min(Width - 1, x + 1)];
+					var height = (left + (2f * _pile[x]) + right) / 4f;
+					if (height < 0.05f) continue;
+					var top = _surface[x] - height;
+					for (var y = Math.Max(0, (int) Math.Floor(top)); y < _surface[x]; y++)
+					{
+						var c = Math.Min(1f, (y + 1f) - top) * 0.92f;
+						var i = (y * Width) + x;
+						_snowAlpha[i] = _snowAlpha[i] + c - (_snowAlpha[i] * c);
+					}
+				}
+			}
+			for (var i = 0; i < _out.Length; i++)
+			{
+				var eyeLevel = _buffer[i] & 0xFF;
+				// the far flakes are behind the eye: where the eye is, it hides them; then the eye, then the near flakes and the piles
+				var behind = _snowBehind[i] * (1f - Math.Min(1f, _cover[i] / 0.8f));
+				var under = eyeLevel + ((255f - eyeLevel) * behind);
+				var level = (int) Math.Min(255f, under + ((255f - under) * _snowAlpha[i]));
+				_out[i] = unchecked((int) 0xFF000000) | (level << 16) | (level << 8) | level;
 			}
 		}
 

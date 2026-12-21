@@ -562,6 +562,13 @@ namespace Chimera.Client.Common
 		/// still Chimera eye, the animated one, or television static.</summary>
 		public EIdleScreen IdleScreen { get; set; } = EIdleScreen.AnimatedEye;
 
+		/// <summary>When snow falls over the animated idle eye: never, always, or
+		/// the week of Christmas (December 20th to 26th), which is the default.</summary>
+		public EFallingSnowWhen IdleSnowWhen { get; set; } = EFallingSnowWhen.WeekOfChristmas;
+
+		/// <summary>Whether snow that lands on the eye settles into drifts on it, or falls past it.</summary>
+		public bool IdleSnowPiles { get; set; } = true;
+
 		/// <summary>The eye's old on/off switch. A config written before the idle
 		/// screen had four choices says whether the eye was shown, and only that;
 		/// it is read once, applied to <see cref="IdleScreen"/>, and never written

@@ -40,6 +40,19 @@ namespace Chimera.Client.GUI
 			Text = "TV static",
 		};
 
+		private readonly ComboBox _cbIdleSnow = new()
+		{
+			DropDownStyle = ComboBoxStyle.DropDownList,
+			Items = { "Never", "Always", "December 20th to 26th" },
+			Width = 320,
+		};
+
+		private readonly CheckBox _chkIdleSnowPiles = new()
+		{
+			AutoSize = true,
+			Text = "Snow piles up on the eye",
+		};
+
 		private readonly SzTextBoxEx txtSWTOverride;
 
 		public IDialogController DialogController { get; }
@@ -63,7 +76,11 @@ namespace Chimera.Client.GUI
 						txtSWTOverride,
 					},
 				});
-			LocSzGroupBoxEx grpIdle = new() { Location = new(6, 200), Size = new(371, 126), Text = "Idle screen" };
+			LocSzGroupBoxEx grpIdle = new() { Location = new(6, 200), Size = new(371, 192), Text = "Idle screen" };
+			_cbIdleSnow.SelectedIndex = (int) _config.IdleSnowWhen;
+			_chkIdleSnowPiles.Checked = _config.IdleSnowPiles;
+			_chkIdleSnowPiles.Enabled = _cbIdleSnow.SelectedIndex != 0;
+			_cbIdleSnow.SelectedIndexChanged += (_, _) => _chkIdleSnowPiles.Enabled = _cbIdleSnow.SelectedIndex != 0;
 			switch (_config.IdleScreen)
 			{
 				case EIdleScreen.Off:
@@ -88,9 +105,12 @@ namespace Chimera.Client.GUI
 					_rbIdleEye,
 					_rbIdleAnimatedEye,
 					_rbIdleStatic,
+					new LabelEx { Text = "Falling snow over the animated eye:" },
+					_cbIdleSnow,
+					_chkIdleSnowPiles,
 				},
 				Location = new(5, 15),
-				Size = new(340, 104),
+				Size = new(340, 170),
 			});
 			tpMisc.Controls.Remove(flpStaticWindowTitles);
 			tpMisc.Controls.Remove(groupBox5);
@@ -213,6 +233,8 @@ namespace Chimera.Client.GUI
 					: _rbIdleStatic.Checked
 						? EIdleScreen.TvStatic
 						: EIdleScreen.AnimatedEye;
+			_config.IdleSnowWhen = (EFallingSnowWhen) Math.Max(0, _cbIdleSnow.SelectedIndex);
+			_config.IdleSnowPiles = _chkIdleSnowPiles.Checked;
 
 			if (rbUseRaw.Checked)
 				_config.DispManagerAR = EDispManagerAR.None;

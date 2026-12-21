@@ -69,6 +69,20 @@ namespace Chimera.Tests.Client.Common
 			=> Assert.AreEqual(EIdleScreen.AnimatedEye, Load("{}").IdleScreen);
 
 		[TestMethod]
+		public void TheFallingSnowSurvivesASaveAndLoad()
+		{
+			foreach (var when in new[] { EFallingSnowWhen.Never, EFallingSnowWhen.Always, EFallingSnowWhen.WeekOfChristmas })
+			{
+				var loaded = SaveAndLoad(new Config { IdleSnowWhen = when, IdleSnowPiles = false });
+				Assert.AreEqual(when, loaded.IdleSnowWhen, $"{when} did not come back");
+				Assert.IsFalse(loaded.IdleSnowPiles, "the piles choice did not come back");
+			}
+			var defaults = Load("{}");
+			Assert.AreEqual(EFallingSnowWhen.WeekOfChristmas, defaults.IdleSnowWhen, "the snow falls in the week of Christmas by default");
+			Assert.IsTrue(defaults.IdleSnowPiles, "piling is on by default");
+		}
+
+		[TestMethod]
 		public void TheOldSwitchIsNotWrittenBack()
 		{
 			var path = TempFile();

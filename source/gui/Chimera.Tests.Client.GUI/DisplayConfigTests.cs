@@ -59,6 +59,30 @@ namespace Chimera.Tests.Client.GUI
 			}
 		}
 
+		[TestMethod]
+		public void ChoosingTheFallingSnowSavesIt()
+		{
+			using Form owner = new();
+			owner.Show();
+			foreach (var (text, when) in new[]
+			{
+				("Never", EFallingSnowWhen.Never),
+				("Always", EFallingSnowWhen.Always),
+				("December 20th to 26th", EFallingSnowWhen.WeekOfChristmas),
+			})
+			{
+				Config config = new();
+				using DisplayConfig form = new(config, null, null) { Owner = owner };
+				form.Show();
+				var snow = All(form).OfType<ComboBox>().Single(c => c.Items.Contains("December 20th to 26th"));
+				snow.SelectedItem = text;
+				All(form).OfType<CheckBox>().Single(c => c.Text == "Snow piles up on the eye").Checked = when == EFallingSnowWhen.Always;
+				All(form).OfType<Button>().Single(b => b.Text == "OK").PerformClick();
+				Assert.AreEqual(when, config.IdleSnowWhen, $"choosing \"{text}\" did not save {when}");
+				Assert.AreEqual(when == EFallingSnowWhen.Always, config.IdleSnowPiles, "the piles choice did not save");
+			}
+		}
+
 		/// <summary>A radio button wider than the box it is in is a label that is
 		/// cut off, and a box that runs past the tab page is a choice nobody can
 		/// see.</summary>

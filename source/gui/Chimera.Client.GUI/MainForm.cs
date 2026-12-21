@@ -2240,6 +2240,8 @@ namespace Chimera.Client.GUI
 				case EIdleScreen.Eye:
 					return _idleStillEye;
 				case EIdleScreen.AnimatedEye:
+					_idleEye.FallingSnowWhen = Config.IdleSnowWhen;
+					_idleEye.FallingSnowPiles = Config.IdleSnowPiles;
 					// the eye watches the pointer: its horizontal place over the
 					// display, pegged when it wanders off
 					var panel = _presentationPanel.Control;

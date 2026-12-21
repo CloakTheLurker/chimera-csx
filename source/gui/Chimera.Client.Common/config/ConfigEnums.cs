@@ -38,4 +38,18 @@
 		/// <summary>television static</summary>
 		TvStatic = 3,
 	}
+
+	/// <summary>When snow falls over the animated idle eye. The numbers are
+	/// written to config.ini, so they keep their meaning.</summary>
+	public enum EFallingSnowWhen
+	{
+		/// <summary>never</summary>
+		Never = 0,
+
+		/// <summary>always</summary>
+		Always = 1,
+
+		/// <summary>the week of Christmas: December 20th to 26th</summary>
+		WeekOfChristmas = 2,
+	}
 }

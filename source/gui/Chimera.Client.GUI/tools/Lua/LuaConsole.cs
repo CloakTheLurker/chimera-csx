@@ -540,6 +540,10 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		private readonly List<string> _logLines = new();
 
+		/// <summary>Where the kept lines start in <see cref="_logLines"/>: lines before it are dead and
+		/// are dropped in batches, so trimming never shifts the whole list per line (upstream 48bd628a).</summary>
+		private int _logHead;
+
 		private long _logFirst;
 
 		/// <summary>The last line has no line end yet (a script is printing part of a line).</summary>
@@ -564,9 +568,10 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		public McpLuaConsolePage ConsoleForAgent(long since, int limit)
 		{
-			var next = _logFirst + _logLines.Count;
+			var keptCount = _logLines.Count - _logHead;
+			var next = _logFirst + keptCount;
 			var from = since < _logFirst ? _logFirst : since > next ? next : since;
-			var kept = _logLines.ToArray();
+			var kept = _logLines.GetRange(_logHead, keptCount);
 			List<string> lines = new();
 			for (var i = from; i < next && lines.Count < limit; i++) lines.Add(kept[(int) (i - _logFirst)]);
 			return new()
@@ -726,16 +731,21 @@ namespace Chimera.Client.GUI
 			{
 				var nl = written.IndexOf('\n', at);
 				var piece = written.Substring(at, nl < 0 ? written.Length - at : nl - at);
-				if (_logOpen && _logLines.Count is not 0) _logLines[_logLines.Count - 1] += piece;
+				if (_logOpen && _logLines.Count > _logHead) _logLines[_logLines.Count - 1] += piece;
 				else if (nl >= 0 || piece.Length is not 0) _logLines.Add(piece);
 				_logOpen = nl < 0 && (_logOpen || piece.Length is not 0);
 				if (nl < 0) break;
 				at = nl + 1;
 			}
-			while (_logLines.Count > MostLogLines)
+			while (_logLines.Count - _logHead > MostLogLines)
 			{
-				_logLines.RemoveAt(0);
+				_logHead++;
 				_logFirst++;
+			}
+			if (_logHead > 1024)
+			{
+				_logLines.RemoveRange(0, _logHead);
+				_logHead = 0;
 			}
 		}
 

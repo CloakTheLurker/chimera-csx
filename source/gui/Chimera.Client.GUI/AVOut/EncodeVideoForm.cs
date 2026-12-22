@@ -754,6 +754,13 @@ namespace Chimera.Client.GUI
 			SyncSizeEnabled();
 		}
 
+		/// <summary>The recent rate and the pass average side by side, as upstream 084dbd7e says them:
+		/// "42 fps (avg 60 fps)". The remaining estimate still follows the recent rate, as it did.</summary>
+		internal static string FpsText(VideoEncodeProgress progress)
+			=> progress.AverageFramesPerSecond > 0
+				? $"   {progress.FramesPerSecond:N0} fps (avg {progress.AverageFramesPerSecond:N0} fps)"
+				: $"   {progress.FramesPerSecond:N0} fps";
+
 		private void ShowProgress(VideoEncodeProgress progress)
 		{
 			_progress.Maximum = Math.Max(1, progress.FramesTotal);
@@ -767,11 +774,11 @@ namespace Chimera.Client.GUI
 				VideoEncodePhase.Seeking => $"Winding the run to frame {StartFrame} (now at {progress.CurrentFrame})...",
 				VideoEncodePhase.Measuring =>
 					$"{step}frame {progress.FramesDone:N0} / {progress.FramesTotal:N0}"
-					+ $"   {progress.FramesPerSecond:N0} fps"
+					+ FpsText(progress)
 					+ (progress.Remaining is { } left ? $"   {Describe(left)} remaining" : ""),
 				VideoEncodePhase.Encoding =>
 					$"{step}frame {progress.FramesDone:N0} / {progress.FramesTotal:N0}"
-					+ $"   {progress.FramesPerSecond:N0} fps"
+					+ FpsText(progress)
 					+ (progress.Remaining is { } left ? $"   {Describe(left)} remaining" : ""),
 				_ => progress.Message ?? "",
 			};

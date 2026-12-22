@@ -60,6 +60,8 @@ namespace Chimera.Client.GUI
 		public readonly int FramesTotal;
 		public readonly int CurrentFrame;
 		public readonly double FramesPerSecond;
+		/// <summary>The average rate over this pass so far, beside the recent one (upstream 084dbd7e, issue 864).</summary>
+		public readonly double AverageFramesPerSecond;
 		public readonly TimeSpan? Remaining;
 		public readonly string? Message;
 		/// <summary>Which step a two-step encode is on ("Step 1 of 2"), or null for one step.</summary>
@@ -84,13 +86,15 @@ namespace Chimera.Client.GUI
 			string? message,
 			double peakLeft = 0,
 			double peakRight = 0,
-			string? step = null)
+			string? step = null,
+			double averageFramesPerSecond = 0)
 		{
 			Phase = phase;
 			FramesDone = framesDone;
 			FramesTotal = framesTotal;
 			CurrentFrame = currentFrame;
 			FramesPerSecond = framesPerSecond;
+			AverageFramesPerSecond = averageFramesPerSecond;
 			Remaining = remaining;
 			Message = message;
 			Step = step;
@@ -390,7 +394,9 @@ namespace Chimera.Client.GUI
 			string? step = null;
 			if (OneFile && IsMeasuring) step = "Step 1 of 2";
 			else if (OneFile && Fitted) step = $"Step 2 of 2 ({FitW}x{FitH})";
-			return new(Phase, FramesDone, total, currentFrame, fps, remaining, Message, _peakLeft, _peakRight, step);
+			var averageElapsed = (DateTime.UtcNow - _startedAt).TotalSeconds;
+			var average = averageElapsed > 0 ? FramesDone / averageElapsed : 0;
+			return new(Phase, FramesDone, total, currentFrame, fps, remaining, Message, _peakLeft, _peakRight, step, average);
 		}
 	}
 }

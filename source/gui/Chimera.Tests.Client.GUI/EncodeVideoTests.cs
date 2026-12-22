@@ -482,5 +482,28 @@ namespace Chimera.Tests.Client.GUI
 			StringAssert.StartsWith(h.Form.StatusText, "Step 2 of 2 (320x240): frame 10 / 1,000",
 				"the second pass writes");
 		}
+
+		/// <summary>
+		/// The status line says the recent rate and the pass average side by side (upstream
+		/// 084dbd7e, issue 864): "42 fps (avg 60 fps)". The average is the frames counted over
+		/// the pass's own elapsed time; the recent rate is the trailing window's.
+		/// </summary>
+		[TestMethod]
+		public void TheProgressSaysTheRecentRateAndTheAverage()
+		{
+			var job = new VideoEncodeJob(
+				new VideoEncodeRequest { StartFrame = 0, EndFrame = 999 },
+				"restore.state", null, wasReadOnly: false, wasPaused: true, wasRecording: false);
+			job.StartEncoding();
+			for (var i = 0; i < 150; i++) job.CountFrame();
+
+			var progress = job.Snapshot(currentFrame: 150);
+			Assert.IsTrue(progress.AverageFramesPerSecond > 0, "the pass average should be known");
+			StringAssert.Contains(EncodeVideoForm.FpsText(progress), "(avg ");
+			StringAssert.EndsWith(EncodeVideoForm.FpsText(progress), "fps)");
+
+			var noAverage = new VideoEncodeProgress(VideoEncodePhase.Encoding, 10, 1000, 10, 42, null, null);
+			Assert.AreEqual("   42 fps", EncodeVideoForm.FpsText(noAverage), "no average yet, no parenthesis");
+		}
 	}
 }

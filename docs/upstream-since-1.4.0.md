@@ -1579,3 +1579,99 @@ The numbers in the larger commits are upstream's measurements on their
 machines. Which of the candidates that remain are taken, whether the
 roster fields go, and whether the #815 branch merges, are decisions for
 the owner.
+
+## The sixteenth batch: upstream after the fifteenth (2026-12-22)
+
+Upstream main is acc41af8 (2026-12-21), 8 commits that are not merges
+(13 with merges) after 3422b18d, where the fifteenth batch stopped. The
+miniBox submodule does not move in this range. The topic branch upstream
+still carries (`fix/issues-860-861`) is already merged into main. One of
+the eight, the falling snow (ef64d66a), was ported on 2026-12-21 as
+e4483994 on this fork's feat/fifteenth-remainder branch. Nothing else was
+ported, built or run for this reading; upstream was fetched, its diffs
+read, and the fork surfaces named below checked by reading the C# and
+C++ cited.
+
+### The short answer
+
+- **Portable: the poke refresh and the Lua Console trim (48bd628a,
+  #854 and #857).** The engine export `ce_ramsearch_refresh_current`
+  ports directly: this fork's `ram_search.cpp` has the same
+  `snapshotImage` and `readValues` it reads through, and the new engine
+  test travels with it. The window half is small: this fork's
+  `RamPoke.Ok_Click` writes the watches with no word to the other RAM
+  tools, which refresh only through their own `UpdateValues`, so a poke
+  from one window is invisible in the others while paused until a refresh
+  happens by other means. The Lua Console here trims its kept lines with
+  `RemoveAt(0)` on a list past 2,000 lines (the output box itself stops
+  growing at its own 100-message flood cap), which is the same
+  shift-on-every-line shape upstream replaced with a deque and
+  incremental removals; trimming in batches, or keeping the lines in a
+  queue, is the same fix at this fork's smaller cap. The commit's third
+  part, keeping TAStudio in place across fullscreen (#856), is Qt window
+  geometry: this fork's TAStudio is its own form and fullscreen changes
+  only the main window, so there is nothing to port.
+- **Portable, small: the average beside the instant FPS (084dbd7e,
+  #864).** This fork's Encode Video window already shows a recent rate -
+  a trailing window of 120 frames or one second - and uses it for the
+  remaining-time estimate, so the instant half is here in substance. What
+  upstream adds is the cumulative average in parentheses ("42 fps (avg
+  60 fps)"): a small display change in `VideoEncode.Snapshot` and
+  `EncodeVideoForm.ShowProgress`, which have the start time and the count
+  to say it. Its other half, View > Display FPS staying live while
+  encoding, needs checking in this window, where an encode runs through
+  the presenting run loop rather than a borrowed machine.
+- **Check: the re-entrant Lua turn guard (fb93ca61, one half).** Upstream
+  tracks coroutines already active on the call stack so a re-entrant
+  yield turn cannot resume one and stop its script. This fork pumps
+  paused scripts differently - `emu.yield()` yields the NLua thread
+  (`LuaLibraries.EmuYield`) under callback prohibitions, from the one UI
+  thread - so whether the same re-entry can happen here needs a look at
+  that pump before the guard is borrowed or dismissed. The commit's
+  other halves do not apply: the crash-recovery race is upstream's
+  two-thread save (this fork's journal appends synchronously per change
+  and closes with removal on a clean end), and the rest is Qt test
+  stabilisation.
+- **Taken: ef64d66a** (falling snow), as e4483994.
+- **Skip: 5ca72beb** (removing the BizHawk Christmas snow egg: this fork
+  never had it - no Christmas code was here before the falling snow was
+  ported, and TV static is a separate idle choice that stays), which is
+  the predecessor of the ported ef64d66a in any case.
+- **Skip: c21c8698 (#860, #861)**, Qt and QML throughout (the piano roll
+  item, the Lua Console's QML). This fork's InputRoll has no
+  picked-analog-cell highlight to clear on a focus change, and the Lua
+  Functions List here is a WinForms list whose columns the person already
+  resizes.
+- **Skip: 7dbcab5f (#862).** The leak it fixes is upstream's queued Lua
+  shape tables, serialised to QML on the next script start. This fork's
+  `gui.*` calls draw at once onto GDI+ display surfaces (`GuiApi`), which
+  are cleared wholesale, so shapes cannot accumulate in Lua. The one
+  visible difference: stopping a script leaves its last drawings until
+  the next frame clears the surface, where upstream clears them at once.
+- **Skip: 4303fce4** (a Qt test's timing wait).
+- **Still the owner's, unchanged by this batch:** the roster fields
+  (972da573: `emulator` and `tested` are still in all 83 rows of this
+  fork's `official-cores.json`), the engine removals and the theme-role
+  removal left untaken in the fifteenth batch, and whether the #815
+  branch merges.
+
+### The eight commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 4303fce4 | test(qt): wait for pause to settle before saving in quit-questions.py | skip (Qt test) |
+| 084dbd7e | feat(encoder,session): show live instant FPS while encoding a video (#864) | portable, small (average beside recent rate); Display FPS half to check |
+| fb93ca61 | fix(vm,qt): drop crash recovery right after save, guard re-entrant Lua turns, and stabilize CI tests | check (Lua guard); rest skip or already here |
+| 7dbcab5f | fix(lua): replace paused emu.yield() draw shapes per pass, clear on stop, and cap draw list (#862) | skip (no shape queue here) |
+| c21c8698 | fix(qt): unpick TAStudio analog cells on outside focus, draw a 1px translucent cell border, and fix Lua Functions List grid (#860, #861) | skip (Qt) |
+| ef64d66a | feat(ui): falling snow over the idle eye replaces the Snowy null core's white noise | taken (e4483994) |
+| 5ca72beb | refactor(ui): remove BizHawk Christmas snow easter egg | skip (never here) |
+| 48bd628a | fix(ui): refresh RAM tools on poke, keep TAStudio in place on fullscreen, and avoid Lua Console resets at 10K lines (#854, #856, #857) | portable (engine export, poke hook, console trim); fullscreen half skip |
+
+### Not proved
+
+Nothing was ported, built or run for this assessment: upstream was
+fetched, the eight diffs read, and the fork surfaces checked by reading
+the code named. The numbers in the larger commits are upstream's
+measurements on their machines. Which candidates are taken is the
+owner's decision.

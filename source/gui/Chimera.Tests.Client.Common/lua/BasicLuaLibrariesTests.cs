@@ -104,5 +104,28 @@ namespace Chimera.Tests.Client.Common.lua
 			// assert
 			Assert.AreEqual(LuaFile.RunState.Disabled, context.GetScriptState(0));
 		}
+
+		/// <summary>
+		/// A resume pump arriving while a script is already on the active stack must not run it
+		/// again (upstream fb93ca61: the re-entrant turn resumed the running coroutine, it failed
+		/// with "cannot resume non-suspended coroutine", and the script stopped). Simulated here
+		/// by resuming from inside a host call with the script on the stack.
+		/// </summary>
+		[TestMethod]
+		public void AReEntrantResumeDoesNotRunAnActiveScriptAgain()
+		{
+			LuaTestContext context = new();
+			context.AddScript("reenter_resume.lua", true);
+			context.RunYielding();
+			context.AssertLogMatches("one");
+
+			context.ResumeWhileActive(0);
+			context.AssertLogMatches("one");
+
+			context.RunYielding();
+			context.RunYielding();
+			context.AssertLogMatches("one", "two", "three");
+			Assert.AreEqual(LuaFile.RunState.Disabled, context.GetScriptState(0));
+		}
 	}
 }

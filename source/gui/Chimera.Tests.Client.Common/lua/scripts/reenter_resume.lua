@@ -1,0 +1,5 @@
+print("one")
+emu.yield()
+print("two")
+emu.yield()
+print("three")

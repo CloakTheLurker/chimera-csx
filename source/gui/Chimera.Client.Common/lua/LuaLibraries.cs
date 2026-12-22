@@ -595,8 +595,13 @@ end
 			}
 
 			bool anyStopped = false;
-			foreach (var lf in ScriptList.Where(static lf => lf.State is LuaFile.RunState.Running))
+			// taken first, as upstream's pump does: code that starts or stops another script
+			// mid-turn does not change the list under this loop
+			foreach (var lf in ScriptList.Where(static lf => lf.State is LuaFile.RunState.Running).ToList())
 			{
+				// already mid-turn on the active stack (a re-entrant pump arrived while this
+				// script runs): resuming it again fails in Lua and would stop it (upstream fb93ca61)
+				if (_runningFiles.Contains(lf)) continue;
 				var prohibit = lf.FrameWaiting && !includeFrameWaiters;
 				if (!prohibit)
 				{
@@ -683,6 +688,10 @@ end
 
 		public (bool WaitForFrame, bool Terminated) ResumeScript(LuaFile lf, Action<string> exceptionCallback)
 		{
+			// mid-turn already, on this stack: a resume again would fail in Lua ("cannot resume
+			// non-suspended coroutine") and stop the script (upstream fb93ca61)
+			if (_runningFiles.Contains(lf)) return (lf.FrameWaiting, false);
+
 			var result = (WaitForFrame: false, Terminated: true);
 			LuaStatus? execResult = null;
 			// upstream 887968f3: code that never waits is still endable - the count

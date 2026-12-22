@@ -146,6 +146,15 @@ namespace Chimera.Tests.Client.Common.lua
 			return lua.ScriptList[id].State;
 		}
 
+		/// <summary>Resumes a script from inside a host call made while that script is already on the
+		/// active stack - a re-entrant pump arriving mid-turn (upstream fb93ca61). Without a guard
+		/// this runs the script on past its yield.</summary>
+		public void ResumeWhileActive(int id)
+		{
+			var file = lua.ScriptList[id];
+			lua.Sandbox(file, () => lua.ResumeScript(file, _ => { }));
+		}
+
 		public List<NamedLuaFunction> FunctionsRegisteredToScript(int id)
 		{
 			return lua.ScriptList[id].Functions.ToList();

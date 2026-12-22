@@ -135,6 +135,12 @@ namespace Chimera.Client.Common
 		/// <remarks>referenced by 3 or more tools</remarks>
 		void UnpauseEmulator();
 
+		/// <summary>A poke just wrote memory (upstream 48bd628a, issue 854): a detailed RAM Search
+		/// re-reads live memory into its current values without counting the poke as a change, and
+		/// the RAM tools repaint.</summary>
+		/// <remarks>referenced from RamWatch, RamSearch and HexEditor through RamPoke</remarks>
+		void RefreshRamToolsAfterPoke();
+
 		/// <remarks>only referenced from LogWindow</remarks>
 
 		/// <remarks>only referenced from TAStudio</remarks>

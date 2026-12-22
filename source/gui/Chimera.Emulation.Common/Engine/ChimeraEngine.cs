@@ -1347,6 +1347,9 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract int ce_ramsearch_update(IntPtr rs, int previousType);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_ramsearch_refresh_current(IntPtr rs);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract int ce_ramsearch_set_previous_to_current(IntPtr rs);
 
 		[ChimeraImport(CallingConvention.Cdecl)]

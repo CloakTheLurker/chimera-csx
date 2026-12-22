@@ -1612,7 +1612,7 @@ namespace Chimera.Client.GUI
 				WatchSize,
 				Common.WatchDisplayType.Hex,
 				BigEndian));
-			using var poke = new RamPoke(DialogController, watches, MainForm.CheatList)
+			using var poke = new RamPoke(DialogController, watches, MainForm.CheatList, MainForm.RefreshRamToolsAfterPoke)
 			{
 				InitialLocation = this.ChildPointToScreen(AddressLabel),
 			};

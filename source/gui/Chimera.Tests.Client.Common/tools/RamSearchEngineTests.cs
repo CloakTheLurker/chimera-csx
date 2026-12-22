@@ -164,6 +164,33 @@ namespace Chimera.Tests.Client.Common.tools
 			Assert.AreEqual(1, search[1].ChangeCount);
 		}
 
+		/// <summary>
+		/// A poke while paused (upstream 48bd628a, issue 854): RefreshCurrent re-reads live memory
+		/// into the detailed search's current values without moving previous values or counting
+		/// the poke as a change, which a plain Update would do.
+		/// </summary>
+		[TestMethod]
+		public void RefreshingCurrentAfterAPokeDoesNotCountAChange()
+		{
+			var bytes = new byte[4096];
+			for (var i = 0; i < bytes.Length; i++) bytes[i] = (byte) i;
+			var domain = new MemoryDomainByteArray("Array", MemoryDomain.Endian.Little, bytes, writable: true, wordSize: 1);
+			using var search = Make(domain, WatchSize.Byte, SearchMode.Detailed);
+
+			bytes[0x10] = 0x7A;
+			// the frontend's Watch reads its value live, so what the refresh must not do is move
+			// Previous onto the poked value or count it - the engine's own current is pinned in
+			// test_ram_search.cpp
+			Assert.AreEqual((uint) 0x10, search[0x10].Previous, "previous still holds the pre-poke value");
+
+			search.RefreshCurrent();
+
+			var refreshed = search[0x10];
+			Assert.AreEqual(0x7A, refreshed.Value, "the current value is the poked one");
+			Assert.AreEqual((uint) 0x10, refreshed.Previous, "previous did not move");
+			Assert.AreEqual(0, refreshed.ChangeCount, "the poke was not counted as a change");
+		}
+
 		[TestMethod]
 		public void ASearchThatLacksItsValueIsRefusedBeforeItRuns()
 		{

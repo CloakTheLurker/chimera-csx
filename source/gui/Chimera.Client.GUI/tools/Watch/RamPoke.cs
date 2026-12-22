@@ -12,17 +12,19 @@ namespace Chimera.Client.GUI
 	{
 		private readonly List<Watch> _watchList;
 		private readonly CheatCollection _cheats;
+		private readonly Action _onPoked;
 
 		public IDialogController DialogController { get; }
 
 		public Point InitialLocation { get; set; } = new Point(0, 0);
 
-		public RamPoke(IDialogController dialogController, IEnumerable<Watch> watches, CheatCollection cheats)
+		public RamPoke(IDialogController dialogController, IEnumerable<Watch> watches, CheatCollection cheats, Action onPoked = null)
 		{
 			_watchList = watches
 				.Where(w => !w.IsSeparator) // Weed out separators just in case
 				.ToList();
 			_cheats = cheats;
+			_onPoked = onPoked;
 			DialogController = dialogController;
 			InitializeComponent();
 			Icon = Properties.Resources.PokeIcon;
@@ -103,6 +105,8 @@ namespace Chimera.Client.GUI
 
 			if (success)
 			{
+				// a poke while paused: the other RAM tools hear of it now, not at their next refresh
+				_onPoked?.Invoke();
 				DialogResult = DialogResult.OK;
 				Close();
 			}

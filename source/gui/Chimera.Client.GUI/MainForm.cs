@@ -1812,6 +1812,14 @@ namespace Chimera.Client.GUI
 			HandleToggleLightAndLink();
 		}
 
+		/// <summary>See <see cref="IMainFormForTools.RefreshRamToolsAfterPoke"/>.</summary>
+		public void RefreshRamToolsAfterPoke()
+		{
+			if (Tools.Has<RamSearch>()) Tools.RamSearch.RefreshCurrentValues();
+			if (Tools.Has<RamWatch>()) Tools.RamWatch.UpdateValues(ToolFormUpdateType.General);
+			if (Tools.Has<HexEditor>()) Tools.HexEditor.UpdateValues(ToolFormUpdateType.General);
+		}
+
 		// Rom details as decided by MainForm, which shouldn't happen, the RomLoader or Core should be doing this
 		// Better is to just keep the game and rom hashes as properties and then generate the rom info from this
 		private string _defaultRomDetails = "";

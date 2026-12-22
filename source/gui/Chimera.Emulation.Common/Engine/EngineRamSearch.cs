@@ -118,6 +118,7 @@ namespace Chimera.Emulation.Common.Engine
 			=> E.ce_ramsearch_would_remove(Live, index, compare, op, display, value, differentBy) is not 0;
 
 		public void Update(int previousType) => Check(E.ce_ramsearch_update(Live, previousType));
+		public void RefreshCurrent() => Check(E.ce_ramsearch_refresh_current(Live));
 		public void SetPreviousToCurrent() => Check(E.ce_ramsearch_set_previous_to_current(Live));
 		public void ClearChangeCounts() => E.ce_ramsearch_clear_change_counts(Live);
 		public void SetBigEndian(bool bigEndian) => E.ce_ramsearch_set_big_endian(Live, bigEndian ? 1 : 0);

@@ -305,6 +305,17 @@ namespace Chimera.Client.GUI
 			}
 		}
 
+		/// <summary>A poke elsewhere wrote memory (issue 854): the detailed search's current values
+		/// re-read live memory without counting changes, and the rows repaint. Not GeneralUpdate,
+		/// whose Update would move previous values onto the poked ones.</summary>
+		public void RefreshCurrentValues()
+		{
+			if (_searches.Count is 0) return;
+			_searches.RefreshCurrent();
+			_forcePreviewClear = false;
+			WatchListView.Refresh();
+		}
+
 		private void FrameUpdate()
 		{
 			if (_searches.Count > 0)
@@ -964,7 +975,7 @@ namespace Chimera.Client.GUI
 		{
 			if (!WatchListView.AnyRowsSelected) return;
 			if (!MayActOnSelection("Poke")) return;
-			using RamPoke poke = new(DialogController, SelectedItems, MainForm.CheatList) { InitialLocation = this.ChildPointToScreen(WatchListView) };
+			using RamPoke poke = new(DialogController, SelectedItems, MainForm.CheatList, MainForm.RefreshRamToolsAfterPoke) { InitialLocation = this.ChildPointToScreen(WatchListView) };
 			this.ShowDialogWithTempMute(poke);
 			UpdateList();
 		}

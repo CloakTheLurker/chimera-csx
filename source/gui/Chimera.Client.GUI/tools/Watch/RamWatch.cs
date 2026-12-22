@@ -956,7 +956,7 @@ namespace Chimera.Client.GUI
 
 			if (SelectedWatches.Any())
 			{
-				var poke = new RamPoke(DialogController, SelectedWatches, MainForm.CheatList)
+				var poke = new RamPoke(DialogController, SelectedWatches, MainForm.CheatList, MainForm.RefreshRamToolsAfterPoke)
 				{
 					InitialLocation = this.ChildPointToScreen(WatchListView),
 				};

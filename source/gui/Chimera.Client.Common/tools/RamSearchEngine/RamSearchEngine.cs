@@ -157,6 +157,14 @@ namespace Chimera.Client.Common.RamSearchEngine
 			_search?.Update((int) _settings.PreviousType);
 		}
 
+		/// <summary>Re-reads live memory into a detailed search's current values after a poke, without
+		/// moving previous values or change counts (upstream 48bd628a, issue 854).</summary>
+		public void RefreshCurrent()
+		{
+			if (!_settings.IsDetailed()) return;
+			_search?.RefreshCurrent();
+		}
+
 		public void SetType(WatchDisplayType type) => _settings.Type = type;
 
 		public void SetEndian(bool bigEndian)

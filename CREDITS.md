@@ -2,8 +2,9 @@
 
 ## Chimera
 
-- **Sergio Martin** ([SergioMartin86](https://github.com/SergioMartin86)): author and maintainer.
-- Development assisted by **Claude** (Anthropic); every assisted commit is marked as such in the history.
+- **Sergio Martin** ([SergioMartin86](https://github.com/SergioMartin86)): author and upstream maintainer.
+- [**CloakTheLurker**](https://github.com/CloakTheLurker): CSX maintainer.
+- Development assisted by **OpenCode** and various models (**DeepSeek**, **Meta**, **Claude**); every assisted commit is marked as such in the history.
 
 Emulation cores are separate projects with their own authors and licenses; each core package carries its licenses and cites its source repository.
 

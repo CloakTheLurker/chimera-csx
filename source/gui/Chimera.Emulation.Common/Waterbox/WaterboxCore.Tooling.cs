@@ -16,6 +16,7 @@ namespace Chimera.Emulation.Common.Waterbox
 	/// <item>registers -> <see cref="IDebuggable"/> (the generic debugger's register box)</item>
 	/// <item>buses     -> extra <see cref="IMemoryDomains"/> entries (peek/poke address spaces)</item>
 	/// <item>trace     -> <see cref="ITraceable"/> (the trace logger)</item>
+	/// <item>disassembly -> <see cref="IDisassemblable"/> (the debugger's disassembly view: Disassemble + GetDisassemblyLength on a bus)</item>
 	/// <item>savedata  -> <see cref="ICoreSaveData"/> (Emulator > Export Save Data...)</item>
 	/// </list>
 	///
@@ -23,7 +24,7 @@ namespace Chimera.Emulation.Common.Waterbox
 	/// a 6502 is. Absent exports simply mean the tool is unavailable for that core,
 	/// which the service provider communicates by not registering the service.
 	/// </summary>
-	public sealed partial class WaterboxCore : IDebuggable, ITraceable, ICoreSurfaces, ICoreSaveData, IMemoryCallbackReplaceable
+	public sealed partial class WaterboxCore : VerifiedDisassembler, IDebuggable, ITraceable, ICoreSurfaces, ICoreSaveData, IMemoryCallbackReplaceable
 	{
 		private string[] _surfaceNames = [ ];
 		private int[][] _surfaceBuffs = [ ];
@@ -88,6 +89,7 @@ namespace Chimera.Emulation.Common.Waterbox
 			// the debugging service is the registers AND the memory callbacks: a
 			// core with either keeps it, and a core with neither does not advertise it
 			if (_regNames.Length is 0 && _memoryCallbacks is null) services.Unregister<IDebuggable>();
+			if (!_session.DisassemblyAvailable) services.Unregister<IDisassemblable>();
 			if (!_session.TraceAvailable) services.Unregister<ITraceable>();
 			if (!_session.SaveDataAvailable) services.Unregister<ICoreSaveData>();
 		}
@@ -149,6 +151,33 @@ namespace Chimera.Emulation.Common.Waterbox
 				}
 			}
 			throw new InvalidOperationException($"no such register: {register}");
+		}
+
+		// ---------------- IDisassemblable (VerifiedDisassembler) ----------------
+
+		/// <summary>One CPU: the guest's own processor(s), disassembled through their bus.</summary>
+		public override IEnumerable<string> AvailableCpus => _session.DisassemblyAvailable ? [ "CPU" ] : [ ];
+
+		/// <summary>The register the guest names for the pc role, or "PC" when it names none.</summary>
+		public override string PCRegisterName => RegisterNameForRole("pc") ?? "PC";
+
+		/// <summary>The guest's disassembly at an address. The domain picks the bus by
+		/// name (a bus domain is its guest's System Bus); a domain that is no bus
+		/// disassembles on bus 0 at the address as given, which for a whole-address-
+		/// space domain is the bus address itself.</summary>
+		public override string Disassemble(MemoryDomain m, uint addr, out int length)
+		{
+			CheckDisposed();
+			if (!_session.DisassemblyAvailable)
+			{
+#pragma warning disable CA1065 // the convention for a feature a core lacks is to throw NIE
+				throw new NotImplementedException($"{_cfg.CoreName} does not disassemble");
+#pragma warning restore CA1065
+			}
+			int bus = 0;
+			for (int i = 0; i < _session.BusCount; i++)
+				if (_session.BusName(i) == m.Name) { bus = i; break; }
+			return _session.Disassemble(bus, (int)addr, out length) ?? "";
 		}
 
 		// Breakpoints and stepping would need the guest to give up control mid-frame,

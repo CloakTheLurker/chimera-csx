@@ -1907,6 +1907,17 @@ CE_API int32_t ce_session_trace_enabled(const ce_session *s);
 CE_API const uint8_t *ce_session_trace_drain(
 	ce_session *s, uint64_t *len_out, int32_t *line_count_out, int32_t *overflow_out);
 
+/* disassembly: a guest that exports Disassemble(bus, addr) (its text for
+ * the instruction at that bus address, in guest memory) and
+ * GetDisassemblyLength(bus, addr) (that instruction's byte count) can
+ * fill a debugger's disassembly view. Either export without the other
+ * is nothing. */
+CE_API int32_t ce_session_disassembly_available(const ce_session *s);
+/* Copies the guest's disassembly text for (bus, addr) into buf
+ * (NUL-terminated, truncated to bufLen) and returns the instruction's
+ * byte length, or -1 when the core does not disassemble there. */
+CE_API int32_t ce_session_disassemble(const ce_session *s, int32_t bus, int32_t addr, char *buf, int32_t bufLen);
+
 
 /* ---- the session's movie ----
  *

@@ -1012,6 +1012,10 @@ struct ce_session
 	int32_t (*traceOverflow)() = nullptr;
 	int32_t (*traceUsedBytes)() = nullptr;
 	void (*traceClear)() = nullptr;
+	// disassembly: the guest's text for an address and the instruction's
+	// byte length there, both or neither (a debugger's disassembly view)
+	uintptr_t (*disassembleText)(int32_t, int32_t) = nullptr;
+	int32_t (*disassembleLength)(int32_t, int32_t) = nullptr;
 	std::string traceHeader = "Instructions";
 	bool traceDesired = false;
 	std::vector<uint8_t> traceOut;
@@ -1384,6 +1388,19 @@ void ce_session::probeOptionalGroups()
 			if (h != nullptr) traceHeader = h;
 			traceSetEnabled = setEnabled;
 			traceSetEnabled(0); // tracing costs the guest time; off until a sink asks
+		}
+	}
+
+	// disassembly: text and length together or neither; a core with
+	// neither has no disassembly for a debugger to show. Resolving the
+	// addresses calls nothing in the guest.
+	{
+		auto text = reinterpret_cast<uintptr_t (*)(int32_t, int32_t)>(opt("Disassemble", 2));
+		auto len = reinterpret_cast<int32_t (*)(int32_t, int32_t)>(opt("GetDisassemblyLength", 2));
+		if (text != nullptr && len != nullptr)
+		{
+			disassembleText = text;
+			disassembleLength = len;
 		}
 	}
 
@@ -4786,6 +4803,31 @@ int64_t ce_session_savedata_read(ce_session *s, int32_t index, int64_t offset, u
 }
 
 int32_t ce_session_trace_available(const ce_session *s) { return s->traceSetEnabled != nullptr ? 1 : 0; }
+
+int32_t ce_session_disassembly_available(const ce_session *s)
+{
+	return s != nullptr && s->disassembleText != nullptr ? 1 : 0;
+}
+
+/* The guest's text is copied out before its length is asked, so a guest
+ * whose length call rewrites its text buffer cannot tear the two apart. */
+int32_t ce_session_disassemble(const ce_session *s, int32_t bus, int32_t addr, char *buf, int32_t bufLen)
+{
+	if (s == nullptr || s->disassembleText == nullptr || buf == nullptr || bufLen < 1)
+		return -1;
+	const char *text = reinterpret_cast<const char *>(s->disassembleText(bus, addr));
+	if (text == nullptr)
+		return -1;
+	size_t n = 0;
+	while (text[n] != '\0' && n + 1 < static_cast<size_t>(bufLen))
+	{
+		buf[n] = text[n];
+		n++;
+	}
+	buf[n] = '\0';
+	const int32_t len = s->disassembleLength(bus, addr);
+	return len >= 1 ? len : -1;
+}
 
 const char *ce_session_trace_header(const ce_session *s) { return s->traceHeader.c_str(); }
 

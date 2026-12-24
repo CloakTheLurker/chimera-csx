@@ -1237,6 +1237,12 @@ namespace Chimera.Emulation.Common.Engine
 		public abstract IntPtr ce_session_trace_drain(IntPtr session, ref ulong lenOut, ref int lineCountOut, ref int overflowOut);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_disassembly_available(IntPtr session);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract int ce_session_disassemble(IntPtr session, int bus, int addr, byte[] buf, int bufLen);
+
+		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract void ce_session_set_button(IntPtr session, int index, int pressed);
 
 		[ChimeraImport(CallingConvention.Cdecl)]
@@ -3371,6 +3377,23 @@ namespace Chimera.Emulation.Common.Engine
 		}
 
 		public bool TraceAvailable => !Disposed && E.ce_session_trace_available(Live) is not 0;
+
+		/// <summary>Whether the guest disassembles (the debugger's disassembly view).</summary>
+		public bool DisassemblyAvailable => !Disposed && E.ce_session_disassembly_available(Live) is not 0;
+
+		/// <summary>The guest's disassembly text for (bus, addr) and the instruction's byte
+		/// length there; null (length -1) where it does not disassemble there.</summary>
+		public string? Disassemble(int bus, int addr, out int length)
+		{
+			length = -1;
+			if (!DisassemblyAvailable) return null;
+			var buf = new byte[256];
+			int len = E.ce_session_disassemble(Live, bus, addr, buf, buf.Length);
+			if (len < 1) return null;
+			length = len;
+			int n = Array.IndexOf(buf, (byte)0);
+			return Encoding.UTF8.GetString(buf, 0, n < 0 ? buf.Length : n);
+		}
 		public string TraceHeader => ChimeraEngine.PtrToStringUtf8(E.ce_session_trace_header(Live)) ?? "Instructions";
 		/// <summary>The session remembers the flag and re-asserts it after a state load.</summary>
 		public void TraceEnable(bool on) { if (!Disposed) E.ce_session_trace_enable(Live, on ? 1 : 0); }

@@ -48,6 +48,8 @@ Cores made for this fork, published from their own repositories:
 | [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
 | [FuseTrace](https://github.com/CloakTheLurker/chimera-core-fusetrace) | ZX Spectrum 16K / 48K / 128K / +2 / +3, Timex, Pentagon, Scorpion, with trace_cpu/trace_memory debugging support |
 | [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
+| [MAME 2003-Plus](https://github.com/CloakTheLurker/chimera-core-mame2003plus) | Arcade machines (the libretro MAME 2003-Plus machine set, based on MAME 0.78) |
+| [AmiArcadia](https://github.com/CloakTheLurker/chimera-core-amiarcadia) | Arcadia 2001, VC 4000, Elektor TV Games Computer (Signetics 2650 machines) |
 
 ### Emulation cores
 

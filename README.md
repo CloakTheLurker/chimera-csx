@@ -69,17 +69,17 @@ Chimera CSX does not include cores and does not download them. To use a core, do
 | **Fantasy, Mobile & Game Engines** (14) | [Cadmium](https://github.com/ToolAssisted-run/chimera-core-cadmium) &middot; [TIC-80](https://github.com/ToolAssisted-run/chimera-core-tic80) &middot; [Uzem](https://github.com/ToolAssisted-run/chimera-core-uzem) &middot; [Ruffle](https://github.com/ToolAssisted-run/chimera-core-ruffle) &middot; [EKA2L1](https://github.com/ToolAssisted-run/chimera-core-eka2l1) &middot; [touchHLE](https://github.com/ToolAssisted-run/chimera-core-touchhle) &middot; [FreeJ2ME-Plus](https://github.com/ToolAssisted-run/chimera-core-freej2me) &middot; [Godot 4.7](https://github.com/ToolAssisted-run/chimera-core-godot47) &middot; [Godot 4.6](https://github.com/ToolAssisted-run/chimera-core-godot46) &middot; [Godot 4.5](https://github.com/ToolAssisted-run/chimera-core-godot45) &middot; [Godot 4.4](https://github.com/ToolAssisted-run/chimera-core-godot44) &middot; [OpenBOR](https://github.com/ToolAssisted-run/chimera-core-openbor) &middot; [Ikemen GO](https://github.com/ToolAssisted-run/chimera-core-ikemen) &middot; [ScummVM](https://github.com/ToolAssisted-run/chimera-core-scummvm) |
 | **Games** (18) | [SDLPoP](https://github.com/ToolAssisted-run/chimera-core-sdlpop) &middot; [SDLPoP2](https://github.com/ToolAssisted-run/chimera-core-sdlpop2) &middot; [OpenSamurai](https://github.com/ToolAssisted-run/chimera-core-opensamurai) &middot; [SyndicatFX](https://github.com/ToolAssisted-run/chimera-core-syndicatfx) &middot; [rawgl](https://github.com/ToolAssisted-run/chimera-core-rawgl) &middot; [RSDKv3](https://github.com/ToolAssisted-run/chimera-core-rsdkv3) &middot; [RSDKv4](https://github.com/ToolAssisted-run/chimera-core-rsdkv4) &middot; [RSDKv5](https://github.com/ToolAssisted-run/chimera-core-rsdkv5) &middot; [RSDKv5U](https://github.com/ToolAssisted-run/chimera-core-rsdkv5u) &middot; [Sonic 3 A.I.R.](https://github.com/ToolAssisted-run/chimera-core-sonic3air) &middot; [DSDA-Doom](https://github.com/ToolAssisted-run/chimera-core-dsda) &middot; [UZDoom](https://github.com/ToolAssisted-run/chimera-core-uzdoom) &middot; [Open4DBoxing](https://github.com/ToolAssisted-run/chimera-core-open4dboxing) &middot; [fheroes2](https://github.com/ToolAssisted-run/chimera-core-fheroes2) &middot; [TheXTech](https://github.com/ToolAssisted-run/chimera-core-thextech) &middot; [OpenGMK](https://github.com/ToolAssisted-run/chimera-core-opengmk) &middot; [OpenSurge](https://github.com/ToolAssisted-run/chimera-core-opensurge) &middot; [Codename Engine](https://github.com/ToolAssisted-run/chimera-core-codenameengine) |
 
-| Category | Third-party cores (6) |
+| Category | Third-party cores (3) |
 | --- | --- |
-| **Emulation** (5) | [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) ([CloakTheLurker](https://github.com/CloakTheLurker)) &middot; [Eden](https://github.com/mayonnaisegoodfellas/chimera-core-eden) ([mayonnaisegoodfellas](https://github.com/mayonnaisegoodfellas)) &middot; [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) ([DmytroM1998](https://github.com/DmytroM1998)) &middot; [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) ([ShinobiWannabe](https://github.com/ShinobiWannabe)) &middot; [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) ([CloakTheLurker](https://github.com/CloakTheLurker)) |
+| **Emulation** (2) | [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) ([DmytroM1998](https://github.com/DmytroM1998)) &middot; [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) ([ShinobiWannabe](https://github.com/ShinobiWannabe)) |
 | **Games** (1) | [SRB2](https://github.com/P-AS/chimera-core-srb2) ([P-AS](https://github.com/P-AS)) |
 
 <details>
-<summary><strong>Full list of cores and supported systems (84 official, 6 third-party)</strong></summary>
+<summary><strong>Full list of cores and supported systems (84 official, 3 third-party)</strong></summary>
 
 ### Official cores
 
-Made, published and supported by the Chimera project. Report a problem with one in [Chimera CSX's issues](https://github.com/CloakTheLurker/chimera-csx/issues).
+Made, published and supported by the Chimera project.
 
 #### Emulation
 
@@ -185,11 +185,8 @@ Made and published by other people from their own repositories, and listed here 
 
 | Core | Author | Systems |
 | --- | --- | --- |
-| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
-| [Eden](https://github.com/mayonnaisegoodfellas/chimera-core-eden) | [mayonnaisegoodfellas](https://github.com/mayonnaisegoodfellas) | Nintendo Switch |
 | [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) | [DmytroM1998](https://github.com/DmytroM1998) | Mega Drive / Genesis |
 | [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) | [ShinobiWannabe](https://github.com/ShinobiWannabe) | NEC PC-9801 / PC-9821 (IA-32 CPU), NEC PC-9801 (286 CPU) |
-| [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
 
 #### Games
 

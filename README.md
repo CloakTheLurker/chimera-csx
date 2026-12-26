@@ -42,16 +42,46 @@ Cores made for this fork, published from their own repositories:
 
 | Core | Systems |
 | --- | --- |
+| [MAME 2003-Plus](https://github.com/CloakTheLurker/chimera-core-mame2003plus) | Arcade machines (the libretro MAME 2003-Plus machine set, based on MAME 0.78) |
+| [AmiArcadia](https://github.com/CloakTheLurker/chimera-core-amiarcadia) | Arcadia 2001, VC 4000, Elektor TV Games Computer (Signetics 2650 machines) |
 | [GambatteTrace](https://github.com/CloakTheLurker/chimera-core-gambattetrace) | Game Boy / Game Boy Color, Super Game Boy, Game Boy Link (two to four Game Boys joined by cable), with CPU trace, registers, breakpoints and watchpoints |
 | [Minima68](https://github.com/CloakTheLurker/chimera-core-minima68) | Minima68 (Inufuto's fictional MC6800 machine) |
+| [Ren'Py 8.5](https://github.com/CloakTheLurker/chimera-core-renpy8) | Ren'Py 8.x games (Ren'Py 8.5 with Python 3.12) |
+| [Exodus](https://github.com/CloakTheLurker/chimera-repo-exodus) | Sega Mega Drive / Genesis |
 | [Z80 TV Game](https://github.com/CloakTheLurker/chimera-core-z80tvgame) | Z80 TV Game and Z80 TV Game 2 (Mr. Isizu's 1987 homebrew Z80 consoles) |
 | [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
 | [FuseTrace](https://github.com/CloakTheLurker/chimera-core-fusetrace) | ZX Spectrum 16K / 48K / 128K / +2 / +3, Timex, Pentagon, Scorpion, with trace_cpu/trace_memory debugging support |
 | [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
-| [MAME 2003-Plus](https://github.com/CloakTheLurker/chimera-core-mame2003plus) | Arcade machines (the libretro MAME 2003-Plus machine set, based on MAME 0.78) |
-| [AmiArcadia](https://github.com/CloakTheLurker/chimera-core-amiarcadia) | Arcadia 2001, VC 4000, Elektor TV Games Computer (Signetics 2650 machines) |
 
-### Emulation cores
+### Official and third-party cores
+
+Chimera CSX does not include cores and does not download them. To use a core, download its `.chimeraCore` package from the core's own project (linked below) or build it yourself, and put it in the `Cores` folder beside Chimera.
+
+| Category | Official cores (84) |
+| --- | --- |
+| **Multi-system** (3) | [Mesen](https://github.com/ToolAssisted-run/chimera-core-mesen) &middot; [ares](https://github.com/ToolAssisted-run/chimera-core-ares) &middot; [Mednafen](https://github.com/ToolAssisted-run/chimera-core-mednafen) |
+| **Nintendo** (11) | [quickerNES](https://github.com/ToolAssisted-run/chimera-core-quickernes) &middot; [QuickerNesHawk](https://github.com/ToolAssisted-run/chimera-core-quickerneshawk) &middot; [Snes9x](https://github.com/ToolAssisted-run/chimera-core-snes9x) &middot; [bsnes v115](https://github.com/ToolAssisted-run/chimera-core-bsnes115) &middot; [Dolphin](https://github.com/ToolAssisted-run/chimera-core-dolphin) &middot; [Cemu](https://github.com/ToolAssisted-run/chimera-core-cemu) &middot; [Azahar](https://github.com/ToolAssisted-run/chimera-core-azahar) &middot; [melonDS](https://github.com/ToolAssisted-run/chimera-core-melonds) &middot; [Gambatte](https://github.com/ToolAssisted-run/chimera-core-gambatte) &middot; [Gearboy](https://github.com/ToolAssisted-run/chimera-core-gearboy) &middot; [mGBA](https://github.com/ToolAssisted-run/chimera-core-mgba) |
+| **Sega** (5) | [Genesis Plus GX](https://github.com/ToolAssisted-run/chimera-core-gpgx) &middot; [Gearsystem](https://github.com/ToolAssisted-run/chimera-core-gearsystem) &middot; [Flycast](https://github.com/ToolAssisted-run/chimera-core-flycast) &middot; [Supermodel](https://github.com/ToolAssisted-run/chimera-core-supermodel) &middot; [Odin](https://github.com/ToolAssisted-run/chimera-core-odin) |
+| **PlayStation & Xbox** (8) | [DuckStation](https://github.com/ToolAssisted-run/chimera-core-duckstation) &middot; [Pokket](https://github.com/ToolAssisted-run/chimera-core-pokket) &middot; [PCSX2](https://github.com/ToolAssisted-run/chimera-core-pcsx2) &middot; [PPSSPP](https://github.com/ToolAssisted-run/chimera-core-ppsspp) &middot; [Vita3K](https://github.com/ToolAssisted-run/chimera-core-vita3k) &middot; [RPCS3](https://github.com/ToolAssisted-run/chimera-core-rpcs3) &middot; [xemu](https://github.com/ToolAssisted-run/chimera-core-xemu) &middot; [Xenia](https://github.com/ToolAssisted-run/chimera-core-xenia) |
+| **Arcade** (2) | [FBNeo](https://github.com/ToolAssisted-run/chimera-core-fbneo) &middot; [MAME](https://github.com/ToolAssisted-run/chimera-core-mame) |
+| **Classic Consoles & Handhelds** (9) | [Geargrafx](https://github.com/ToolAssisted-run/chimera-core-geargrafx) &middot; [Gearlynx](https://github.com/ToolAssisted-run/chimera-core-gearlynx) &middot; [MAME Home Systems](https://github.com/ToolAssisted-run/chimera-core-mamehome) &middot; [XaviXEmu](https://github.com/ToolAssisted-run/chimera-core-xavixemu) &middot; [Opera](https://github.com/ToolAssisted-run/chimera-core-opera) &middot; [Zeebx](https://github.com/ToolAssisted-run/chimera-core-zeebx) &middot; [Stella](https://github.com/ToolAssisted-run/chimera-core-stella) &middot; [Gearcoleco](https://github.com/ToolAssisted-run/chimera-core-gearcoleco) &middot; [Virtual Jaguar](https://github.com/ToolAssisted-run/chimera-core-virtualjaguar) |
+| **PC & Home Computers** (14) | [AppleWin](https://github.com/ToolAssisted-run/chimera-core-applewin) &middot; [PUAE](https://github.com/ToolAssisted-run/chimera-core-puae) &middot; [VICE](https://github.com/ToolAssisted-run/chimera-core-vice) &middot; [Fuse](https://github.com/ToolAssisted-run/chimera-core-fuse) &middot; [ZEsarUX](https://github.com/ToolAssisted-run/chimera-core-zesarux) &middot; [blueMSX](https://github.com/ToolAssisted-run/chimera-core-bluemsx) &middot; [MAME X68000](https://github.com/ToolAssisted-run/chimera-core-x68k) &middot; [Geartowns](https://github.com/ToolAssisted-run/chimera-core-geartowns) &middot; [DOSBox-X](https://github.com/ToolAssisted-run/chimera-core-dosbox-x) &middot; [PCem](https://github.com/ToolAssisted-run/chimera-core-pcem) &middot; [86Box](https://github.com/ToolAssisted-run/chimera-core-86box) &middot; [PCBox](https://github.com/ToolAssisted-run/chimera-core-pcbox) &middot; [QEMU](https://github.com/ToolAssisted-run/chimera-core-qemu) &middot; [Geardox](https://github.com/ToolAssisted-run/chimera-core-geardox) |
+| **Fantasy, Mobile & Game Engines** (14) | [Cadmium](https://github.com/ToolAssisted-run/chimera-core-cadmium) &middot; [TIC-80](https://github.com/ToolAssisted-run/chimera-core-tic80) &middot; [Uzem](https://github.com/ToolAssisted-run/chimera-core-uzem) &middot; [Ruffle](https://github.com/ToolAssisted-run/chimera-core-ruffle) &middot; [EKA2L1](https://github.com/ToolAssisted-run/chimera-core-eka2l1) &middot; [touchHLE](https://github.com/ToolAssisted-run/chimera-core-touchhle) &middot; [FreeJ2ME-Plus](https://github.com/ToolAssisted-run/chimera-core-freej2me) &middot; [Godot 4.7](https://github.com/ToolAssisted-run/chimera-core-godot47) &middot; [Godot 4.6](https://github.com/ToolAssisted-run/chimera-core-godot46) &middot; [Godot 4.5](https://github.com/ToolAssisted-run/chimera-core-godot45) &middot; [Godot 4.4](https://github.com/ToolAssisted-run/chimera-core-godot44) &middot; [OpenBOR](https://github.com/ToolAssisted-run/chimera-core-openbor) &middot; [Ikemen GO](https://github.com/ToolAssisted-run/chimera-core-ikemen) &middot; [ScummVM](https://github.com/ToolAssisted-run/chimera-core-scummvm) |
+| **Games** (18) | [SDLPoP](https://github.com/ToolAssisted-run/chimera-core-sdlpop) &middot; [SDLPoP2](https://github.com/ToolAssisted-run/chimera-core-sdlpop2) &middot; [OpenSamurai](https://github.com/ToolAssisted-run/chimera-core-opensamurai) &middot; [SyndicatFX](https://github.com/ToolAssisted-run/chimera-core-syndicatfx) &middot; [rawgl](https://github.com/ToolAssisted-run/chimera-core-rawgl) &middot; [RSDKv3](https://github.com/ToolAssisted-run/chimera-core-rsdkv3) &middot; [RSDKv4](https://github.com/ToolAssisted-run/chimera-core-rsdkv4) &middot; [RSDKv5](https://github.com/ToolAssisted-run/chimera-core-rsdkv5) &middot; [RSDKv5U](https://github.com/ToolAssisted-run/chimera-core-rsdkv5u) &middot; [Sonic 3 A.I.R.](https://github.com/ToolAssisted-run/chimera-core-sonic3air) &middot; [DSDA-Doom](https://github.com/ToolAssisted-run/chimera-core-dsda) &middot; [UZDoom](https://github.com/ToolAssisted-run/chimera-core-uzdoom) &middot; [Open4DBoxing](https://github.com/ToolAssisted-run/chimera-core-open4dboxing) &middot; [fheroes2](https://github.com/ToolAssisted-run/chimera-core-fheroes2) &middot; [TheXTech](https://github.com/ToolAssisted-run/chimera-core-thextech) &middot; [OpenGMK](https://github.com/ToolAssisted-run/chimera-core-opengmk) &middot; [OpenSurge](https://github.com/ToolAssisted-run/chimera-core-opensurge) &middot; [Codename Engine](https://github.com/ToolAssisted-run/chimera-core-codenameengine) |
+
+| Category | Third-party cores (6) |
+| --- | --- |
+| **Emulation** (5) | [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) ([CloakTheLurker](https://github.com/CloakTheLurker)) &middot; [Eden](https://github.com/mayonnaisegoodfellas/chimera-core-eden) ([mayonnaisegoodfellas](https://github.com/mayonnaisegoodfellas)) &middot; [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) ([DmytroM1998](https://github.com/DmytroM1998)) &middot; [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) ([ShinobiWannabe](https://github.com/ShinobiWannabe)) &middot; [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) ([CloakTheLurker](https://github.com/CloakTheLurker)) |
+| **Games** (1) | [SRB2](https://github.com/P-AS/chimera-core-srb2) ([P-AS](https://github.com/P-AS)) |
+
+<details>
+<summary><strong>Full list of cores and supported systems (84 official, 6 third-party)</strong></summary>
+
+### Official cores
+
+Made, published and supported by the Chimera project. Report a problem with one in [Chimera CSX's issues](https://github.com/CloakTheLurker/chimera-csx/issues).
+
+#### Emulation
 
 | Core | Systems |
 | --- | --- |
@@ -71,11 +101,13 @@ Cores made for this fork, published from their own repositories:
 | [Genesis Plus GX](https://github.com/ToolAssisted-run/chimera-core-gpgx) | Mega Drive / Genesis, Sega CD / Mega CD, Master System, Game Gear, SG-1000, Sega Pico |
 | [Gearsystem](https://github.com/ToolAssisted-run/chimera-core-gearsystem) | Master System, Game Gear, SG-1000, Gear-to-Gear and Mark III links (two consoles joined by cable) |
 | [Flycast](https://github.com/ToolAssisted-run/chimera-core-flycast) | Dreamcast, Sega NAOMI / NAOMI 2 (arcade), Sammy Atomiswave (arcade) |
+| [Supermodel](https://github.com/ToolAssisted-run/chimera-core-supermodel) | Sega Model 3, Model 2 and Model 1 (arcade) |
+| [Odin](https://github.com/ToolAssisted-run/chimera-core-odin) | Sega Hikaru (arcade); its picture has only been seen on a software OpenGL so far |
 | [Mednafen](https://github.com/ToolAssisted-run/chimera-core-mednafen) | Sega Saturn, Sega ST-V (arcade), Virtual Boy, PC-FX, Atari Lynx |
 | [Geargrafx](https://github.com/ToolAssisted-run/chimera-core-geargrafx) | PC Engine / TurboGrafx-16, SuperGrafx, PC Engine CD |
 | [Gearlynx](https://github.com/ToolAssisted-run/chimera-core-gearlynx) | Atari Lynx, ComLynx (two to four Lynxes joined by cable) |
 | [FBNeo](https://github.com/ToolAssisted-run/chimera-core-fbneo) | Capcom CPS-1 / CPS-2 / CPS-3 (arcade), Neo Geo MVS (arcade), Neo Geo CD, Sega System 16 (arcade) |
-| [MAME](https://github.com/ToolAssisted-run/chimera-core-mame) | Arcade machines |
+| [MAME](https://github.com/ToolAssisted-run/chimera-core-mame) | Arcade (the arcade machines of MAME) |
 | [MAME Home Systems](https://github.com/ToolAssisted-run/chimera-core-mamehome) | Atari 7800, Intellivision, Vectrex, Odyssey 2 / Videopac, Channel F, Amstrad CPC / CPC+ / GX4000, TI-83, BBC Micro, Super A'Can |
 | [XaviXEmu](https://github.com/ToolAssisted-run/chimera-core-xavixemu) | XaviX plug-and-play TV games with plain controls (Excite Boxing, MX Dirt Rebel, IDATEN Jump) |
 | [DuckStation](https://github.com/ToolAssisted-run/chimera-core-duckstation) | PlayStation, Namco System 11 (arcade), Konami GQ (arcade) |
@@ -105,6 +137,7 @@ Cores made for this fork, published from their own repositories:
 | [DOSBox-X](https://github.com/ToolAssisted-run/chimera-core-dosbox-x) | MS-DOS, Windows 3.1 / 95 / 98 |
 | [PCem](https://github.com/ToolAssisted-run/chimera-core-pcem) | MS-DOS, Windows 3.1 / 95 / 98, Windows XP, Linux (x86) |
 | [86Box](https://github.com/ToolAssisted-run/chimera-core-86box) | IBM PC compatibles: IBM PC, XT and AT, a 486 and a Pentium board (MS-DOS) |
+| [PCBox](https://github.com/ToolAssisted-run/chimera-core-pcbox) | IBM PC compatibles: classic PC/XT/AT, 486, Pentium, Pentium II/III (i440BX) and Pentium 4 (i845) boards with NVIDIA RIVA TNT / GeForce 256 / GeForce2 cards (CPU software and Vulkan compute) |
 | [QEMU](https://github.com/ToolAssisted-run/chimera-core-qemu) | IBM PC compatibles: a Pentium III-class PC with VGA, Sound Blaster 16 and floppy (MS-DOS, Windows 98, Linux) |
 | [Geardox](https://github.com/ToolAssisted-run/chimera-core-geardox) | IBM PC compatibles: twelve PC/AT machines from a 386SX-20 to a Pentium 200 (MS-DOS) |
 | [Ruffle](https://github.com/ToolAssisted-run/chimera-core-ruffle) | Flash |
@@ -118,10 +151,8 @@ Cores made for this fork, published from their own repositories:
 | [OpenBOR](https://github.com/ToolAssisted-run/chimera-core-openbor) | OpenBOR (2D beat 'em up games) |
 | [Ikemen GO](https://github.com/ToolAssisted-run/chimera-core-ikemen) | Ikemen GO (fighting games made with it, and M.U.G.E.N characters and stages) |
 | [ScummVM](https://github.com/ToolAssisted-run/chimera-core-scummvm) | ScummVM (adventure games of LucasArts, Sierra and others, run from their own files) |
-| [Supermodel](https://github.com/ToolAssisted-run/chimera-core-supermodel) | Sega Model 3, Model 2 and Model 1 (arcade) |
-| [Odin](https://github.com/ToolAssisted-run/chimera-core-odin) | Sega Hikaru (arcade); its picture has only been seen on a software OpenGL so far |
 
-### Game cores
+#### Games
 
 One game each, run from the game's own files ([docs/game-cores.md](docs/game-cores.md)).
 
@@ -148,20 +179,25 @@ One game each, run from the game's own files ([docs/game-cores.md](docs/game-cor
 
 ### Third-party cores
 
-Made and published from their own repositories, apart from the official roster, and listed here for information only. This project does not maintain or support them: report a problem with one in its own repository.
+Made and published by other people from their own repositories, and listed here for information only. This project does not maintain or support them: report a problem with one in its own repository.
 
 #### Emulation
 
 | Core | Author | Systems |
 | --- | --- | --- |
+| [UnrealSpeccyP](https://github.com/CloakTheLurker/chimera-core-unrealspeccyp) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX Spectrum 128K (Pentagon), ZX Spectrum 48K |
+| [Eden](https://github.com/mayonnaisegoodfellas/chimera-core-eden) | [mayonnaisegoodfellas](https://github.com/mayonnaisegoodfellas) | Nintendo Switch |
 | [Gens-Rerecording](https://github.com/DmytroM1998/chimera-core-gens) | [DmytroM1998](https://github.com/DmytroM1998) | Mega Drive / Genesis |
 | [NP2kai](https://github.com/ShinobiWannabe/chimera-core-np2kai) | [ShinobiWannabe](https://github.com/ShinobiWannabe) | NEC PC-9801 / PC-9821 (IA-32 CPU), NEC PC-9801 (286 CPU) |
+| [ZX-Poly](https://github.com/CloakTheLurker/chimera-core-zxpoly) | [CloakTheLurker](https://github.com/CloakTheLurker) | ZX-Poly (four ZX Spectrum 128s on a shared 512K) |
 
 #### Games
 
 | Core | Author | Games |
 | --- | --- | --- |
 | [SRB2](https://github.com/P-AS/chimera-core-srb2) | [P-AS](https://github.com/P-AS) | Sonic Robo Blast 2 |
+
+</details>
 
 ## Documentation
 

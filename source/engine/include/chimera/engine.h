@@ -2318,9 +2318,11 @@ CE_API void ce_session_greenzone_band_goal(ce_session *s, int64_t goal);
 CE_API uint64_t ce_session_greenzone_disk_bytes(const ce_session *s);
 
 CE_API int32_t ce_session_greenzone_spill_failed(const ce_session *s);
-/* The nearest stored frame at or before frame, a pinned frame's state kept
- * beside the history among them; -1 when none is. */
+/* The nearest valid stored frame at or before frame, a pinned frame's state
+ * kept beside the history among them; states after a pending input edit are
+ * excluded because seeking will drop them. -1 when none is. */
 CE_API int64_t ce_session_greenzone_nearest(const ce_session *s, int64_t frame);
+
 /* Drops stored states AFTER frame - an input edit at frame N makes every
  * later state a lie, while the state at N itself (inputs 0..N-1) still holds. */
 CE_API void ce_session_greenzone_invalidate(ce_session *s, int64_t after_frame);

@@ -1072,6 +1072,9 @@ struct ce_session
 	void greenzoneCapture();
 	bool greenzoneRestore(int64_t to);
 	void greenzoneLoaded(int64_t at);
+	/* Nearest stored state in the history (and external files while off),
+	 * without locking movieLock or clamping to editedFrom. */
+	int64_t greenzoneNearestRaw(int64_t frame) const;
 	/* the half that must run BEFORE the advance: an epoch has to be marked
 	 * while the machine is still where the delta will be measured from */
 	void greenzoneBeforeAdvance() { history.beforeAdvance(); }
@@ -5611,12 +5614,28 @@ uint64_t ce_session_greenzone_budget_now(const ce_session *s, uint64_t *set_byte
 	return s->history.budget();
 }
 
+int64_t ce_session::greenzoneNearestRaw(int64_t frame) const
+{
+	const int64_t held = history.nearest(frame);
+	/* Off, the states kept in files (a branch's) are places to restore from too */
+	if (history.capturePeriod() != 0) return held;
+	return std::max(held, history.externalNearest(frame));
+}
+
 int64_t ce_session_greenzone_nearest(const ce_session *s, int64_t frame)
 {
-	const int64_t held = s->history.nearest(frame);
-	/* Off, the states kept in files (a branch's) are places to restore from too */
-	if (s->history.capturePeriod() != 0) return held;
-	return std::max(held, s->history.externalNearest(frame));
+	if (s == nullptr) return -1;
+	/* An edit waiting to be taken (editedFrom) invalidates every stored state
+	 * after it: seeking will drop those states before restoring, so callers
+	 * planning a seek or showing which frames have states must not see them
+	 * (upstream issue 872). */
+	int64_t ef = -1;
+	{
+		std::lock_guard<std::mutex> movieLocked(s->movieLock);
+		ef = s->editedFrom;
+	}
+	if (ef >= 0 && frame > ef) frame = ef;
+	return s->greenzoneNearestRaw(frame);
 }
 
 void ce_session_greenzone_external_clear(ce_session *s)

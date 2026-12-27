@@ -30,7 +30,7 @@ namespace Chimera.Client.GUI
 			Minimum = ScreenshotForm.SmallestBranchPreviewSide,
 			Maximum = ScreenshotForm.LargestBranchPreviewSide,
 			Increment = 32,
-			Location = new Point(190, 249),
+			Location = new Point(190, 272),
 			Size = new Size(67, 20),
 		};
 
@@ -38,7 +38,7 @@ namespace Chimera.Client.GUI
 		{
 			Name = "BranchScreenshotOsd",
 			AutoSize = true,
-			Location = new Point(12, 274),
+			Location = new Point(12, 297),
 			Text = "Branch screenshots show the OSD",
 		};
 
@@ -51,7 +51,7 @@ namespace Chimera.Client.GUI
 			Label label = new()
 			{
 				AutoSize = true,
-				Location = new Point(12, 251),
+				Location = new Point(12, 274),
 				Text = "Branch screenshot size (pixels):",
 			};
 			toolTip1.SetToolTip(_branchScreenshotNum,
@@ -137,6 +137,7 @@ namespace Chimera.Client.GUI
 			AutopauseCheckbox.Checked = _settings.GeneralClientSettings.AutoPause;
 			BranchDoubleClickCheckbox.Checked = _settings.GeneralClientSettings.LoadBranchOnDoubleClick;
 			KeepPlayingAfterBranchLoadCheckbox.Checked = _settings.GeneralClientSettings.KeepPlayingAfterBranchLoad;
+			KeepPlayingAfterRewindingCheckbox.Checked = _settings.GeneralClientSettings.KeepPlayingAfterRewinding;
 			_branchScreenshotNum.Value = ScreenshotForm.BranchPreviewSideFor(_settings.GeneralClientSettings.BranchScreenshotSide);
 			_branchScreenshotOsd.Checked = _settings.GeneralClientSettings.BranchScreenshotsShowOsd;
 			OldBranchesCheckbox.Checked = _settings.GeneralClientSettings.OldControlSchemeForBranches;
@@ -530,6 +531,7 @@ namespace Chimera.Client.GUI
 			_settings.GeneralClientSettings.AutoPause = AutopauseCheckbox.Checked;
 			_settings.GeneralClientSettings.LoadBranchOnDoubleClick = BranchDoubleClickCheckbox.Checked;
 			_settings.GeneralClientSettings.KeepPlayingAfterBranchLoad = KeepPlayingAfterBranchLoadCheckbox.Checked;
+			_settings.GeneralClientSettings.KeepPlayingAfterRewinding = KeepPlayingAfterRewindingCheckbox.Checked;
 			_settings.GeneralClientSettings.BranchScreenshotSide = (int)_branchScreenshotNum.Value;
 			_settings.GeneralClientSettings.BranchScreenshotsShowOsd = _branchScreenshotOsd.Checked;
 			_settings.GeneralClientSettings.OldControlSchemeForBranches = OldBranchesCheckbox.Checked;

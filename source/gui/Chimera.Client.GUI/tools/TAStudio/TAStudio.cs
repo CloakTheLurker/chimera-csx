@@ -136,6 +136,7 @@ namespace Chimera.Client.GUI
 				OldControlSchemeForBranches = false;
 				LoadBranchOnDoubleClick = true;
 				KeepPlayingAfterBranchLoad = false;
+				KeepPlayingAfterRewinding = true;
 				BranchScreenshotSide = ScreenshotForm.BranchPreviewSide;
 				CopyIncludesFrameNo = false;
 				AutoadjustInput = false;
@@ -176,6 +177,8 @@ namespace Chimera.Client.GUI
 			public bool LoadBranchOnDoubleClick { get; set; }
 			/// <summary>Keep playing after loading a branch (issue 786), off at first: a person's load made while the game plays leaves it playing from the branch's frame.</summary>
 			public bool KeepPlayingAfterBranchLoad { get; set; }
+			/// <summary>Keep playing after rewinding (upstream 97588401, issue 868), on at first here: rewinding while the game plays (the Rewind hotkey or button, or wheel up) goes on playing once let go or landed, as this window always did; off, a rewind pauses when it lands. Rewinding while paused stays paused either way.</summary>
+			public bool KeepPlayingAfterRewinding { get; set; }
 			/// <summary>Branch screenshots show the OSD (issue 766), off at first: a branch made or updated also keeps the window's picture as drawn, for its preview.</summary>
 			public bool BranchScreenshotsShowOsd { get; set; }
 			public bool DenoteStatesWithIcons { get; set; }

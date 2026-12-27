@@ -56,5 +56,27 @@ namespace Chimera.Tests.Client.GUI
 			Assert.AreEqual(0m, box.Minimum, "0 keeps no copy");
 			Assert.AreEqual(86400m, box.Maximum);
 		}
+
+		/// <summary>
+		/// "Keep playing after rewinding" is on the Misc page, under the branch-load checkbox
+		/// (upstream 97588401, issue 868). It is on at first here: this window always kept playing
+		/// after a rewind made while playing, and the setting now lets a person turn that off.
+		/// </summary>
+		[TestMethod]
+		public void KeepPlayingAfterRewindingIsOnTheMiscPageAndOnAtFirst()
+		{
+			TAStudio.AllSettings settings = new()
+			{
+				GeneralClientSettings = new TAStudio.TAStudioSettings(),
+				MovieSettings = new TAStudio.MovieClientSettings { BoolPatterns = [ ], AxisPatterns = [ ] },
+			};
+			Assert.IsTrue(settings.GeneralClientSettings.KeepPlayingAfterRewinding, "the default for new settings");
+			var pad = new ControllerDefinition("pad") { BoolButtons = { "A" } }.MakeImmutable();
+			using TAStudioSettingsForm form = new(settings, pad, static _ => { });
+			var box = (CheckBox) form.Controls.Find("KeepPlayingAfterRewindingCheckbox", searchAllChildren: true).Single();
+			Assert.AreEqual("Misc", box.Parent.Text);
+			Assert.AreEqual("Keep playing after rewinding", box.Text);
+			// not shown, so its Load has not run to load the setting into the box (see the class remarks)
+		}
 	}
 }

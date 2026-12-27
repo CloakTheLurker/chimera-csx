@@ -100,6 +100,11 @@ namespace Chimera.Client.GUI
 		private int _seekFromFrame = -1;
 		private bool _pauseAfterSeeking;
 
+		/// <summary>The next GoToFrame is a rewind step (WheelSeek backwards: the Rewind button or
+		/// hotkey held, or wheel up), consumed by GoToFrame. With "Keep playing after rewinding" off,
+		/// a rewind pauses when it lands (upstream 97588401, issue 868).</summary>
+		private bool _seekIsRewind;
+
 		/// <summary>A branch whose state could not be used, waiting for the replay that reaches its frame (upstream issue 614).</summary>
 		private TasBranch _branchAwaitingState;
 
@@ -1384,6 +1389,7 @@ namespace Chimera.Client.GUI
 
 		private void WheelSeek(int count)
 		{
+			_seekIsRewind = count > 0;
 			if (SeekingTo != -1)
 			{
 				_shouldMoveGreenArrow = true;

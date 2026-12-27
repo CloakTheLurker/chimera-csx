@@ -82,6 +82,7 @@
 			this.OldBranchesCheckbox = new System.Windows.Forms.CheckBox();
 			this.BranchDoubleClickCheckbox = new System.Windows.Forms.CheckBox();
 			this.KeepPlayingAfterBranchLoadCheckbox = new System.Windows.Forms.CheckBox();
+			this.KeepPlayingAfterRewindingCheckbox = new System.Windows.Forms.CheckBox();
 			this.FastRewindNum = new System.Windows.Forms.NumericUpDown();
 			this.label8 = new System.Windows.Forms.Label();
 			this.RewindNum = new System.Windows.Forms.NumericUpDown();
@@ -774,6 +775,7 @@
 			this.tabPage3.Controls.Add(this.OldBranchesCheckbox);
 			this.tabPage3.Controls.Add(this.BranchDoubleClickCheckbox);
 			this.tabPage3.Controls.Add(this.KeepPlayingAfterBranchLoadCheckbox);
+			this.tabPage3.Controls.Add(this.KeepPlayingAfterRewindingCheckbox);
 			this.tabPage3.Controls.Add(this.FastRewindNum);
 			this.tabPage3.Controls.Add(this.label8);
 			this.tabPage3.Controls.Add(this.RewindNum);
@@ -797,7 +799,7 @@
 			// OldBranchesCheckbox
 			// 
 			this.OldBranchesCheckbox.AutoSize = true;
-			this.OldBranchesCheckbox.Location = new System.Drawing.Point(12, 200);
+			this.OldBranchesCheckbox.Location = new System.Drawing.Point(12, 223);
 			this.OldBranchesCheckbox.Name = "OldBranchesCheckbox";
 			this.OldBranchesCheckbox.Size = new System.Drawing.Size(179, 17);
 			this.OldBranchesCheckbox.TabIndex = 518;
@@ -824,6 +826,16 @@
 			this.KeepPlayingAfterBranchLoadCheckbox.TabIndex = 519;
 			this.KeepPlayingAfterBranchLoadCheckbox.Text = "Keep playing after loading a branch";
 			this.KeepPlayingAfterBranchLoadCheckbox.UseVisualStyleBackColor = true;
+			// 
+			// KeepPlayingAfterRewindingCheckbox
+			// 
+			this.KeepPlayingAfterRewindingCheckbox.AutoSize = true;
+			this.KeepPlayingAfterRewindingCheckbox.Location = new System.Drawing.Point(12, 200);
+			this.KeepPlayingAfterRewindingCheckbox.Name = "KeepPlayingAfterRewindingCheckbox";
+			this.KeepPlayingAfterRewindingCheckbox.Size = new System.Drawing.Size(220, 17);
+			this.KeepPlayingAfterRewindingCheckbox.TabIndex = 520;
+			this.KeepPlayingAfterRewindingCheckbox.Text = "Keep playing after rewinding";
+			this.KeepPlayingAfterRewindingCheckbox.UseVisualStyleBackColor = true;
 			// 
 			// FastRewindNum
 			// 
@@ -970,7 +982,7 @@
 			// StatesForMarkersCheckbox
 			// 
 			this.StatesForMarkersCheckbox.AutoSize = true;
-			this.StatesForMarkersCheckbox.Location = new System.Drawing.Point(12, 223);
+			this.StatesForMarkersCheckbox.Location = new System.Drawing.Point(12, 246);
 			this.StatesForMarkersCheckbox.Name = "StatesForMarkersCheckbox";
 			this.StatesForMarkersCheckbox.Size = new System.Drawing.Size(171, 17);
 			this.StatesForMarkersCheckbox.TabIndex = 518;
@@ -1224,6 +1236,7 @@
 		private System.Windows.Forms.Label label10;
 		private System.Windows.Forms.CheckBox BranchDoubleClickCheckbox;
 		private System.Windows.Forms.CheckBox KeepPlayingAfterBranchLoadCheckbox;
+		private System.Windows.Forms.CheckBox KeepPlayingAfterRewindingCheckbox;
 		private System.Windows.Forms.Label DefaultManagerSettingsAppliedLabel;
 		private System.Windows.Forms.Label label11;
 		private System.Windows.Forms.Label label12;

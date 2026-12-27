@@ -18,6 +18,8 @@ namespace Chimera.Client.GUI
 			// nor does what waited for the machine to catch up go on: this seek is
 			// the person's own (upstream baf4b474)
 			_whenCaughtUp = null;
+			var seekIsRewind = _seekIsRewind;
+			_seekIsRewind = false;
 			if (frame == Emulator.Frame)
 			{
 				StopSeeking();
@@ -32,6 +34,8 @@ namespace Chimera.Client.GUI
 			// Answer: We use this in order to temporarily disable recording mode when the user navigates to a frame. (to avoid recording between whatever is the most recent state and the user-specified frame)
 			// Other answer: turbo seek, navigating while unpaused
 			_pauseAfterSeeking = MainForm.EmulatorPaused || (SeekingTo != -1 && _pauseAfterSeeking);
+			// a rewind pauses when it lands unless "Keep playing after rewinding" is on (upstream 97588401, issue 868)
+			if (seekIsRewind && !Settings.KeepPlayingAfterRewinding) _pauseAfterSeeking = true;
 			WasRecording = CurrentTasMovie.IsRecording() || WasRecording;
 			TastudioPlayMode();
 			SeekingTo = frame; // must be before LoadState, since it calls UpdateAfter (potentially doing end-of-seek logic if prior seek was to before this frame) instead of SavestateLoaded for ??? reason.

@@ -119,6 +119,10 @@ namespace Chimera.Tests.Client.Common.Movie
 
 			public void PlayFrames(int frames) => PlayedFrames = frames;
 
+			public int LuaInputPlayedFrames = -1;
+
+			public void PlayFramesForLuaInput(int frames) => LuaInputPlayedFrames = frames;
+
 			public System.Collections.Generic.IReadOnlyList<int>? Pictures;
 
 			public void TakePictures(System.Collections.Generic.IReadOnlyList<int> frames) => Pictures = frames;

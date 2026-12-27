@@ -54,6 +54,12 @@ namespace Chimera.Client.Common
 		void PlayFrames(int frames);
 
 		/// <summary>
+		/// lua_input with frames (issue 876): the same playback as <see cref="PlayFrames"/>, answered as its
+		/// own call when it stops (the tapped input is released first).
+		/// </summary>
+		void PlayFramesForLuaInput(int frames);
+
+		/// <summary>
 		/// capture_series: plays the movie to each of these frames in turn, and on each has the engine take its
 		/// picture. The call is answered after the last (<see cref="McpHostTools.PicturesAnswer"/>).
 		/// </summary>
@@ -120,6 +126,23 @@ namespace Chimera.Client.Common
 		/// it stopped on, and what the console printed. Code still waiting for a frame is stopped.
 		/// </summary>
 		(bool Ended, object[] Results, string? Error, string Output) FinishLuaFrames();
+
+		/// <summary>lua_input (issue 876): the virtual host input an agent holds for Lua scripts, merged over
+		/// the real host state by the input API and cleared when the server stops or its client disconnects.</summary>
+		AgentHostInput AgentInput { get; }
+
+		/// <summary>lua_input's effective pointer in game pixels: the agent overlay's while it is active,
+		/// else the window's real mouse as input.getmouse() reports it (the seed a first mouse call starts from).</summary>
+		(long X, long Y, long Buttons, long Wheel, bool AgentActive) AgentMouseState();
+
+		/// <summary>The host keys held now, real and agent's together, as input.get() names them.</summary>
+		IReadOnlyList<string> HeldHostKeys();
+
+		/// <summary>lua_input while paused: one emu.yield() pass of the paused scripts.</summary>
+		void YieldTurnForAgent();
+
+		/// <summary>What the Lua Console printed since the agent last asked.</summary>
+		string TakeLuaOutput();
 	}
 
 	/// <summary>One script in the Lua Console's list, as lua_scripts says it (issue 571).</summary>
@@ -257,6 +280,8 @@ namespace Chimera.Client.Common
 					return LuaFunctions(chimera, arguments, out isError);
 				case "run_lua":
 					return RunLua(chimera, movie, window, arguments, out isError);
+				case "lua_input":
+					return LuaInput(chimera, movie, window, arguments, out isError);
 				case "lua_script":
 					return LuaScript(chimera, arguments, out isError);
 				case "lua_console":
@@ -583,6 +608,228 @@ namespace Chimera.Client.Common
 				["results"] = new JArray(ran.Select(static r => LuaValue(r, 0))),
 				["output"] = printed,
 			}.ToString(Formatting.None);
+		}
+
+		/// <summary>
+		/// lua_input (upstream cf945cf2, issue 876): host keyboard and pointer input held for running Lua
+		/// scripts, merged over the window's real host input where input.get(), input.getmouse() and
+		/// input.get_pressed_axes() read it; game controllers are never touched. Sustained holds stay until
+		/// released or cleared; a press (or mouse.click) is held across the frames played or the yield passes
+		/// run, then released, so edge-triggered hotkeys see both down and up. With 'frames' the answer comes
+		/// when the playback stops (<see cref="LuaInputFramesAnswer"/>).
+		/// </summary>
+		private static string? LuaInput(IMcpChimera? chimera, ITasMovie? movie, IMcpWindow? window, JObject arguments, out bool isError)
+		{
+			isError = false;
+			if (chimera is null) return Refuse(NoChimera, out isError);
+			if (chimera.LuaFunctions() is null) return Refuse(NoLua, out isError);
+
+			bool ReadKeys(string field, List<string> into)
+			{
+				var token = arguments[field];
+				if (token is null || token.Type is JTokenType.Null) return true;
+				if (token.Type is not JTokenType.Array) return false;
+				foreach (var item in (JArray) token)
+				{
+					if (item.Type is not JTokenType.String || string.IsNullOrWhiteSpace((string) item!)) return false;
+					into.Add((string) item);
+				}
+				return true;
+			}
+
+			static long ButtonBit(string name) => name switch
+			{
+				"left" => AgentHostInput.MouseLeft,
+				"middle" => AgentHostInput.MouseMiddle,
+				"right" => AgentHostInput.MouseRight,
+				"x1" => AgentHostInput.MouseX1,
+				"x2" => AgentHostInput.MouseX2,
+				_ => 0,
+			};
+
+			var clearToken = arguments["clear"];
+			if (clearToken is not null && clearToken.Type is not (JTokenType.Null or JTokenType.Boolean))
+			{
+				return Refuse("'clear' must be true or false.", out isError);
+			}
+			var doClear = clearToken is { Type: JTokenType.Boolean } flag && (bool) flag;
+			var keysDown = new List<string>();
+			var keysUp = new List<string>();
+			var press = new List<string>();
+			if (!ReadKeys("keys_down", keysDown)) return Refuse("'keys_down' must be a list of non-empty key names.", out isError);
+			if (!ReadKeys("keys_up", keysUp)) return Refuse("'keys_up' must be a list of non-empty key names.", out isError);
+			if (!ReadKeys("press", press)) return Refuse("'press' must be a list of non-empty key names.", out isError);
+
+			var hasMouse = false;
+			long? mouseX = null, mouseY = null, wheel = null, wheelDelta = null;
+			long buttonsSet = 0, buttonsClear = 0, clickBit = 0;
+			if (arguments["mouse"] is { } mouseToken && mouseToken.Type is not JTokenType.Null)
+			{
+				if (mouseToken.Type is not JTokenType.Object) return Refuse("'mouse' must be an object.", out isError);
+				var mouse = (JObject) mouseToken;
+				hasMouse = true;
+				var parsed = 0;
+				if (mouse["x"] is not null)
+				{
+					if (!Number(mouse, "x", int.MinValue, int.MaxValue, null, out parsed)) return Refuse("'mouse.x' must be a whole number.", out isError);
+					mouseX = parsed;
+				}
+				if (mouse["y"] is not null)
+				{
+					if (!Number(mouse, "y", int.MinValue, int.MaxValue, null, out parsed)) return Refuse("'mouse.y' must be a whole number.", out isError);
+					mouseY = parsed;
+				}
+				if (mouse["wheel"] is not null)
+				{
+					if (!Number(mouse, "wheel", int.MinValue, int.MaxValue, null, out parsed)) return Refuse("'mouse.wheel' must be a whole number.", out isError);
+					wheel = parsed;
+				}
+				if (mouse["wheel_delta"] is not null)
+				{
+					if (!Number(mouse, "wheel_delta", int.MinValue, int.MaxValue, null, out parsed)) return Refuse("'mouse.wheel_delta' must be a whole number.", out isError);
+					wheelDelta = parsed;
+				}
+				if (mouse["buttons"] is { } buttonsToken && buttonsToken.Type is not JTokenType.Null)
+				{
+					if (buttonsToken.Type is not JTokenType.Object) return Refuse("'mouse.buttons' must be an object of button names to booleans.", out isError);
+					foreach (var (buttonName, buttonValue) in (JObject) buttonsToken)
+					{
+						var bit = ButtonBit(buttonName);
+						if (bit is 0 || buttonValue.Type is not JTokenType.Boolean)
+						{
+							return Refuse("'mouse.buttons' takes left, middle, right, x1, x2 with true or false.", out isError);
+						}
+						if ((bool) buttonValue) buttonsSet |= bit;
+						else buttonsClear |= bit;
+					}
+				}
+				if (mouse["click"] is { } clickToken && clickToken.Type is not JTokenType.Null)
+				{
+					if (clickToken.Type is not JTokenType.String || (clickBit = ButtonBit((string) clickToken)) is 0)
+					{
+						return Refuse("'mouse.click' must be one of left, middle, right, x1, x2.", out isError);
+					}
+				}
+			}
+
+			var hasFrames = arguments["frames"] is { Type: not JTokenType.Null };
+			var frames = 0;
+			if (hasFrames && !Number(arguments, "frames", 1, 600, null, out frames))
+			{
+				return Refuse("'frames' must be between 1 and 600.", out isError);
+			}
+			else if (hasFrames && (window is null || movie is null))
+			{
+				return Refuse(NoMovie, out isError);
+			}
+			if (!Number(arguments, "yields", 0, 60, hasFrames ? 0 : 1, out var yields))
+			{
+				return Refuse("'yields' must be between 0 and 60.", out isError);
+			}
+
+			var agent = chimera.AgentInput;
+			if (doClear) agent.Clear();
+			foreach (var key in keysUp) agent.SetKey(key, down: false);
+			foreach (var key in keysDown) agent.SetKey(key, down: true);
+			var tapKeys = new List<string>();
+			foreach (var key in press)
+			{
+				if (!agent.HasKey(key)) tapKeys.Add(key);
+				agent.SetKey(key, down: true);
+			}
+			long tapButton = 0;
+			if (hasMouse)
+			{
+				if (clickBit != 0 && (buttonsSet & clickBit) is 0) tapButton = clickBit;
+				var seed = chimera.AgentMouseState();
+				agent.SetMouse((seed.X, seed.Y, seed.Buttons, seed.Wheel), mouseX, mouseY, buttonsSet | clickBit, buttonsClear, wheel, wheelDelta);
+			}
+
+			void ReleaseTap()
+			{
+				foreach (var key in tapKeys) agent.SetKey(key, down: false);
+				if (tapButton != 0) agent.ReleaseButton(tapButton);
+				_luaInputTapKeys = null;
+				_luaInputTapButton = 0;
+			}
+
+			if (hasFrames)
+			{
+				// held across the playback, then released: stashed for the answer that comes when it stops
+				_luaInputTapKeys = tapKeys;
+				_luaInputTapButton = tapButton;
+				window!.PlayFramesForLuaInput(frames);
+				// answered when the frames are played: McpHostTools.LuaInputFramesAnswer
+				return null;
+			}
+
+			var yieldsRun = 0;
+			for (var i = 0; i < yields; i++)
+			{
+				chimera.YieldTurnForAgent();
+				yieldsRun++;
+			}
+			if (tapKeys.Count > 0 || tapButton != 0)
+			{
+				ReleaseTap();
+				if (yields > 0)
+				{
+					chimera.YieldTurnForAgent();
+					yieldsRun++;
+				}
+			}
+			return LuaInputAnswer(chimera, window, movie is not null, hasFrames: false, framesPlayed: 0, yieldsRun).ToString(Formatting.None);
+		}
+
+		/// <summary>The keys and pointer a lua_input answer reports: the effective host state, as scripts see it.</summary>
+		private static JObject LuaInputAnswer(IMcpChimera chimera, IMcpWindow? window, bool withFrame, bool hasFrames, int framesPlayed, int yieldsRun)
+		{
+			var mouse = chimera.AgentMouseState();
+			var answer = new JObject
+			{
+				["keys"] = new JArray(chimera.HeldHostKeys()),
+				["mouse"] = new JObject
+				{
+					["x"] = mouse.X,
+					["y"] = mouse.Y,
+					["left"] = (mouse.Buttons & AgentHostInput.MouseLeft) != 0,
+					["middle"] = (mouse.Buttons & AgentHostInput.MouseMiddle) != 0,
+					["right"] = (mouse.Buttons & AgentHostInput.MouseRight) != 0,
+					["x1"] = (mouse.Buttons & AgentHostInput.MouseX1) != 0,
+					["x2"] = (mouse.Buttons & AgentHostInput.MouseX2) != 0,
+					["wheel"] = mouse.Wheel,
+					["agent_active"] = mouse.AgentActive,
+				},
+				["output"] = chimera.TakeLuaOutput(),
+			};
+			if (withFrame && window is not null) answer["frame"] = window.Frame;
+			if (hasFrames) answer["frames_played"] = Math.Max(framesPlayed, 0);
+			if (yieldsRun > 0) answer["yields_run"] = yieldsRun;
+			return answer;
+		}
+
+		/// <summary>The tap a lua_input with frames is holding across its playback, released when it stops.</summary>
+		private static List<string>? _luaInputTapKeys;
+
+		private static long _luaInputTapButton;
+
+		/// <summary>Releases a lua_input press still held across played frames (its answer, a cancellation, or the project going away).</summary>
+		public static void ReleaseLuaInputTap(IMcpChimera chimera)
+		{
+			if (_luaInputTapKeys is { } keys)
+			{
+				foreach (var key in keys) chimera.AgentInput.SetKey(key, down: false);
+			}
+			if (_luaInputTapButton != 0) chimera.AgentInput.ReleaseButton(_luaInputTapButton);
+			_luaInputTapKeys = null;
+			_luaInputTapButton = 0;
+		}
+
+		/// <summary>The answer to lua_input with frames, once they are played: the tap is released first.</summary>
+		public static string LuaInputFramesAnswer(IMcpWindow window, IMcpChimera chimera, int played)
+		{
+			ReleaseLuaInputTap(chimera);
+			return LuaInputAnswer(chimera, window, withFrame: true, hasFrames: true, framesPlayed: played, yieldsRun: 0).ToString(Formatting.None);
 		}
 
 		/// <summary>

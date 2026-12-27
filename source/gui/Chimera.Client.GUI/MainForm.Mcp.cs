@@ -45,7 +45,9 @@ namespace Chimera.Client.GUI
 		/// run_lua with frames: the call, the frame it began on and the frame it is to stop on, while the machine
 		/// plays. A playback, not a seek: every frame runs the tools, so the agent's script is resumed on each.
 		/// </summary>
-		private (ulong Id, int Start, int Target)? _mcpPlay;
+		/// <summary>With LuaInput it is a lua_input call (issue 876) instead: no script is finished at the
+		/// stop, the tap it holds is released and its own answer goes back.</summary>
+		private (ulong Id, int Start, int Target, bool LuaInput)? _mcpPlay;
 
 		/// <summary>
 		/// The frames a capture_series still has to take pictures of, the next first; null when none is
@@ -88,6 +90,9 @@ namespace Chimera.Client.GUI
 		private static readonly StringFormat McpAgentTextFormat = new(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces };
 		private readonly List<JObject> _mcpAgentKept = [];
 		private readonly List<JObject> _mcpAgentFrame = [];
+		/// <summary>Whether the MCP server had a client at the last render: an agent's held input (issue 876)
+		/// is cleared once, when the server stops or its client goes away.</summary>
+		private bool _agentInputWasConnected;
 		private long _mcpAgentFrameAt = -1;
 		private IntPtr _mcpAgentSession;
 
@@ -139,6 +144,8 @@ namespace Chimera.Client.GUI
 			}
 
 			public void PlayFrames(int frames) => _main.McpPlayFrames(frames);
+
+			public void PlayFramesForLuaInput(int frames) => _main.McpPlayFrames(frames, luaInput: true);
 
 			public void TakePictures(IReadOnlyList<int> frames)
 			{
@@ -224,6 +231,31 @@ namespace Chimera.Client.GUI
 				var (ended, results, error) = frames.Console.FinishScriptForAgentAcrossFrames();
 				return (ended, results, error, frames.Console.TakeOutputForAgent());
 			}
+
+			public AgentHostInput AgentInput => _main.InputManager.AgentInput;
+
+			public (long X, long Y, long Buttons, long Wheel, bool AgentActive) AgentMouseState()
+			{
+				if (_main.InputManager.AgentInput.MouseActive)
+				{
+					var mouse = _main.InputManager.AgentInput.MouseState;
+					return (mouse.X, mouse.Y, mouse.Buttons, mouse.Wheel, true);
+				}
+				if (_main.InputManager.GetMainFormMouseInfo is not { } mouseInfo) return (0, 0, 0, 0, false);
+				var (pos, scroll, lmb, mmb, rmb, x1mb, x2mb) = mouseInfo();
+				var p = _main.DisplayManager.UntransformPoint(pos);
+				long buttons = (lmb ? AgentHostInput.MouseLeft : 0) | (mmb ? AgentHostInput.MouseMiddle : 0)
+					| (rmb ? AgentHostInput.MouseRight : 0) | (x1mb ? AgentHostInput.MouseX1 : 0) | (x2mb ? AgentHostInput.MouseX2 : 0);
+				return (p.X, p.Y, buttons, scroll, false);
+			}
+
+			public IReadOnlyList<string> HeldHostKeys()
+				=> _main.InputManager.AgentInput.EffectiveKeys(
+					_main.InputManager.HostInputCoalescer.BoolButtons().Where(static kvp => kvp.Value).Select(static kvp => kvp.Key));
+
+			public void YieldTurnForAgent() => _main.McpLuaConsole()?.ResumeScripts(false);
+
+			public string TakeLuaOutput() => _main.McpLuaConsole()?.TakeOutputForAgent() ?? "";
 		}
 
 		/// <summary>
@@ -401,6 +433,7 @@ namespace Chimera.Client.GUI
 				// on the frame it was told to, or at the movie's end, and the script's answer goes back then.
 				if (window is null || !active || movie is not ITasMovie playMovie)
 				{
+					if (play.LuaInput) McpHostTools.ReleaseLuaInputTap(new McpChimera(this));
 					EngineMcp.Answer(session, play.Id, "The project was closed while the frames were playing.", isError: true);
 					_mcpPlay = null;
 				}
@@ -410,7 +443,8 @@ namespace Chimera.Client.GUI
 					// script's run ends, and the engine words the answer and keeps it in the log (issue 693).
 					PauseEmulator();
 					McpChimera luaChimera = new(this);
-					luaChimera.FinishLuaFrames();
+					if (play.LuaInput) McpHostTools.ReleaseLuaInputTap(luaChimera);
+					else luaChimera.FinishLuaFrames();
 					EngineMcp.Answer(session, play.Id, "", isError: true);
 					_mcpPlay = null;
 				}
@@ -424,11 +458,21 @@ namespace Chimera.Client.GUI
 					try
 					{
 						McpChimera luaChimera = new(this);
-						var (ended, results, error, output) = luaChimera.FinishLuaFrames();
 						var played = Math.Max(0, Emulator.Frame - play.Start);
-						EngineMcp.Answer(session, play.Id,
-							McpHostTools.LuaFramesAnswer(window, played, ended, ended ? results : Array.Empty<object>(), error, output),
-							isError: error is not null);
+						if (play.LuaInput)
+						{
+							// lua_input with frames (issue 876): the tap is released, then its answer goes back
+							EngineMcp.Answer(session, play.Id,
+								McpHostTools.LuaInputFramesAnswer(window, luaChimera, played),
+								isError: false);
+						}
+						else
+						{
+							var (ended, results, error, output) = luaChimera.FinishLuaFrames();
+							EngineMcp.Answer(session, play.Id,
+								McpHostTools.LuaFramesAnswer(window, played, ended, ended ? results : Array.Empty<object>(), error, output),
+								isError: error is not null);
+						}
 					}
 					catch (Exception ex)
 					{
@@ -636,7 +680,7 @@ namespace Chimera.Client.GUI
 					if (_mcpPlay is { } playing)
 					{
 						// run_lua with frames has begun playing: answered above, where it stops
-						_mcpPlay = (id, playing.Start, playing.Target);
+						_mcpPlay = (id, playing.Start, playing.Target, playing.LuaInput);
 					}
 					else
 					{
@@ -877,6 +921,14 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		private void ApplyMcpAgentShapes()
 		{
+			// what an agent held goes with the server, and with its client (issue 876): cleared once,
+			// when the connected state is left, as what was drawn is below
+			if (EngineMcp.State is EngineMcp.ServerState.Connected) _agentInputWasConnected = true;
+			else if (_agentInputWasConnected)
+			{
+				_agentInputWasConnected = false;
+				InputManager.AgentInput.Clear();
+			}
 			if (_mcpAgentKept.Count is 0 && _mcpAgentFrame.Count is 0) return;
 			// what was drawn goes with the server (issue 731)
 			if (EngineMcp.State is EngineMcp.ServerState.Stopped)
@@ -1196,11 +1248,11 @@ namespace Chimera.Client.GUI
 		/// never past the movie's end - so the Lua Console's scripts run on every frame. The call is answered in
 		/// <see cref="ServiceMcp"/> once it stops.
 		/// </summary>
-		private void McpPlayFrames(int frames)
+		private void McpPlayFrames(int frames, bool luaInput = false)
 		{
 			var start = Emulator.Frame;
 			var length = MovieSession.Movie is ITasMovie movie ? movie.InputLogLength : start;
-			_mcpPlay = (0, start, Math.Min(length, start + frames));
+			_mcpPlay = (0, start, Math.Min(length, start + frames), luaInput);
 			UnpauseEmulator();
 		}
 

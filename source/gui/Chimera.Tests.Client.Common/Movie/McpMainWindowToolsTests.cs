@@ -111,6 +111,25 @@ namespace Chimera.Tests.Client.Common.Movie
 				Finishes++;
 				return Finished;
 			}
+
+			public AgentHostInput AgentInput { get; } = new();
+
+			public (long X, long Y, long Buttons, long Wheel, bool AgentActive) AgentMouseState()
+			{
+				if (!AgentInput.MouseActive) return (0, 0, 0, 0, false);
+				var mouse = AgentInput.MouseState;
+				return (mouse.X, mouse.Y, mouse.Buttons, mouse.Wheel, true);
+			}
+
+			public System.Collections.Generic.IReadOnlyList<string> HeldHostKeys() => AgentInput.EffectiveKeys([ ]);
+
+			public int YieldsRun;
+
+			public void YieldTurnForAgent() => YieldsRun++;
+
+			public string LuaOutput = "";
+
+			public string TakeLuaOutput() => LuaOutput;
 		}
 
 		/// <summary>The window the tools ask things of, with nothing behind it but a record of what was asked.</summary>
@@ -143,6 +162,10 @@ namespace Chimera.Tests.Client.Common.Movie
 			public int PlayedFrames = -1;
 
 			public void PlayFrames(int frames) => PlayedFrames = frames;
+
+			public int LuaInputPlayedFrames = -1;
+
+			public void PlayFramesForLuaInput(int frames) => LuaInputPlayedFrames = frames;
 
 			public void TakePictures(IReadOnlyList<int> frames)
 			{
@@ -486,6 +509,71 @@ namespace Chimera.Tests.Client.Common.Movie
 			(isError, text) = Run(null, new FakeChimera(), "run_lua", """{ "code": "return 1" }""");
 			Assert.IsTrue(isError, "with no Lua there is nothing to run it");
 			StringAssert.Contains(text, "Lua cannot run");
+		}
+
+		/// <summary>
+		/// lua_input (upstream cf945cf2, issue 876): a press is held across its yield passes then
+		/// released, sustained keys stay held until released or cleared, and the answer reports the
+		/// effective host state scripts see. Game controllers are never touched.
+		/// </summary>
+		[TestMethod]
+		public void LuaInputHoldsAndReleasesHostKeysWhilePaused()
+		{
+			FakeChimera chimera = new() { Functions = Functions(), LuaOutput = "saw Space\n" };
+			var (isError, text) = Run(null, chimera, "lua_input", """{ "press": ["Space"], "yields": 1 }""");
+			Assert.IsFalse(isError, text);
+			Assert.AreEqual(2, chimera.YieldsRun, "one pass seeing the press, one seeing it let go");
+			Assert.IsFalse(chimera.AgentInput.HasKey("Space"), "the press was released");
+			var answer = JObject.Parse(text);
+			Assert.AreEqual(0, answer["keys"]!.Count(), "nothing is held in the answer");
+			Assert.AreEqual(2, (int) answer["yields_run"]!);
+			Assert.AreEqual("saw Space\n", (string) answer["output"]!);
+
+			(isError, text) = Run(null, chimera, "lua_input", """{ "keys_down": ["R"], "yields": 0 }""");
+			Assert.IsFalse(isError, text);
+			Assert.IsTrue(chimera.AgentInput.HasKey("R"), "a held key stays held");
+			StringAssert.Contains(text, "\"R\"");
+			Assert.AreEqual(2, chimera.YieldsRun, "no passes were asked for");
+
+			(isError, text) = Run(null, chimera, "lua_input", """{ "clear": true, "yields": 0 }""");
+			Assert.IsFalse(isError, text);
+			Assert.IsFalse(chimera.AgentInput.HasKey("R"), "clear released it");
+		}
+
+		[TestMethod]
+		public void LuaInputWithFramesPlaysThenReleasesItsTap()
+		{
+			var movie = TasMovieTests.MakeMovie(3);
+			FakeChimera chimera = new() { Functions = Functions() };
+			FakeWindow window = new();
+			var text = McpHostTools.Run(movie, window, "lua_input", """{ "press": ["Space"], "frames": 5 }""", out var isError, chimera);
+			Assert.IsNull(text, "the answer comes when the frames stop");
+			Assert.IsFalse(isError);
+			Assert.AreEqual(5, window.LuaInputPlayedFrames);
+			Assert.IsTrue(chimera.AgentInput.HasKey("Space"), "held across the playback");
+
+			var answer = JObject.Parse(McpHostTools.LuaInputFramesAnswer(window, chimera, played: 5));
+			Assert.AreEqual(5, (int) answer["frames_played"]!);
+			Assert.IsFalse(chimera.AgentInput.HasKey("Space"), "released when the playback stopped");
+			Assert.AreEqual(0, answer["keys"]!.Count());
+		}
+
+		[TestMethod]
+		public void LuaInputRefusesItsBadArguments()
+		{
+			FakeChimera chimera = new() { Functions = Functions() };
+			var (isError, text) = Run(null, chimera, "lua_input", """{ "keys_down": "R" }""");
+			Assert.IsTrue(isError);
+			StringAssert.Contains(text, "keys_down");
+			(isError, text) = Run(null, chimera, "lua_input", """{ "mouse": { "click": "sideways" } }""");
+			Assert.IsTrue(isError);
+			StringAssert.Contains(text, "mouse.click");
+			(isError, text) = Run(null, chimera, "lua_input", """{ "frames": 0 }""");
+			Assert.IsTrue(isError);
+			StringAssert.Contains(text, "frames");
+			(isError, text) = Run(null, chimera, "lua_input", """{ "frames": 5 }""");
+			Assert.IsTrue(isError, "frames need a project to play");
+			Assert.AreEqual(McpHostTools.NoMovie, text);
 		}
 
 		[TestMethod]

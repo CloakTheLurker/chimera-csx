@@ -540,5 +540,34 @@ namespace Chimera.Tests.Client.Common
 			Assert.IsTrue(manager.ControllerOutput.IsPressed("Mouse Right"));
 		}
 #pragma warning restore BHI1600
+
+		/// <summary>
+		/// lua_input's overlay (upstream cf945cf2, issue 876): keys an agent holds appear in
+		/// input.get() beside the real host keys, and its pointer stands in front of the real
+		/// mouse in input.getmouse() and the WMouse axes, until cleared.
+		/// </summary>
+		[TestMethod]
+		public void TheAgentHostInputOverlayIsSeenByTheInputApi()
+		{
+			InputManager manager = new();
+			InputApi api = new(null!, manager);
+
+			manager.AgentInput.SetKey("Space", down: true);
+			Assert.IsTrue(api.Get()["Space"], "the held key reads true");
+			CollectionAssert.Contains(api.GetPressedButtons().ToList(), "Space");
+
+			manager.AgentInput.SetMouse((10, 20, AgentHostInput.MouseLeft, 3), x: 30, y: null, buttonsSet: AgentHostInput.MouseRight, buttonsClear: 0, wheel: null, wheelDelta: 120);
+			var mouse = api.GetMouse();
+			Assert.AreEqual(30L, (long) mouse["X"], "the agent pointer's X, already in game pixels");
+			Assert.AreEqual(20L, (long) mouse["Y"], "the seeded Y the call did not move");
+			Assert.IsTrue((bool) mouse["Left"], "the seeded button still held");
+			Assert.IsTrue((bool) mouse["Right"], "the button this call set");
+			Assert.AreEqual(123L, (long) mouse["Wheel"], "the seeded wheel plus the delta");
+			Assert.AreEqual(30, api.GetPressedAxes()["WMouse X"]);
+
+			manager.AgentInput.Clear();
+			Assert.IsFalse(api.Get().ContainsKey("Space"), "cleared with the server's client gone");
+			Assert.IsFalse(manager.AgentInput.MouseActive);
+		}
 	}
 }

@@ -49,6 +49,13 @@ namespace Chimera.Client.Common
 		/// </summary>
 		public ApiInputCoalescer HostInputCoalescer { get; } = new();
 
+		/// <summary>
+		/// Virtual host input an MCP agent holds for Lua scripts (lua_input, upstream cf945cf2,
+		/// issue 876), merged over the real host state by <see cref="IInputApi"/> and cleared when
+		/// the MCP server stops or its client disconnects.
+		/// </summary>
+		public AgentHostInput AgentInput { get; } = new();
+
 		public Controller ClientControls { get; set; }
 
 		public Func<(Point Pos, long Scroll, bool LMB, bool MMB, bool RMB, bool X1MB, bool X2MB)> GetMainFormMouseInfo { get; set; }

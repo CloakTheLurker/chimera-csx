@@ -1675,3 +1675,105 @@ fetched, the eight diffs read, and the fork surfaces checked by reading
 the code named. The numbers in the larger commits are upstream's
 measurements on their machines. Which candidates are taken is the
 owner's decision.
+
+## The seventeenth batch: upstream after the sixteenth (2026-12-26)
+
+Upstream main is 6cf09616 (2026-12-26), 15 commits that are not merges
+(20 with merges) after acc41af8, where the sixteenth batch stopped. Four
+of the fifteen are README-only presentation changes (dc056b29, a2b7df96,
+f769dbcf, f35240a9), disregarded here as instructed; the eleven below are
+assessed. The miniBox submodule does not move in this range. Nothing was
+ported, built or run for this reading; upstream was fetched, the diffs
+read, and the fork surfaces named below checked by reading the C# and
+C++ cited.
+
+### The short answer
+
+- **Engine candidate: the greenzone nearest clamp (cd47f431, #872).**
+  When an edit waits to be applied, `ce_session_greenzone_nearest` now
+  clamps to the edit frame, so no caller planning a seek sees the states
+  the seek itself will drop. This fork's engine has the same
+  `editedFrom` bookkeeping and the same pre-fix `greenzone_nearest`
+  (with the external-file maximum from 48bd628a ported here), so the
+  engine half ports as written: split the raw nearest out, clamp in the
+  exported call, and point the two internal callers that must not clamp
+  (the rerecord count in `ce_session_movie_load` and
+  `rerecordIfDropping`) at the raw one. The view-model half mostly
+  follows by itself: this fork's seek planning asks the history for the
+  state at or before its target minus one and loads that state, so a
+  clamped nearest is what its long-seek question and its replay already
+  start from. Its turbo-seek piece starting past a pending edit is the
+  part to check while porting, as upstream's test names it: seeking when
+  the machine stands past an un-applied edit.
+- **Window candidate: keep playing after rewinding (97588401, #868).**
+  A setting beside this fork's existing "Keep playing after loading a
+  branch" (`KeepPlayingAfterBranchLoad`, in TAStudio's settings):
+  rewinding while playing keeps playing on release, for the rewind
+  button, the rewind hotkey and wheel-up, turbo or not, while rewinding
+  paused, pausing mid-rewind and ordinary seeks still pause. The fork
+  surfaces are the same shapes - the settings checkbox, `RestorePosition`'s
+  pause, the PlaybackBox rewind button - so it ports as a window batch
+  of its own.
+- **A batch of its own: the MCP and Lua inputs (cf945cf2, #876).** Three
+  parts. The build-mismatch details are the portable small part: engine
+  exports for the connected chimera-mcp's path and missing tools, carried
+  in `status` and `server_info`; this fork's engine MCP service is the
+  shared code and its window-side server_info is `McpHostTools`, so both
+  halves have homes here. The `lua_input` tool (a host keyboard and
+  pointer overlay scripts poll through `input.get()` while paused, never
+  touching game controllers) is window-side in upstream's host-input
+  view model; here it is a window tool in `McpHostTools` plus somewhere
+  for the Lua input libraries to read - a design of its own, not a port
+  as-is. The `run_lua` script scope (calling functions and reading
+  locals inside a running script through a live `_ENV` proxy over its
+  coroutine) is the largest part; this fork's scripts are NLua threads
+  under `LuaLibraries`, so the upstream bridge code does not carry over
+  mechanically. Any of it also edits `docs/mcp-server.md`, which changes
+  only named to the owner (the thirteenth batch's policy note).
+- **The owner's roster rows (7f74ab67, 6cf09616):** PCBox and
+  PCSX-Reloaded join upstream's official roster; this fork's
+  `official-cores.json` has neither row (its pcsx row is PCSX2). Taking
+  them, and the count wording that rides with 6cf09616 in upstream's
+  AGENTS.md and new-core.md, is the owner's, as before. Their README
+  parts are disregarded here.
+- **The owner's third-party sync (26eb9ed0):** five more of the owner's
+  own cores (AmiArcadia, Exodus, MAME 2003-Plus, Minima68, Z80 TV Game)
+  join upstream's `third-party-cores.json`. This fork's file still lists
+  the earlier five. Syncing it (and the README's third-party table) is
+  the owner's to decide, as the file is information only.
+- **Already diverged, deliberately (c1098ead):** upstream generalised
+  its credits line to "different LLM agents" and dropped commit
+  trailers. This fork's credits were changed on 2026-12-22 to the
+  owner's wording (OpenCode and various models) with assisted-commit
+  trailers kept, so there is nothing to take.
+- **Skip: the #877 Fusion controls** (a3db2e7e, f306df24, c6f1a3c0), Qt
+  widget styling and sizing throughout. This fork's Controller
+  Configuration is a WinForms form; it has no Fusion TabBar to
+  re-highlight and no QML sizing to settle.
+- **Skip: 32e42e35** (making upstream's macOS test workflow manual-only).
+  This fork has no macOS workflow; its release workflow builds Windows
+  and Linux only.
+
+### The eleven commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 6cf09616 | docs(cores): add PCSX-Reloaded (PS1) to official roster and README (#884) | owner's (roster row; README part disregarded) |
+| 26eb9ed0 | docs(cores): add five third-party cores by CloakTheLurker (#883) | owner's (sync this fork's third-party file) |
+| 32e42e35 | ci(macos): make macOS test workflow optional (manual only) | skip (no macOS workflow here) |
+| c1098ead | docs(credits): generalize AI assistant note to different LLM agents | already diverged (owner's 2026-12-22 wording) |
+| a3db2e7e | fix(ui,controls): replace Fusion TabBar highlight range in player tabs (#877) | skip (Qt Fusion) |
+| f306df24 | fix(ui,controls): settle overflowing player TabBar scroll origin on macOS (#877) | skip (Qt/macOS) |
+| c6f1a3c0 | fix(ui,controls): size Controller Configuration to fit analog controls and all core tabs (#877) | skip (Qt QML sizing) |
+| cf945cf2 | feat(mcp,lua): add lua_input, run_lua script scope, and build mismatch details (#876) | batch of its own (mismatch details portable small; lua_input and script scope are designs here) |
+| cd47f431 | fix(engine,session): ignore stale greenzone states after un-applied edits when seeking (#872) | portable (engine; fork seeks follow) |
+| 7f74ab67 | chore(cores): add PCBox official core (#870) | owner's (roster row) |
+| 97588401 | feat(tastudio): option to keep playing after rewinding (#868) | portable (window candidate) |
+
+### Not proved
+
+Nothing was ported, built or run for this assessment: upstream was
+fetched, the diffs read, and the fork surfaces checked by reading the
+code named. The numbers in the larger commits are upstream's
+measurements on their machines. Which candidates are taken is the
+owner's decision.

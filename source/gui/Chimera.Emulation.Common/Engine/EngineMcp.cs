@@ -79,6 +79,16 @@ namespace Chimera.Emulation.Common.Engine
 		/// </summary>
 		public static void SetProgram(string? path) => ChimeraEngine.Instance.ce_mcp_program(path);
 
+		/// <summary>The path last set with <see cref="SetProgram"/>; "" when none was set.</summary>
+		public static string ProgramPath => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_program_path()) ?? "";
+
+		/// <summary>
+		/// When the connected chimera-mcp is from another build (issue 876), the JSON object naming both builds,
+		/// the matching and connected paths, and the exact missing/extra tools; "" when none is connected or
+		/// the builds match.
+		/// </summary>
+		public static string ClientMismatchJson => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_client_mismatch()) ?? "";
+
 		/// <summary>The pipe's name (Windows) or folder (Linux).</summary>
 		public static string Endpoint => ChimeraEngine.PtrToStringUtf8(ChimeraEngine.Instance.ce_mcp_endpoint()) ?? "";
 

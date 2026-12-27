@@ -699,6 +699,15 @@ namespace Chimera.Emulation.Common.Engine
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract void ce_mcp_program(string? path);
 
+		/// <summary>The path last set with ce_mcp_program, "" when unset.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_mcp_program_path();
+
+		/// <summary>When the connected chimera-mcp is from another build, a JSON object naming both builds, the
+		/// matching and connected paths, and the exact missing/extra tools (issue 876); "" otherwise.</summary>
+		[ChimeraImport(CallingConvention.Cdecl)]
+		public abstract IntPtr ce_mcp_client_mismatch();
+
 		[ChimeraImport(CallingConvention.Cdecl)]
 		public abstract IntPtr ce_mcp_endpoint();
 

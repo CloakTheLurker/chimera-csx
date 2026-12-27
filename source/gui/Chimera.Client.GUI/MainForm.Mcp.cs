@@ -297,7 +297,7 @@ namespace Chimera.Client.GUI
 			// 2026-11-12, which does not say (issue 571)
 			var commit = engine["commit"]?.Value<string>() ?? "";
 			var mcpBuild = EngineMcp.ClientBuild;
-			return new JObject
+			var info = new JObject
 			{
 				["chimera"] = VersionInfo.GetBuildName(),
 				["commit"] = VersionInfo.GIT_HASH,
@@ -316,6 +316,26 @@ namespace Chimera.Client.GUI
 				["chimera_mcp_build"] = mcpBuild,
 				["chimera_mcp_up_to_date"] = commit.Length > 0 && mcpBuild == commit,
 			};
+			// the matching chimera-mcp's path, and - when the connected one is another build - the exact
+			// mismatch the engine reports (issue 876): its paths and the tools each side lacks
+			if (EngineMcp.ProgramPath is { Length: > 0 } programPath) info["chimera_mcp_path"] = programPath;
+			if (EngineMcp.ClientMismatchJson is { Length: > 0 } mismatchJson)
+			{
+				try
+				{
+					var mismatch = JObject.Parse(mismatchJson);
+					info["chimera_mcp_mismatch"] = mismatch;
+					if (mismatch["connected_chimera_mcp"] is { } connected) info["chimera_mcp_connected_path"] = connected.DeepClone();
+					if (mismatch["missing_tools"] is { } missing) info["chimera_mcp_missing_tools"] = missing.DeepClone();
+					if (mismatch["extra_tools"] is { } extra) info["chimera_mcp_extra_tools"] = extra.DeepClone();
+				}
+				catch (JsonException)
+				{
+					// the engine's own JSON did not parse: say the mismatch without its details
+					info["chimera_mcp_mismatch"] = mismatchJson;
+				}
+			}
+			return info;
 		}
 
 		/// <summary>

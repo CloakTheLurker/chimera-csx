@@ -69,7 +69,7 @@ A Chimera copied over an older one keeps the agent's set-up naming the `chimera-
 
 - `chimera-mcp` sends its build, the names of its tools and where it is when it greets the window; the window answers with its own build, its tools, and the path of its own `chimera-mcp`.
 - When the builds differ, every answer the agent gets ends with a warning: both builds, the tools one side has and the other does not, and the `chimera-mcp` to point the set-up at. A `chimera-mcp` from before 2026-11-12 says no build; the window then adds the warning itself, so even an old one is told. The warning is in the instructions `chimera-mcp` gives at `initialize` too, before the agent's first call.
-- `server_info` reports `chimera_mcp_build` ("older" for one from before 2026-11-12) and `chimera_mcp_up_to_date`.
+- `server_info` reports `chimera_mcp_build` ("older" for one from before 2026-11-12), `chimera_mcp_up_to_date`, `chimera_mcp_path` (the path of this Chimera's matching `chimera-mcp`), and `chimera_mcp_connected_path` when known. When the builds differ, `server_info` also includes `chimera_mcp_missing_tools`, `chimera_mcp_extra_tools` and the whole `chimera_mcp_mismatch` object, which `status` answers carry too (issue 876).
 - `chimera-mcp --version` prints its own build, with the number of tools it offers, without a window running.
 - Tools > MCP Server... says where the connected `chimera-mcp` is and its build, and when that is not this Chimera's build, to set the agent up with the command shown.
 
@@ -133,7 +133,7 @@ Looking:
 | `registers` | The CPU registers, where the core gives them, with the roles the core names (`pc`, `sp`, `flags`, and a segment and its base on a segmented processor). `names` reads only those asked for, a role among them; an unknown name is refused with the names the core has (issue 571). |
 | `list_properties` / `get_property` | A game core's named values (docs/game-cores.md). |
 | `list_branches` / `list_markers` | The project's branches and markers. |
-| `server_info` | This build, the folder it runs from, and the folders for projects, cores, firmware and Lua scripts. Without a window: the build and the folders it was started with. |
+| `server_info` | This build, the folder it runs from, the path of the matching `chimera-mcp` (`chimera_mcp_path`), the connected `chimera-mcp`'s path and build (and `chimera_mcp_missing_tools`, `chimera_mcp_extra_tools`, `chimera_mcp_mismatch` when builds differ, issue 876), and the folders for projects, cores, firmware and Lua scripts. Without a window: the build and the folders it was started with. |
 | `pause` | Pauses the machine and says the frame. |
 | `lua_functions` | Chimera's Lua functions as the Lua Console documents them: name, parameters, what each returns and does. By library, or by words. The library `core` holds the open core's own functions, in its package's words (issue 711). Window only. |
 | `list_cores` / `describe_core` | The core packages in the cores folder, with the machines each is and the kinds of file it opens; and what one declares: settings, firmware, file slots. |

@@ -232,6 +232,21 @@ namespace Chimera.Client.GUI
 				return (ended, results, error, frames.Console.TakeOutputForAgent());
 			}
 
+			public (object[] Results, string? Error, string Output) RunLuaInScript(string script, string code, double seconds)
+			{
+				var console = _main.McpLuaConsole()!;
+				var (results, error) = console.RunInScriptForAgent(script, code, seconds);
+				return (results, error, console.TakeOutputForAgent());
+			}
+
+			public (bool Waiting, object[] Results, string? Error, string Output) StartLuaFramesInScript(string script, string code, double seconds)
+			{
+				var console = _main.McpLuaConsole()!;
+				var (waiting, results, error) = console.StartInScriptForAgentAcrossFrames(script, code, seconds);
+				_main._mcpLuaFrames = waiting ? (console, _main.Emulator.Frame) : null;
+				return (waiting, results, error, console.TakeOutputForAgent());
+			}
+
 			public AgentHostInput AgentInput => _main.InputManager.AgentInput;
 
 			public (long X, long Y, long Buttons, long Wheel, bool AgentActive) AgentMouseState()

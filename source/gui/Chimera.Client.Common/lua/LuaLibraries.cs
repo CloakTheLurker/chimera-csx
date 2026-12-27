@@ -111,6 +111,12 @@ namespace Chimera.Client.Common
 			using var stopHook = _lua.LoadString("return function() if __chimera_stop_wanted() then error([==[" + StopMessage + "]==], 0) end end", "stop hook");
 			_stopHook = stopHook.Call()[0] as LuaFunction;
 
+			// run_lua's script scope (upstream cf945cf2, issue 876): the env proxy's two host questions -
+			// the target script's thread and its registered callbacks - asked while the agent's snippet runs
+			_lua.RegisterFunction("__chimera_script_thread", this, typeof(LuaLibraries).GetMethod(nameof(ScriptThreadForAgent)));
+			_lua.RegisterFunction("__chimera_script_callbacks", this, typeof(LuaLibraries).GetMethod(nameof(ScriptCallbacksForAgent)));
+			_lua.DoString(ScriptEnvGlue);
+
 			RegisterCoreFunctions();
 
 			var packageTable = (LuaTable) _lua["package"];
@@ -486,6 +492,122 @@ end
 		private const string RunTextResults = "__chimera_run_text_results";
 
 		/// <summary>
+		/// run_lua's script scope (upstream cf945cf2, issue 876): __chimera_script_env() is a live _ENV proxy
+		/// over the target script's active coroutine locals and upvalues, then the upvalues of the callbacks
+		/// it registered, falling back to globals. Written in Lua over the debug library, as the core glue
+		/// above is: reads walk the target thread innermost frame first (last matching local wins, for block
+		/// shadowing), writes go to the first place the name is found.
+		/// </summary>
+		private const string ScriptEnvGlue = @"
+local function visible(name, want)
+	return name and name ~= '' and name:sub(1, 1) ~= '(' and name ~= '_ENV' and name == want
+end
+local function stackValue(co, want, write, value)
+	local level = 0
+	while true do
+		local info = debug.getinfo(co, level, 'Sf')
+		if not info or not info.func then return nil end
+		if info.what ~= 'C' then
+			local found = nil
+			local i = 1
+			while true do
+				local lname = debug.getlocal(co, level, i)
+				if not lname then break end
+				if visible(lname, want) then found = i end
+				i = i + 1
+			end
+			if found then
+				if write then debug.setlocal(co, level, found, value); return true end
+				local _, v = debug.getlocal(co, level, found)
+				return true, v
+			end
+			local u = 1
+			while true do
+				local uname, uval = debug.getupvalue(info.func, u)
+				if not uname then break end
+				if visible(uname, want) then
+					if write then debug.setupvalue(info.func, u, value); return true end
+					return true, uval
+				end
+				u = u + 1
+			end
+		end
+		level = level + 1
+	end
+end
+local function callbackValue(want, write, value)
+	local fns = __chimera_script_callbacks()
+	if not fns then return nil end
+	for i = 1, #fns do
+		local fn = fns[i]
+		if type(fn) == 'function' then
+			local u = 1
+			while true do
+				local uname, uval = debug.getupvalue(fn, u)
+				if not uname then break end
+				if visible(uname, want) then
+					if write then debug.setupvalue(fn, u, value); return true end
+					return true, uval
+				end
+				u = u + 1
+			end
+		end
+	end
+end
+function __chimera_script_env()
+	local env = {}
+	setmetatable(env, {
+		__index = function(_, key)
+			if type(key) ~= 'string' then return nil end
+			local co = __chimera_script_thread()
+			if co then
+				local found, v = stackValue(co, key, false)
+				if found then return v end
+			end
+			local found, v = callbackValue(key, false)
+			if found then return v end
+			return _G[key]
+		end,
+		__newindex = function(_, key, value)
+			if type(key) == 'string' then
+				local co = __chimera_script_thread()
+				if co and stackValue(co, key, true, value) then return end
+				if callbackValue(key, true, value) then return end
+			end
+			_G[key] = value
+		end,
+	})
+	return env
+end
+";
+
+		/// <summary>run_lua script scope: the script whose thread and callbacks the running snippet sees,
+		/// by the agent file running it. Set while the snippet starts, dropped when it stops.</summary>
+		private readonly Dictionary<LuaFile, LuaFile> _scriptEnvTargets = [];
+
+		/// <summary>The target script's coroutine, for the env proxy; null when no snippet is running in one.</summary>
+		public LuaThread? ScriptThreadForAgent()
+		{
+			if (_runningFiles.Count is 0) return null;
+			return _scriptEnvTargets.TryGetValue(_runningFiles.Peek(), out var target) ? target.Thread : null;
+		}
+
+		/// <summary>The target script's registered callbacks, for the env proxy's upvalue walk.</summary>
+		public LuaTable ScriptCallbacksForAgent()
+		{
+			var table = _lua.NewTable();
+			if (_runningFiles.Count > 0 && _scriptEnvTargets.TryGetValue(_runningFiles.Peek(), out var target))
+			{
+				long i = 1;
+				foreach (var function in target.Functions) table[i++] = function.Function;
+			}
+			return table;
+		}
+
+		/// <summary>Drops a finished snippet's script-scope target (the console's finish path calls this).</summary>
+		public void ForgetScriptEnvTarget(LuaFile file) => _scriptEnvTargets.Remove(file);
+
+		/// <summary>
 		/// Lua text run to its end in a coroutine of its own, started in <paramref name="file"/>, as a script runs
 		/// (the MCP server's run_lua, issue 355). An expression gives its value, as on the Lua Console's input
 		/// line; statements give what they return. The functions that wait for a frame are refused, since nothing
@@ -533,6 +655,59 @@ end
 			return terminated ? (false, TakeAgentResults()) : (true, [ ]);
 		}
 
+		/// <summary>
+		/// run_lua inside a running script (upstream cf945cf2, issue 876): the code runs in a coroutine of
+		/// its own with <paramref name="target"/>'s locals and upvalues as its environment (see
+		/// <see cref="ScriptEnvGlue"/>), so it can call the script's local functions and read and write its
+		/// locals; globals are the fallback. An error in the snippet comes back through
+		/// <paramref name="onError"/> and leaves the target script undisturbed, suspended where it was.
+		/// </summary>
+		public object[] RunTextInScript(LuaFile file, LuaFile target, string code, Action<string> onError, double seconds = 0)
+		{
+			_scriptEnvTargets[file] = target;
+			try
+			{
+				var chunk = AgentChunk(code, seconds, inScript: true);
+				file.Start(SpawnCoroutineAndSandbox(chunk, "run_lua", Path.GetDirectoryName(file.Path)));
+				LuaStatus? status = null;
+				var failed = false;
+				Sandbox(file, () => status = file.Thread.Resume(), message =>
+				{
+					failed = true;
+					onError(message);
+				}, ApiGroup.YIELDING);
+				if (failed) return [ ];
+				if (status != LuaStatus.OK)
+				{
+					onError($"The code did not run to its end ({status}).");
+					return [ ];
+				}
+				return TakeAgentResults();
+			}
+			finally
+			{
+				_scriptEnvTargets.Remove(file);
+			}
+		}
+
+		/// <summary>
+		/// run_lua inside a running script, across frames (issue 876): as <see cref="RunTextInScript"/>, but
+		/// the snippet runs as a script that may wait for frames, resumed by the main loop each frame.
+		/// </summary>
+		public (bool Waiting, object[] Results) RunTextInScriptAcrossFrames(LuaFile file, LuaFile target, string code, double seconds, Action<string> onError)
+		{
+			_scriptEnvTargets[file] = target;
+			var chunk = AgentChunk(code, seconds, inScript: true);
+			file.Start(SpawnCoroutineAndSandbox(chunk, "run_lua", Path.GetDirectoryName(file.Path)));
+			var (_, terminated) = ResumeScript(file, onError);
+			if (terminated)
+			{
+				_scriptEnvTargets.Remove(file);
+				return (false, TakeAgentResults());
+			}
+			return (true, [ ]);
+		}
+
 		/// <summary>What the agent's code returned, as <see cref="RunText"/> left it, and the global is cleared.</summary>
 		public object[] TakeAgentResults()
 		{
@@ -550,7 +725,7 @@ end
 		/// line, and statements give what they return. With <paramref name="seconds"/> more than 0, a debug hook
 		/// stops it with an error once that much of the machine's time has passed (issue 571).
 		/// </summary>
-		private static string AgentChunk(string code, double seconds)
+		private static string AgentChunk(string code, double seconds, bool inScript = false)
 		{
 			// the code as a Lua long string, whose brackets it does not contain
 			var level = new string('=', Enumerable.Range(0, 64).First(n => !code.Contains("]" + new string('=', n) + "]")));
@@ -565,6 +740,18 @@ end
 					+ $"    error([==[The code was still running after {limit} seconds, so it was stopped.]==], 0)\n"
 					+ "  end\n"
 					+ "end, \"\", 10000)\n";
+			}
+			if (inScript)
+			{
+				// run_lua's script scope (issue 876): the snippet's _ENV is the proxy over the target
+				// script, so its locals read and write live and everything else falls back to globals
+				return guard
+					+ $"local code = {text}\n"
+					+ "local env = __chimera_script_env()\n"
+					+ "local run, failed = load('return ' .. code, '=input', 't', env)\n"
+					+ "if not run then run, failed = load(code, '=input', 't', env) end\n"
+					+ "if not run then error(failed, 0) end\n"
+					+ $"{RunTextResults} = table.pack(run())\n";
 			}
 			return guard
 				+ $"local code = {text}\n"
@@ -630,6 +817,7 @@ end
 					{
 						anyStopped = true;
 						lf.Stop();
+						_scriptEnvTargets.Remove(lf);
 					}
 
 					lf.FrameWaiting = waitForFrame;

@@ -106,6 +106,57 @@ namespace Chimera.Tests.Client.Common.lua
 		}
 
 		/// <summary>
+		/// run_lua inside a script (upstream cf945cf2, issue 876): the snippet reads and writes the
+		/// target's locals and calls its local functions live, while the script is suspended at its
+		/// yield; an error in the snippet comes back and leaves the script undisturbed.
+		/// </summary>
+		[TestMethod]
+		public void CodeRunInsideAScriptSeesAndWritesItsLocals()
+		{
+			LuaTestContext context = new();
+			context.AddScript("locals.lua", true);
+			context.RunFrameWaiting();
+			context.AssertLogMatches("ready");
+
+			var (results, error) = context.RunInScript(0, "return bump(5)");
+			Assert.IsNull(error, error);
+			Assert.AreEqual(5.0, Convert.ToDouble(results[0]));
+
+			var (read, readError) = context.RunInScript(0, "return counter");
+			Assert.IsNull(readError, readError);
+			Assert.AreEqual(5.0, Convert.ToDouble(read[0]), "the write through the snippet is the script's own local now");
+
+			var (_, brokenError) = context.RunInScript(0, "error('boom')");
+			StringAssert.Contains(brokenError, "boom");
+			Assert.AreEqual(LuaFile.RunState.Running, context.GetScriptState(0), "the script was not disturbed");
+
+			context.RunFrameWaiting();
+			context.AssertLogMatches("ready", "counter=5");
+		}
+
+		/// <summary>
+		/// run_lua inside a script, across frames (issue 876): a snippet that waits on emu.yield() inside
+		/// another script resumes on the next pass and returns what its target's locals now say.
+		/// </summary>
+		[TestMethod]
+		public void CodeRunInsideAScriptAcrossFramesWaitsAndReturns()
+		{
+			LuaTestContext context = new();
+			context.AddScript("locals.lua", true);
+			context.RunFrameWaiting();
+
+			var (waiting, _, startError) = context.StartInScriptAcrossFrames(0, "emu.yield(); return bump(2)");
+			Assert.IsTrue(waiting);
+			Assert.IsNull(startError, startError);
+
+			context.RunYielding();
+			var (ended, results, error) = context.FinishAgentTextAcrossFrames();
+			Assert.IsTrue(ended);
+			Assert.IsNull(error, error);
+			Assert.AreEqual(2.0, Convert.ToDouble(results[0]));
+		}
+
+		/// <summary>
 		/// A resume pump arriving while a script is already on the active stack must not run it
 		/// again (upstream fb93ca61: the re-entrant turn resumed the running coroutine, it failed
 		/// with "cannot resume non-suspended coroutine", and the script stopped). Simulated here

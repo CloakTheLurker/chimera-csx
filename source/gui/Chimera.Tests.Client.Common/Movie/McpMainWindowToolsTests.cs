@@ -112,6 +112,23 @@ namespace Chimera.Tests.Client.Common.Movie
 				return Finished;
 			}
 
+			public (string Script, string Code, double Seconds)? RanInScript;
+			public (object[] Results, string? Error, string Output) RanInScriptResult = ([ ], null, "");
+
+			public (object[] Results, string? Error, string Output) RunLuaInScript(string script, string code, double seconds)
+			{
+				RanInScript = (script, code, seconds);
+				return RanInScriptResult;
+			}
+
+			public (bool Waiting, object[] Results, string? Error, string Output) StartedInScript = (false, [ ], null, "");
+
+			public (bool Waiting, object[] Results, string? Error, string Output) StartLuaFramesInScript(string script, string code, double seconds)
+			{
+				RanInScript = (script, code, seconds);
+				return StartedInScript;
+			}
+
 			public AgentHostInput AgentInput { get; } = new();
 
 			public (long X, long Y, long Buttons, long Wheel, bool AgentActive) AgentMouseState()
@@ -509,6 +526,41 @@ namespace Chimera.Tests.Client.Common.Movie
 			(isError, text) = Run(null, new FakeChimera(), "run_lua", """{ "code": "return 1" }""");
 			Assert.IsTrue(isError, "with no Lua there is nothing to run it");
 			StringAssert.Contains(text, "Lua cannot run");
+		}
+
+		/// <summary>
+		/// run_lua's script scope (upstream cf945cf2, issue 876): with 'script' the code runs inside that
+		/// script, sync and across frames; a resolution error comes back as the call's error.
+		/// </summary>
+		[TestMethod]
+		public void RunLuaRunsInsideAScriptWhenAsked()
+		{
+			FakeChimera chimera = new() { Functions = Functions(), RanInScriptResult = ([5.0], null, "bumped\n") };
+			var (isError, text) = Run(null, chimera, "run_lua", """{ "code": "return bump(5)", "script": "locals" }""");
+			Assert.IsFalse(isError, text);
+			Assert.AreEqual(("locals", "return bump(5)", 10.0), chimera.RanInScript!.Value);
+			var answer = JObject.Parse(text);
+			Assert.AreEqual(5.0, (double) answer["results"]![0]!);
+			Assert.AreEqual("bumped\n", (string) answer["output"]!);
+
+			chimera.RanInScriptResult = ([ ], "No script called 'nope' is in the Lua Console.", "");
+			(isError, text) = Run(null, chimera, "run_lua", """{ "code": "return 1", "script": "nope" }""");
+			Assert.IsTrue(isError);
+			StringAssert.Contains((string) JObject.Parse(text)["error"]!, "No script called");
+
+			(isError, text) = Run(null, chimera, "run_lua", """{ "code": "return 1", "script": 5 }""");
+			Assert.IsTrue(isError);
+			StringAssert.Contains(text, "'script' must be a string");
+
+			// with frames: the in-script start is asked, and the playback begins
+			var movie = TasMovieTests.MakeMovie(3);
+			FakeWindow window = new();
+			chimera.StartedInScript = (true, [ ], null, "");
+			var pending = McpHostTools.Run(movie, window, "run_lua", """{ "code": "emu.yield(); return bump(2)", "script": "locals", "frames": 5 }""", out var pendingError, chimera);
+			Assert.IsNull(pending, "the answer comes when the frames stop");
+			Assert.IsFalse(pendingError);
+			Assert.AreEqual(("locals", "emu.yield(); return bump(2)", 15.0), chimera.RanInScript!.Value, "with frames a second a frame more");
+			Assert.AreEqual(5, window.PlayedFrames);
 		}
 
 		/// <summary>

@@ -66,6 +66,9 @@ namespace Chimera.Client.Common
 
 		public string Event { get; }
 
+		/// <summary>The Lua function itself (run_lua's script scope reads its upvalues, upstream cf945cf2).</summary>
+		public LuaFunction Function => _function;
+
 		public object[] Call(params object[] args)
 		{
 			object[] ret = null;

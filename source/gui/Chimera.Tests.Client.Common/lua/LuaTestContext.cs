@@ -113,6 +113,36 @@ namespace Chimera.Tests.Client.Common.lua
 			return (waiting, results, error);
 		}
 
+		/// <summary>run_lua inside a script (issue 876): the agent's text run with the target script's locals
+		/// as its environment, to its end, with a time limit.</summary>
+		public (object[] Results, string? Error) RunInScript(int targetIndex, string code, double seconds = 10)
+		{
+			LuaFile file = new(Path.Combine(Environment.CurrentDirectory, "lua", "agent"), () => { });
+			string? error = null;
+			var results = lua.RunTextInScript(file, lua.ScriptList[targetIndex], code, message => error = message, seconds);
+			if (error is null && file.ShouldKeepRunning()) lua.ScriptList.Add(file);
+			else file.Stop();
+			return (results, error);
+		}
+
+		/// <summary>run_lua inside a script, across frames (issue 876): the agent's text started with the
+		/// target's locals as its environment, as a script that may wait for frames.</summary>
+		public (bool Waiting, object[] Results, string? Error) StartInScriptAcrossFrames(int targetIndex, string code, double seconds = 10)
+		{
+			_agentFrames = new(Path.Combine(Environment.CurrentDirectory, "lua", "agent"), () => { });
+			lua.ScriptList.Add(_agentFrames);
+			string? error = null;
+			var (waiting, results) = lua.RunTextInScriptAcrossFrames(_agentFrames, lua.ScriptList[targetIndex], code, seconds, message => error = message);
+			if (!waiting)
+			{
+				lua.ScriptList.Remove(_agentFrames);
+				lua.ForgetScriptEnvTarget(_agentFrames);
+				_agentFrames.Stop();
+				_agentFrames = null;
+			}
+			return (waiting, results, error);
+		}
+
 		/// <summary>run_lua with frames: the text once the frames are played; whether it ended on its own, and what it returned (issue 571).</summary>
 		public (bool Ended, object[] Results, string? Error) FinishAgentTextAcrossFrames()
 		{

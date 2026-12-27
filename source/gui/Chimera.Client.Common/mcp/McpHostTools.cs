@@ -127,6 +127,19 @@ namespace Chimera.Client.Common
 		/// </summary>
 		(bool Ended, object[] Results, string? Error, string Output) FinishLuaFrames();
 
+		/// <summary>
+		/// run_lua inside a script (issue 876): the code run with that script's locals and upvalues as its
+		/// environment; what it returned, the error it raised (the script itself untouched), and printed.
+		/// </summary>
+		(object[] Results, string? Error, string Output) RunLuaInScript(string script, string code, double seconds);
+
+		/// <summary>
+		/// run_lua inside a script, across frames (issue 876): the code started as a script that may wait
+		/// for frames, with the target script's locals as its environment. Whether it still waits, what it
+		/// returned if it ended, the error it stopped on, and what the console printed.
+		/// </summary>
+		(bool Waiting, object[] Results, string? Error, string Output) StartLuaFramesInScript(string script, string code, double seconds);
+
 		/// <summary>lua_input (issue 876): the virtual host input an agent holds for Lua scripts, merged over
 		/// the real host state by the input API and cleared when the server stops or its client disconnects.</summary>
 		AgentHostInput AgentInput { get; }
@@ -566,6 +579,16 @@ namespace Chimera.Client.Common
 				}
 				seconds = (double) limit;
 			}
+			string? scriptName = null;
+			if (arguments["script"] is { Type: not JTokenType.Null } scriptToken)
+			{
+				if (scriptToken.Type is not JTokenType.String)
+				{
+					return Refuse("'script' must be a string.", out isError);
+				}
+				var trimmed = ((string) scriptToken).Trim();
+				if (trimmed.Length > 0) scriptName = trimmed;
+			}
 			if (arguments["frames"] is { } asked)
 			{
 				if (asked.Type is not JTokenType.Integer || (long) asked is < 1 or > 600)
@@ -579,7 +602,9 @@ namespace Chimera.Client.Common
 				var frames = (int) (long) asked;
 				// with frames a second a frame more, unless the agent said how long
 				var allowed = arguments["seconds"] is null ? Math.Min(300, seconds + frames) : seconds;
-				var (waiting, results, error, output) = chimera.StartLuaFrames(code, allowed);
+				var (waiting, results, error, output) = scriptName is null
+					? chimera.StartLuaFrames(code, allowed)
+					: chimera.StartLuaFramesInScript(scriptName, code, allowed);
 				if (error is not null)
 				{
 					isError = true;
@@ -597,7 +622,9 @@ namespace Chimera.Client.Common
 				// answered when the frames are played: McpHostTools.LuaFramesAnswer
 				return null;
 			}
-			var (ran, raised, printed) = chimera.RunLua(code, seconds);
+			var (ran, raised, printed) = scriptName is null
+				? chimera.RunLua(code, seconds)
+				: chimera.RunLuaInScript(scriptName, code, seconds);
 			if (raised is not null)
 			{
 				isError = true;

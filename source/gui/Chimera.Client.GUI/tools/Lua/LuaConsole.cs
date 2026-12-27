@@ -695,8 +695,126 @@ namespace Chimera.Client.GUI
 			var error = agent.LastError;
 			var results = ended && error is null ? LuaImp.TakeAgentResults() : [ ];
 			LuaImp.ScriptList.Remove(agent);
+			LuaImp.ForgetScriptEnvTarget(agent);
 			agent.Stop();
 			return (ended, results, error);
+		}
+
+		/// <summary>
+		/// run_lua's script scope (upstream cf945cf2, issue 876): the script a name or path from
+		/// lua_scripts asks for - exact path first, then file name, then name without extension;
+		/// an ambiguous answer names the candidates, a missing one lists what is loaded.
+		/// </summary>
+		private LuaFile? ResolveScriptForAgent(string asked, out string matchedName, out string? error)
+		{
+			matchedName = "";
+			error = null;
+			var loaded = _openedFiles.Where(static f => !f.IsSeparator).ToList();
+			static string Absolute(string path)
+			{
+				try
+				{
+					return Path.GetFullPath(path);
+				}
+				catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+				{
+					return path;
+				}
+			}
+			var askedAbsolute = Absolute(asked);
+			var exact = loaded.Where(f => f.Path == asked || Absolute(f.Path) == askedAbsolute).ToList();
+			var byFile = loaded.Where(f => Path.GetFileName(f.Path) == asked).ToList();
+			var byStem = loaded.Where(f => Path.GetFileNameWithoutExtension(f.Path) == asked).ToList();
+			var hits = exact.Count > 0 ? exact : byFile.Count > 0 ? byFile : byStem;
+			if (hits.Count is 0)
+			{
+				error = loaded.Count is 0
+					? "No scripts are loaded in the Lua Console. Start one with lua_script first."
+					: $"No script called '{asked}' is in the Lua Console. Loaded scripts: {string.Join(", ", loaded.Select(f => Path.GetFileNameWithoutExtension(f.Path)))}.";
+				return null;
+			}
+			if (hits.Count > 1)
+			{
+				error = $"More than one script matches '{asked}': pass its full path instead ({string.Join(", ", hits.Select(f => f.Path))}).";
+				return null;
+			}
+			var target = hits[0];
+			matchedName = Path.GetFileNameWithoutExtension(target.Path);
+			if (target.Thread is null)
+			{
+				error = $"Script '{matchedName}' is stopped. Start it with lua_script first.";
+				return null;
+			}
+			return target;
+		}
+
+		/// <summary>
+		/// run_lua inside a running script (issue 876): the code runs in a coroutine of its own with the
+		/// target script's locals and upvalues as its environment, where the person sees it; an error in
+		/// the snippet comes back and leaves the script undisturbed. The functions that wait for a frame
+		/// are refused before it runs, as in <see cref="RunForAgent"/>.
+		/// </summary>
+		public (object[] Results, string/*?*/ Error) RunInScriptForAgent(string script, string code, double seconds = 10)
+		{
+			var target = ResolveScriptForAgent(script, out var name, out var resolveError);
+			if (target is null)
+			{
+				WriteToOutputWindow(resolveError + "\n");
+				_messageCount = 0;
+				return ([ ], resolveError);
+			}
+			WriteToOutputWindow($"[agent:{name}] {code}\n");
+			if (WaitsForAFrame(code))
+			{
+				const string refused = "emu.frameadvance() and emu.yield() wait for a frame, which a run_lua without frames cannot: give it frames, or run it as a script.";
+				WriteToOutputWindow(refused + "\n");
+				_messageCount = 0;
+				return ([ ], refused);
+			}
+			string/*?*/ error = null;
+			LuaFile agent = new(Path.Combine(Config.PathEntries.LuaAbsolutePath(), "agent"), UpdateRegisteredFunctionsDialog);
+			var results = LuaImp.RunTextInScript(agent, target, code, message =>
+			{
+				error = message;
+				WriteToOutputWindow(message + "\n");
+			}, seconds);
+			if (error is null && agent.ShouldKeepRunning()) LuaImp.ScriptList.Add(agent);
+			else agent.Stop();
+			_messageCount = 0;
+			return (results, error);
+		}
+
+		/// <summary>
+		/// run_lua inside a running script, across frames (issue 876): the code started as a script that
+		/// may wait for frames, with the target's locals as its environment. Whether it still waits;
+		/// what it returned if it ended.
+		/// </summary>
+		public (bool Waiting, object[] Results, string/*?*/ Error) StartInScriptForAgentAcrossFrames(string script, string code, double seconds)
+		{
+			var target = ResolveScriptForAgent(script, out var name, out var resolveError);
+			if (target is null)
+			{
+				WriteToOutputWindow(resolveError + "\n");
+				_messageCount = 0;
+				return (false, [ ], resolveError);
+			}
+			WriteToOutputWindow($"[agent:{name}] {code}\n");
+			string/*?*/ error = null;
+			LuaFile agent = new(Path.Combine(Config.PathEntries.LuaAbsolutePath(), "agent"), UpdateRegisteredFunctionsDialog);
+			LuaImp.ScriptList.Add(agent);
+			var (waiting, results) = LuaImp.RunTextInScriptAcrossFrames(agent, target, code, seconds, message =>
+			{
+				error = message;
+				WriteToOutputWindow(message + "\n");
+			});
+			if (waiting) _agentFrames = agent;
+			else
+			{
+				LuaImp.ScriptList.Remove(agent);
+				agent.Stop();
+			}
+			_messageCount = 0;
+			return (waiting, results, error);
 		}
 
 		/// <summary>The MCP server's lua_script: a script file started, as File &gt; Open Script starts one, or stopped and taken out; the error it failed to start on, or null.</summary>

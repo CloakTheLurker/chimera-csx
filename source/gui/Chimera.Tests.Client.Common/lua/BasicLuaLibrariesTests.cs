@@ -1,4 +1,9 @@
-﻿using Chimera.Client.Common;
+﻿using System;
+using System.IO;
+
+using Chimera.Client.Common;
+
+using NLua;
 
 namespace Chimera.Tests.Client.Common.lua
 {
@@ -103,6 +108,39 @@ namespace Chimera.Tests.Client.Common.lua
 
 			// assert
 			Assert.AreEqual(LuaFile.RunState.Disabled, context.GetScriptState(0));
+		}
+
+		/// <summary>
+		/// The Lua SQL library against the vendored e_sqlite3 (extern/sqlite3): a script creates a
+		/// database, writes a row and reads it back through SQLitePCLRaw's provider.
+		/// </summary>
+		[TestMethod]
+		public void AScriptCanUseTheSqliteLibrary()
+		{
+			var db = Path.Combine(Path.GetTempPath(), $"chimera-sqlite-{Guid.NewGuid():N}.db").Replace('\\', '/');
+			try
+			{
+				LuaTestContext context = new();
+				var (results, error) = context.RunAgentText($"""
+					local made = SQL.createdatabase("{db}")
+					local opened = SQL.opendatabase("{db}")
+					local wrote = SQL.writecommand("CREATE TABLE t (id integer PRIMARY KEY, name text NOT NULL); INSERT INTO t VALUES (1, 'saw');")
+					return made, opened, wrote, SQL.readcommand("SELECT name FROM t WHERE id = 1")
+					""", 10);
+				Assert.IsNull(error, error);
+				Assert.AreEqual("Database Created Successfully", (string) results[0]!);
+				Assert.AreEqual("Database Opened Successfully", (string) results[1]!);
+				Assert.AreEqual("Command ran successfully", (string) results[2]!);
+				var rows = (LuaTable) results[3]!;
+				Assert.AreEqual("saw", rows["name 0"]?.ToString());
+			}
+			finally
+			{
+				foreach (var suffix in new[] { "", "-wal", "-shm" })
+				{
+					try { File.Delete(db + suffix); } catch (IOException) { }
+				}
+			}
 		}
 
 		/// <summary>

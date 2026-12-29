@@ -11,6 +11,14 @@ shift 5 || true
 # meson passes builddir-relative paths; tools below cd elsewhere, so absolutize
 bld="$(realpath -m "$bld")"
 out="$(realpath -m "$out")"
+base="$(basename "$out")"
+
+# Optional shared-library cache (used by CI, keyed on submodule commits and
+# build files). When unset, builds normally from source.
+if [ -n "${CHIMERA_NESTED_CACHE:-}" ] && [ -f "$CHIMERA_NESTED_CACHE/$base" ]; then
+	cmp -s "$CHIMERA_NESTED_CACHE/$base" "$out" 2>/dev/null || cp "$CHIMERA_NESTED_CACHE/$base" "$out"
+	exit 0
+fi
 
 case "$kind" in
 meson)
@@ -54,6 +62,10 @@ esac
 if [ -z "$lib" ] || [ ! -f "$lib" ]; then
 	echo "nested-build: no library found for $out in $bld" >&2
 	exit 1
+fi
+if [ -n "${CHIMERA_NESTED_CACHE:-}" ]; then
+	mkdir -p "$CHIMERA_NESTED_CACHE"
+	cp "$lib" "$CHIMERA_NESTED_CACHE/$base"
 fi
 # only when it changed: the target is asked at every build (meson.build)
 cmp -s "$lib" "$out" 2>/dev/null || cp "$lib" "$out"

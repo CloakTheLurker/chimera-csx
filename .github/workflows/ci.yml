@@ -9,6 +9,9 @@ on:
     # Documentation-only changes do not need CI. The paths filter ignores
     # Markdown, text files, docs and licence texts, while still running for
     # code-coupled text files such as meson_options.txt and test inputs.
+    # Preflight below makes the same call by content (it also covers roster
+    # edits, which the paths filter cannot tell from code) and skips the heavy
+    # jobs only when the parent commit already passed this workflow.
     paths:
       - '**'
       - '!**.md'
@@ -33,7 +36,7 @@ on:
   workflow_dispatch:
   schedule:
     # daily, to catch environment drift even when nothing is committed
-    - cron: '0 4 * * *'
+    - cron: '0 2 * * *'
 
 # Keyed by the EVENT as well as the ref. A push and the nightly
 # schedule are different runs of the same workflow on the same ref, so without
@@ -47,21 +50,30 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
-  witness-level-a:
-    # Level A is the fast gate: the native C reference records/verifies the
-    # goldens, and the waterboxed core.wbx must reproduce them byte-for-byte
-    # (including a per-frame whole-machine savestate pass). It needs only gcc,
-    # python3 and meson - no .NET, Mono or X - so it runs on every push.
-    # The full frontend gate (Level B) runs in parallel in witness-full below.
-    name: witness level A (core equivalence)
-    runs-on: ubuntu-latest
+  preflight:
+    # Fast checks that need nothing built (~15-20 s), plus the cache keys the
+    # heavy jobs share and whether this commit changed any code. Pure
+    # documentation or core-roster edits skip the heavy jobs, but on pushes
+    # ONLY when the parent commit already passed this workflow (so Release
+    # never publishes an untested code commit).
+    name: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+      minibox_sha: ${{ steps.plan.outputs.minibox_sha }}
+      nested_hash: ${{ steps.plan.outputs.nested_hash }}
+      cache_day: ${{ steps.plan.outputs.cache_day }}
     steps:
       - uses: actions/checkout@v6
         with:
-          # only the waterbox host/toolchain is needed here, not the frontend's
-          # native dependencies (SDL2, OpenAL, ...)
           submodules: false
+          fetch-depth: 0
 
       - name: No network code
         # Chimera reaches for nothing over the network (docs/core-manager.md).
@@ -74,25 +86,111 @@ jobs:
         # core's release page (issue 357); its own check needs nothing built
         run: python3 tools/release-changes.py --self-test
 
+      - name: Plan cache keys and whether code changed
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Submodule hashes used to key the miniBox and vendored library caches.
+          minibox_sha=$(git ls-tree HEAD extern/chimera-common-minibox | awk '{print $3}')
+          nested_hash=$(git ls-tree HEAD extern/zstd extern/SDL2/SDL extern/SDL2/libusb extern/openal-soft | sha256sum | cut -c1-16)
+          cache_day=$(date -u +%Y-%m-%d)
+          echo "minibox_sha=$minibox_sha" >> "$GITHUB_OUTPUT"
+          echo "nested_hash=$nested_hash" >> "$GITHUB_OUTPUT"
+          echo "cache_day=$cache_day" >> "$GITHUB_OUTPUT"
+
+          # Pure documentation or roster edits skip the heavy jobs. On a pull
+          # request always; on a push only when the parent commit already
+          # passed this workflow on this branch, so the commit Release could
+          # publish is never an untested code commit.
+          code=true
+          if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              base="$PR_BASE"
+              head="$PR_HEAD"
+            else
+              base="$PUSH_BEFORE"
+              head="$HEAD_SHA"
+            fi
+            if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] \
+               && git cat-file -e "$base^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$base" "$head")
+              if [ -n "$changed" ]; then
+                docs_only=true
+                while IFS= read -r path; do
+                  case "$path" in
+                    README.md|CREDITS.md|AGENTS.md|CHANGELOG.md|LICENSE|LICENSE.*|official-cores.json|third-party-cores.json|docs/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE*) ;;
+                    *) docs_only=false; break ;;
+                  esac
+                done <<< "$changed"
+                if [ "$docs_only" = "true" ]; then
+                  if [ "$EVENT_NAME" = "pull_request" ]; then
+                    echo "Docs/roster-only pull request: skipping heavy builds and tests"
+                    code=false
+                  else
+                    passed=$(gh run list --workflow CI --branch chimera-csx --status success \
+                      --limit 50 --json headSha --jq '.[].headSha' 2>/dev/null || true)
+                    if echo "$passed" | grep -qx "$base"; then
+                      echo "Docs/roster-only push on top of passing commit $base: skipping heavy builds and tests"
+                      code=false
+                    else
+                      echo "Docs/roster-only push, but parent $base has not passed CI: running full CI"
+                    fi
+                  fi
+                fi
+              fi
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  witness-level-a:
+    # Level A is the fast gate: the native C reference records/verifies the
+    # goldens, and the waterboxed core.wbx must reproduce them byte-for-byte
+    # (including a per-frame whole-machine savestate pass). It needs only gcc,
+    # python3 and meson - no .NET, Mono or X - so it runs on every push.
+    # It also builds the synth package the full job below reuses, so miniBox
+    # and the guest toolchain are built once per push, not once per job.
+    name: witness level A (core equivalence)
+    needs: preflight
+    if: needs.preflight.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # only the waterbox host/toolchain is needed here, not the frontend's
+          # native dependencies (SDL2, OpenAL, ...)
+          submodules: false
+
       - name: Check out miniBox
         run: git submodule update --init extern/chimera-common-minibox
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends meson ninja-build build-essential python3
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends meson ninja-build build-essential python3
 
-      - name: Build miniBox (host + guest toolchain)
-        run: |
-          meson setup extern/chimera-common-minibox/build/meson-linux extern/chimera-common-minibox
-          meson compile -C extern/chimera-common-minibox/build/meson-linux
-          # The guest toolchain is not in the default target set: the frontend
-          # never needs it, a core author does. build-box.sh does need it, so
-          # name both targets rather than assume the plain compile made them.
-          meson compile -C extern/chimera-common-minibox/build/meson-linux musl-gcc emulibc.c.o
+      - name: Cache miniBox host and guest toolchain
+        id: minibox-cache
+        uses: actions/cache@v6
+        with:
+          path: extern/chimera-common-minibox/build/meson-linux
+          key: minibox-v1-x86_64-${{ needs.preflight.outputs.minibox_sha }}
 
-      - name: Build the waterboxed synth core (core.wbx) and its tester
-        run: sh tests/synth/package-box/build-box.sh
+      - name: Keep cached miniBox build timestamps newer than fresh checkout
+        if: steps.minibox-cache.outputs.cache-hit == 'true'
+        run: find extern/chimera-common-minibox/build/meson-linux -exec touch -c {} +
+
+      - name: Build miniBox, synth package, and test ROMs
+        # build-package.sh sets miniBox up if the cache missed it, builds the
+        # guest toolchain, the waterboxed synth core (synth.wbx, synth-low.wbx
+        # and its Level A tester) and the packaged core the full job reuses.
+        run: ./tests/synth/build-package.sh
 
       - name: Witness - Level A
         run: ./tests/synth/run-witness.sh --level a
@@ -104,21 +202,36 @@ jobs:
           name: witness-level-a-work
           path: tests/synth/work/
 
+      - name: Share synth package with the full job
+        uses: actions/upload-artifact@v7
+        with:
+          name: synth-core-x86_64
+          path: |
+            build/Cores/synth-box.chimeraCore
+            tests/synth/package-box/synth.wbx
+            tests/synth/package-box/synth-low.wbx
+            tests/synth/package-box/synth-run-box
+            tests/synth/roms/*.testrom
+          if-no-files-found: error
+          retention-days: 1
+
   witness-full:
     # The full gate, including Level B: Chimera runs headless under Mono + Xvfb,
     # loads the core.wbx package through Chimera's built-in generic waterbox
     # adapter, replays the movies, and the RAM/VRAM dumps must be byte-identical
     # to the Level A goldens - in both simple and rerecord (per-frame
-    # whole-machine savestate) modes.
-    #
-    # This builds the entire frontend: every native dependency (SDL2, OpenAL,
-    # zstd, cimgui, lua, sqlite3) plus the .NET solution, so it
-    # takes minutes rather than seconds. It still runs per push - the level A
-    # job above gives fast feedback meanwhile - and on a daily schedule, which
-    # catches environment drift (toolchain/runner image changes) with no commit.
+    # whole-machine savestate) modes. The synth package and miniBox build come
+    # from the level A job (the Level A tester links the miniBox host library
+    # by an absolute rpath into that build directory, so the cache is restored
+    # here too and its timestamps touched, exactly as there).
     name: witness levels A+B (frontend)
-    runs-on: ubuntu-latest
+    needs: [preflight, witness-level-a]
+    if: needs.preflight.outputs.code == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      CCACHE_MAXSIZE: 200M
+      CCACHE_COMPRESS: '1'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -131,22 +244,64 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            meson ninja-build build-essential cmake pkg-config python3 \
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends \
+            meson ninja-build build-essential cmake pkg-config python3 ccache \
             mono-complete xvfb \
             libgl1-mesa-dev libegl-dev libx11-dev libxext-dev libasound2-dev
+
+      - name: Cache vendored shared libraries (zstd, SDL2, OpenAL Soft)
+        uses: actions/cache@v6
+        with:
+          path: build/deps/nested-linux
+          key: nested-v1-linux-${{ needs.preflight.outputs.nested_hash }}-${{ hashFiles('meson.build', 'extern/meson/**') }}
+
+      - name: Cache miniBox host and guest toolchain
+        id: minibox-cache
+        uses: actions/cache@v6
+        with:
+          path: extern/chimera-common-minibox/build/meson-linux
+          key: minibox-v1-x86_64-${{ needs.preflight.outputs.minibox_sha }}
+
+      - name: Keep cached miniBox build timestamps newer than fresh checkout
+        if: steps.minibox-cache.outputs.cache-hit == 'true'
+        run: find extern/chimera-common-minibox/build/meson-linux -exec touch -c {} +
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/ccache
+          key: ccache-v1-linux-${{ needs.preflight.outputs.cache_day }}
+          restore-keys: |
+            ccache-v1-linux-
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-v1-${{ hashFiles('source/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-v1-
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0'
 
+      - name: Download synth package from level A
+        uses: actions/download-artifact@v7
+        with:
+          name: synth-core-x86_64
+          path: .
+
       - name: Build native dependencies (installs into build/dll)
         run: |
+          export CCACHE_DIR="$HOME/ccache"
+          export CHIMERA_NESTED_CACHE="$PWD/build/deps/nested-linux"
           meson setup build/meson-linux --prefix "$PWD/build" --libdir dll
           meson compile -C build/meson-linux
           meson install -C build/meson-linux
+          ccache -s || true
 
       - name: Engine unit tests
         # The 18 `meson test` cases over the engine: sha1, the movie log and its
@@ -167,9 +322,6 @@ jobs:
 
       - name: Build the managed solution
         run: dotnet build source/gui/Chimera.sln -c Release /nodeReuse:false -p:UseSharedCompilation=false
-
-      - name: Build the waterboxed synth core package
-        run: ./tests/synth/build-package.sh
 
       - name: Unit tests (logic + windows)
         # The window tests construct real forms, so they need the same Xvfb the
@@ -215,8 +367,13 @@ jobs:
     # the first real packages arrived. The step below fails the job if the fetch
     # produced no packages, so a silent nothing cannot pass again.
     name: published cores (package contract)
-    runs-on: ubuntu-latest
+    needs: preflight
+    if: needs.preflight.outputs.code == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CCACHE_MAXSIZE: 200M
+      CCACHE_COMPRESS: '1'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -230,11 +387,33 @@ jobs:
         # because reading a package is the ENGINE's job now (ce_package_open),
         # so this job has to build libchimera like any other.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            meson ninja-build build-essential cmake pkg-config python3 \
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends \
+            meson ninja-build build-essential cmake pkg-config python3 ccache \
             mono-complete \
             libgl1-mesa-dev libegl-dev libx11-dev libxext-dev libasound2-dev
+
+      - name: Cache vendored shared libraries (zstd, SDL2, OpenAL Soft)
+        uses: actions/cache@v6
+        with:
+          path: build/deps/nested-linux
+          key: nested-v1-linux-${{ needs.preflight.outputs.nested_hash }}-${{ hashFiles('meson.build', 'extern/meson/**') }}
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/ccache
+          key: ccache-v1-linux-${{ needs.preflight.outputs.cache_day }}
+          restore-keys: |
+            ccache-v1-linux-
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-v1-${{ hashFiles('source/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-v1-
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
@@ -243,9 +422,12 @@ jobs:
 
       - name: Build native dependencies (installs into build/dll)
         run: |
+          export CCACHE_DIR="$HOME/ccache"
+          export CHIMERA_NESTED_CACHE="$PWD/build/deps/nested-linux"
           meson setup build/meson-linux --prefix "$PWD/build" --libdir dll
           meson compile -C build/meson-linux
           meson install -C build/meson-linux
+          ccache -s || true
 
       - name: Build the tests
         run: dotnet build source/gui/Chimera.Tests.Client.Common/Chimera.Tests.Client.Common.csproj -c Release /nodeReuse:false -p:UseSharedCompilation=false

@@ -772,12 +772,13 @@ namespace Chimera.Client.Common
 				agent.SetMouse((seed.X, seed.Y, seed.Buttons, seed.Wheel), mouseX, mouseY, buttonsSet | clickBit, buttonsClear, wheel, wheelDelta);
 			}
 
+			// the synchronous path only: releasing here must not touch the pending-frames
+			// tap statics (ReleaseLuaInputTap owns those) - a sync call must not let go of
+			// a press another call is still holding across its playback
 			void ReleaseTap()
 			{
 				foreach (var key in tapKeys) agent.SetKey(key, down: false);
 				if (tapButton != 0) agent.ReleaseButton(tapButton);
-				_luaInputTapKeys = null;
-				_luaInputTapButton = 0;
 			}
 
 			if (hasFrames)

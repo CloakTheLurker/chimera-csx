@@ -640,6 +640,14 @@ void theBuilds()
 	assert(has(answer, "chimera_mcp_mismatch") && has(answer, "get_pixels") && has(answer, "lua_input")
 		&& has(answer, "/opt/chimera/bin/chimera-mcp"));
 	stale.close();
+	/* the server notices the close on its own thread: a fresh client connecting at once can
+	 * have its first send refused on the half-torn-down pipe (seen on CI, 2026-12-29) */
+	{
+		const auto notice = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		while (ce_mcp_state() != CE_MCP_WAITING && std::chrono::steady_clock::now() < notice)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		assert(ce_mcp_state() == CE_MCP_WAITING);
+	}
 	/* a matching build clears the mismatch and omits chimera_mcp_mismatch from status */
 	chimera::PipeClient fresh;
 	assert(fresh.connect(connectErr));

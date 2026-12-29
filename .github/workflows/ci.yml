@@ -294,6 +294,13 @@ jobs:
           name: synth-core-x86_64
           path: .
 
+      - name: Make the shared synth tester runnable
+        # The artifact stores synth-run-box executable but the download does not
+        # restore the bit, and Level A's legs then fail as runner errors.
+        run: |
+          chmod +x tests/synth/package-box/synth-run-box
+          ldd tests/synth/package-box/synth-run-box || true
+
       - name: Build native dependencies (installs into build/dll)
         run: |
           export CCACHE_DIR="$HOME/ccache"

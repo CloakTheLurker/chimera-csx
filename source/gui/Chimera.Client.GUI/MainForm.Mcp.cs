@@ -119,13 +119,14 @@ namespace Chimera.Client.GUI
 			public void SeekTo(int frame)
 			{
 				_main._mcpAsked = (Frame, frame, false, -1);
-				_main.Tools.TAStudio.GoToFrame(frame);
+				// an agent's seek asks no long-seek question: the modal would block this call
+				_main.Tools.TAStudio.GoToFrame(frame, agentInitiated: true);
 			}
 
 			public void SeekTo(int frame, int lengthBefore)
 			{
 				_main._mcpAsked = (Frame, frame, false, lengthBefore);
-				_main.Tools.TAStudio.GoToFrame(frame);
+				_main.Tools.TAStudio.GoToFrame(frame, agentInitiated: true);
 			}
 
 			public bool SetCondition(string argumentsJson, out string why) => EngineMcp.SetCondition(_main.McpSession, argumentsJson, out why);
@@ -140,7 +141,7 @@ namespace Chimera.Client.GUI
 				// read of the input the engine notes, which is what get_input's "polled"
 				// reports (issue 691).
 				_main._mcpAsked = (Frame, frame, true, -1);
-				_main.Tools.TAStudio.GoToFrame(frame, skipLoadState: true);
+				_main.Tools.TAStudio.GoToFrame(frame, skipLoadState: true, agentInitiated: true);
 			}
 
 			public void PlayFrames(int frames) => _main.McpPlayFrames(frames);
@@ -1202,7 +1203,7 @@ namespace Chimera.Client.GUI
 				return;
 			}
 			// the counters say the snapshot's frame already, so this only stops any seek going on
-			Tools.TAStudio.GoToFrame(snap.Frame, skipLoadState: true);
+			Tools.TAStudio.GoToFrame(snap.Frame, skipLoadState: true, agentInitiated: true);
 			EngineMcp.Answer(McpSession, id, new JObject { ["frame"] = snap.Frame }.ToString(Formatting.None), isError: false);
 		}
 

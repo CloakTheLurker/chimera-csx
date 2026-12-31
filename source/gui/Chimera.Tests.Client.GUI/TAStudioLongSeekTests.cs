@@ -41,5 +41,15 @@ namespace Chimera.Tests.Client.GUI
 			Assert.IsFalse(TAStudio.SeekAsksFirst(TAStudio.FramesTooFewToAskAbout, 100, headless: false),
 				"a replay the last seek's speed makes short is not long");
 		}
+
+		[TestMethod]
+		public void AnAgentsSeekNeverAsks()
+		{
+			// an agent's seek is already allowed by the tick box, and the question
+			// is a modal dialog that would block the MCP call that asked for it
+			Assert.IsFalse(TAStudio.SeekAsksFirst(1000, 50, headless: false, agentInitiated: true),
+				"a replay that would ask a person asks an agent nothing");
+			Assert.IsFalse(TAStudio.SeekAsksFirst(100000, 0.5, headless: false, agentInitiated: true));
+		}
 	}
 }

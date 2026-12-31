@@ -10,7 +10,7 @@ namespace Chimera.Client.GUI
 		/// Seek to the given frame, past or future, and load a state first if doing so gets us there faster.
 		/// Does nothing if we are already on the given frame.
 		/// </summary>
-		public void GoToFrame(int frame, bool OnLeftMouseDown = false, bool skipLoadState = false)
+		public void GoToFrame(int frame, bool OnLeftMouseDown = false, bool skipLoadState = false, bool agentInitiated = false)
 		{
 			_lastRecordAction = -1;
 			// a new target is not the branch the last replay was aiming at
@@ -63,10 +63,13 @@ namespace Chimera.Client.GUI
 			 * nothing. A handful of frames is not a long seek, however slowly the
 			 * last one ran: one frame at a cold seek's fraction of a frame a
 			 * second read as fifteen seconds and asked (user-decided,
-			 * 2026-11-26). */
+			 * 2026-11-26). An agent's seek never asks: the question is a modal
+			 * dialog on this thread, so it blocks the MCP call that started the
+			 * seek until a person answers it, and the agent has already been
+			 * allowed by the tick box that gates its changes. */
 			var replayFrom = closestState >= 0 ? closestState : Emulator.Frame;
 			var replayFrames = frame - replayFrom;
-			if (SeekAsksFirst(replayFrames, _seekFramesPerSecond, HeadlessMode.Enabled))
+			if (SeekAsksFirst(replayFrames, _seekFramesPerSecond, HeadlessMode.Enabled, agentInitiated))
 			{
 				var answer = MessageBox.Show(this, LongSeekQuestion(frame, replayFrames, _seekFramesPerSecond, Config.TurboSeek),
 					"Long seek", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
@@ -229,10 +232,13 @@ namespace Chimera.Client.GUI
 		/// Whether a seek asks before it runs: its replay is more than ten seconds
 		/// at the speed the last seek ran (upstream issue 595) and at least
 		/// <see cref="FramesTooFewToAskAbout"/> frames. Headless asks nothing, and
-		/// a session with no measurement yet has nothing to estimate from.
+		/// a session with no measurement yet has nothing to estimate from. An
+		/// agent's seek asks nothing either: it is already allowed, and a modal
+		/// question would only hold its call hostage on this thread.
 		/// </summary>
-		internal static bool SeekAsksFirst(int replayFrames, double framesPerSecond, bool headless)
-			=> replayFrames >= FramesTooFewToAskAbout
+		internal static bool SeekAsksFirst(int replayFrames, double framesPerSecond, bool headless, bool agentInitiated = false)
+			=> !agentInitiated
+				&& replayFrames >= FramesTooFewToAskAbout
 				&& framesPerSecond > 0
 				&& !headless
 				&& replayFrames / framesPerSecond > 10;

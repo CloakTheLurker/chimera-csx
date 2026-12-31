@@ -106,6 +106,7 @@ namespace Chimera.Client.GUI
 		public static readonly IReadOnlyList<EncodePreset> Presets = new EncodePreset[]
 		{
 			new("MP4, H.264 and AAC (the default)", DefaultCommand),
+			new("Lossless 16x for pixel games", "-c:v chimera_16x -c:a aac -b:a 384k -f mp4"),
 			new("YouTube 2160p, landscape, smooth scaling", "-vf scale=-2:2160:flags=lanczos -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac -b:a 384k -f mp4"),
 			new("YouTube 2160p, landscape, sharp pixels", "-vf scale=-2:2160:flags=neighbor -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac -b:a 384k -f mp4"),
 			new("YouTube 2160p, portrait, smooth scaling", "-vf scale=2160:-2:flags=lanczos -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac -b:a 384k -f mp4"),

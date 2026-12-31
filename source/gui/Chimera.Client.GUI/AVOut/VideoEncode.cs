@@ -50,6 +50,17 @@ namespace Chimera.Client.GUI
 		public bool CaptureLua;
 
 		public int FrameCount => EndFrame - StartFrame + 1;
+
+		/// <summary>Whether a command names the lossless 16x preset (upstream 443b6262, issue 890): the word
+		/// chimera_16x, which this window replaces with copy when it starts ffmpeg, the H.264 being made here.</summary>
+		public static bool IsLossless16x(string command)
+		{
+			foreach (var word in command.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+			{
+				if (word.Trim('"') == "chimera_16x") return true;
+			}
+			return false;
+		}
 	}
 
 	/// <summary>How far along an encode is, as the dialog wants to say it.</summary>

@@ -159,6 +159,29 @@ namespace Chimera.Client.GUI
 			Config.AviCaptureOsd = request.CaptureOsd;
 			Config.AviCaptureLua = request.CaptureLua || request.CaptureOsd;
 
+			// Lossless 16x (upstream 443b6262, issue 890) encodes the machine's picture itself, block by
+			// block: the on-screen messages are the window's picture, far larger than the machine's, and
+			// a picture H.264 levels will not take cannot be written at 16x at all
+			if (VideoEncodeRequest.IsLossless16x(request.FFmpegCommand))
+			{
+				if (request.CaptureOsd) return "Lossless 16x encodes the machine's picture itself, so Capture OSD has to be off.";
+
+				try
+				{
+					(var output, var disposeOutput) = GetCaptureProvider();
+					var (w, h) = (output.BufferWidth, output.BufferHeight);
+					disposeOutput?.Invoke();
+					if (H264Blocks.Level(w, h, Emulator.VsyncNumerator(), Emulator.VsyncDenominator()) == 0)
+					{
+						return $"Lossless 16x takes pictures up to {H264Blocks.MaxWidth}x{H264Blocks.MaxHeight} at up to 120 frames a second; this picture is {w}x{h}, so resize it or choose another preset.";
+					}
+				}
+				catch (Exception)
+				{
+					// measuring only: opening the file surfaces any real failure itself
+				}
+			}
+
 			// Where the user is, kept as a state file the engine writes: a machine's state
 			// can be bigger than a byte array holds (a PlayStation 3's is gigabytes, and the
 			// encode refused to start with an overflow, chimera issue 282).

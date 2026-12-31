@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Diagnostics;
 
@@ -74,6 +76,12 @@ namespace Chimera.Client.GUI
 		/// </summary>
 		private string _ext;
 
+		/// <summary>The lossless 16x preset (issue 890): the picture is made H.264 here, block by block,
+		/// and ffmpeg only copies it into the file.</summary>
+		private bool _lossless16x;
+
+		private H264Blocks? _blocks;
+
 		public FFmpegWriter(IDialogParent dialogParent) => _dialogParent = dialogParent;
 
 		public void SetFrame(int frame)
@@ -99,9 +107,13 @@ namespace Chimera.Client.GUI
 		{
 			try
 			{
+				// the 16x preset names a codec only this window has: ffmpeg copies the H.264 it is handed
+				var commandline = _lossless16x
+					? string.Join(" ", _token.Commandline.Split(' ').Select(w => w.Trim('"') == "chimera_16x" ? "copy" : w))
+					: _token.Commandline;
 				_ffmpeg = OSTailoredCode.ConstructSubshell(
 					FFmpegService.FFmpegPath,
-					$"-y -f nut -i - {_token.Commandline} \"{_baseName}{(_segment == 0 ? string.Empty : $"_{_segment}")}{_ext}\"",
+					$"-y -f nut -i - {commandline} \"{_baseName}{(_segment == 0 ? string.Empty : $"_{_segment}")}{_ext}\"",
 					checkStdout: false,
 					checkStderr: true // ffmpeg sends informative display to stderr, and nothing to stdout
 				);
@@ -123,7 +135,12 @@ namespace Chimera.Client.GUI
 
 			_ffmpeg.BeginErrorReadLine();
 
-			_muxer = new NutMuxer(_width, _height, _fpsnum, _fpsden, _sampleRate, _channels, _ffmpeg.StandardInput.BaseStream);
+			_blocks = _lossless16x ? new H264Blocks(_width, _height, _fpsnum, _fpsden) : null;
+			_muxer = new NutMuxer(
+				_lossless16x ? _width * H264Blocks.Side : _width,
+				_lossless16x ? _height * H264Blocks.Side : _height,
+				_fpsnum, _fpsden, _sampleRate, _channels, _ffmpeg.StandardInput.BaseStream,
+				_blocks?.Headers);
 		}
 
 		/// <summary>
@@ -162,6 +179,7 @@ namespace Chimera.Client.GUI
 			_stderr = null;
 			_commandline = null;
 			_muxer = null;
+			_blocks = null;
 		}
 
 
@@ -245,7 +263,15 @@ namespace Chimera.Client.GUI
 			var video = source.GetVideoBuffer();
 			try
 			{
-				_muxer.WriteVideoFrame(video.AsSpan(0, _width * _height));
+				if (_blocks is { } blocks)
+				{
+					var coded = blocks.Encode(MemoryMarshal.Cast<int, uint>(video.AsSpan(0, _width * _height)));
+					_muxer.WriteH264Frame(coded.Bytes, coded.Key);
+				}
+				else
+				{
+					_muxer.WriteVideoFrame(video.AsSpan(0, _width * _height));
+				}
 			}
 			catch
 			{
@@ -273,6 +299,7 @@ namespace Chimera.Client.GUI
 			if (token is FFmpegWriterForm.FormatPreset preset)
 			{
 				_token = preset;
+				_lossless16x = VideoEncodeRequest.IsLossless16x(preset.Commandline);
 			}
 			else
 			{

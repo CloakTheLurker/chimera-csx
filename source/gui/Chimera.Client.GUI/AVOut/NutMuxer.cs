@@ -253,6 +253,9 @@ namespace Chimera.Client.GUI
 		// stores basic AV parameters
 		private readonly AVParams _avParams;
 
+		/// <summary>When set, the video stream is H.264 (the headers a decoder is told once) instead of raw BGRA (issue 890).</summary>
+		private readonly byte[]? _h264Headers;
+
 		// target output for nut stream
 		private Stream _output;
 
@@ -318,13 +321,13 @@ namespace Chimera.Client.GUI
 			var header = new NutPacket(NutPacket.StartCode.Stream, _output);
 			WriteVarU(0, header); // stream_id
 			WriteVarU(0, header); // stream_class = video
-			WriteString("BGRA", header); // fourcc = "BGRA"
+			WriteString(_h264Headers is null ? "BGRA" : "H264", header); // fourcc
 			WriteVarU(0, header); // time_base_id = 0
 			WriteVarU(8, header); // msb_pts_shift
 			WriteVarU(1, header); // max_pts_distance
 			WriteVarU(0, header); // decode_delay
 			WriteVarU(1, header); // stream_flags = FLAG_FIXED_FPS
-			WriteBytes(Array.Empty<byte>(), header); // codec_specific_data
+			WriteBytes(_h264Headers ?? [], header); // codec_specific_data
 
 			// stream_class = video
 			WriteVarU(_avParams.Width, header); // width
@@ -395,7 +398,7 @@ namespace Chimera.Client.GUI
 			/// <param name="ptsNum">numerator of timebase</param>
 			/// <param name="ptsDen">denominator of timebase</param>
 			/// <param name="ptsIndex">which timestamp base is used, assumed to be also stream number</param>
-			public NutFrame(byte[] payload, int payLoadLen, ulong pts, ulong ptsNum, ulong ptsDen, int ptsIndex)
+			public NutFrame(byte[] payload, int payLoadLen, ulong pts, ulong ptsNum, ulong ptsDen, int ptsIndex, bool keyFrame = true)
 			{
 				_pts = pts;
 				_ptsNum = ptsNum;
@@ -415,7 +418,7 @@ namespace Chimera.Client.GUI
 
 				// frame_flags = FLAG_CODED, so:
 				int flags = 0;
-				flags |= 1 << 0; // FLAG_KEY
+				if (keyFrame) flags |= 1 << 0; // FLAG_KEY
 				if (payLoadLen == 0)
 				{
 					flags |= 1 << 1; // FLAG_EOR
@@ -497,6 +500,31 @@ namespace Chimera.Client.GUI
 			}
 		}
 
+		/// <summary>write an H.264 packet to the stream (16x mode, issue 890)</summary>
+		/// <param name="packet">one frame's H.264; if length 0, write EOR</param>
+		public void WriteH264Frame(ReadOnlySpan<byte> packet, bool keyFrame)
+		{
+			if (_videoDone)
+				throw new InvalidOperationException("Can't write data after end of relevance!");
+
+			var dataLen = packet.Length;
+			var data = ArrayPool<byte>.Shared.Rent(dataLen);
+			packet.CopyTo(data);
+			if (dataLen == 0)
+			{
+				_videoDone = true;
+			}
+
+			var f = new NutFrame(data, dataLen, _videoOpts, (ulong) _avParams.FpsDen, (ulong) _avParams.FpsNum, 0, keyFrame);
+			ArrayPool<byte>.Shared.Return(data);
+			_videoOpts++;
+			_videoQueue.Enqueue(f);
+			while (_audioQueue.Count > 0 && f >= _audioQueue.Peek())
+			{
+				_audioQueue.Dequeue().WriteData(_output);
+			}
+		}
+
 		/// <summary>write an audio frame to the stream</summary>
 		/// <param name="samples">raw audio data; if length 0, write EOR</param>
 		/// <exception cref="Exception">internal error, possible A/V desync</exception>
@@ -536,8 +564,11 @@ namespace Chimera.Client.GUI
 		/// <param name="samplerate">audio samplerate</param>
 		/// <param name="channels">audio number of channels</param>
 		/// <param name="underlying">Stream to write to</param>
-		public NutMuxer(int width, int height, int fpsNum, int fpsDen, int samplerate, int channels, Stream underlying)
+		/// <param name="h264Headers">when set, the video stream is H.264 of width x height (each frame
+		/// given to <see cref="WriteH264Frame"/>) instead of raw BGRA</param>
+		public NutMuxer(int width, int height, int fpsNum, int fpsDen, int samplerate, int channels, Stream underlying, byte[]? h264Headers = null)
 		{
+			_h264Headers = h264Headers;
 			_avParams = new AVParams
 			{
 				Width = width,

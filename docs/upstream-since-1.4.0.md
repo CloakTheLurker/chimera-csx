@@ -1777,3 +1777,120 @@ fetched, the diffs read, and the fork surfaces checked by reading the
 code named. The numbers in the larger commits are upstream's
 measurements on their machines. Which candidates are taken is the
 owner's decision.
+
+## The eighteenth batch: upstream after the seventeenth (2026-12-30)
+
+Upstream main is 3c5afcbe (2026-12-30), 14 commits that are not merges
+after 6cf09616, where the seventeenth batch stopped. Two are README-only
+(badge switch and its revert) and are not assessed, as before. The
+miniBox submodule does not move in this range. Nothing was ported, built
+or run for this reading; upstream was fetched, the diffs read, and the
+fork surfaces named below checked by reading the C# and C++ cited.
+
+### The short answer
+
+- **Taken already: the CI overhaul (70b39877, 2b25a28).** Adapted on
+  2026-12-29 as 472bf91f with its follow-up fixes (5f21d787, 9e7c4a8c,
+  81665398, 2547d41b): preflight with the parent-passed docs skip, the
+  miniBox/setting caches, one synth build shared by artifact, apt
+  retries, 02:00 schedule. One deliberate divergence stands: upstream
+  pins ubuntu-24.04 runners, this fork reverted to ubuntu-latest because
+  AboutWindow's theme roundtrip fails deterministically on the 24.04
+  image and passes on ubuntu-latest and locally (recorded in the design
+  log's correction). Upstream's Qt static-library sharing, test_vm
+  sharding and arm64 matrix were not taken (no Qt or view-model tests
+  here, x64-only).
+- **The owner's call, and it cuts against this fork's 2026-12-29
+  decision: SQLite removed upstream (dd48f2b0).** Upstream removed the
+  Lua SQL library and the e_sqlite3 build altogether (owner-decided
+  there, 2026-12-29): nothing in the engine, movies, projects or window
+  used it, and the submodule was 1.6 GB. This fork vendored the
+  amalgamation the same day (9ce1e277) at the owner's instruction that
+  e_sqlite3 be bundled from this repository rather than built from the
+  upstream tree - which already answers upstream's clone-size reason
+  (9.5 MB of two files here, not 1.6 GB). What remains is a straight
+  choice: keep the BizHawk-compatible Lua SQL library and its ~1 MB
+  (compressed) in the bundle, or follow upstream and delete the library,
+  `SQLiteApi`, the vendored files and the e_sqlite3 target, breaking
+  scripts that use SQL. Either way the vendored build is not a
+  halfway state upstream has: there, SQL is gone.
+- **Portable, small: the processor name on ARM Linux (b4715019, #892).**
+  The engine's host-machine name is read with an x86-only instruction;
+  upstream falls back to `/proc/cpuinfo`'s model name, then
+  `/proc/device-tree/model`. This fork's `host_machine.cpp` is the same
+  engine file with the same x86-only read, and its reports name the
+  processor from it, so the engine half ports as written with its test.
+- **Portable, internal: system libraries for Linux builds (56151eda).**
+  A `system_libraries` Meson option (lua, openal, sdl3, sqlite, zstd
+  there) lets a distribution build against its own libraries, refusing
+  the option on Windows and macOS and stopping the build when a named
+  library is missing. Adapted here it would name lua, openal, sdl2 (this
+  fork is on SDL2), zstd and - while SQLite stays - sqlite. Its one
+  behaviour line is already met by the vendored build: upstream turns
+  foreign keys on in the SQL library because a system's SQLite may not;
+  this fork's vendored e_sqlite3 is compiled with them on. CI does not
+  build with the option upstream, and neither would this fork; it is
+  for distribution packaging only. dc273f84 only records the owner
+  approval for it.
+- **A larger batch: lossless 16x encode preset (443b6262, #890).** Each
+  machine pixel becomes a sharp 16x16 H.264 block, written from the
+  small picture without materialising the large one (`h264_blocks.cpp`,
+  385 lines, fed to ffmpeg as a copy stream through the nut muxer).
+  This fork's encode path is different: `FFmpegWriter` streams raw
+  frames to an ffmpeg subprocess, and its presets live in
+  `FFmpegWriterForm.FormatPreset`. A C# version that upscales each
+  frame sixteenfold before handing it to ffmpeg would work but gives
+  back exactly the memory and speed the upstream design exists to avoid
+  (a NES frame is 4096x3840), so this wants its own design here, not a
+  port as-is.
+- **An engine batch: bounded headless MCP stalls (f8c51a03 and 3c5afcbe,
+  #897).** Opt-in request/stall timeouts and heartbeat for chimera-mcp,
+  mid-call cancellation between frames (`ce_session_seek_stop`, live
+  frame/step counters on the session), structured stall errors, status
+  answered while busy, and wedged-core escalation through
+  `wbx_stop_guest`. The headless code is the shared engine code this
+  fork also ships (`mcp_local.cpp`, `chimera-mcp.cpp`), and this fork's
+  session has the internal `wbx_stop_guest` already but none of the
+  seek-stop or live-frame machinery, so it ports in principle as a
+  large engine batch with its `engine_mcp_headless_bounds` test. The
+  window's MCP tools are out of its scope (they run on the UI thread),
+  and it edits `docs/mcp-server.md`, which changes only named to the
+  owner.
+- **The owner's roster rows (fec4a8cf):** OpenCDi and BoxedWine join
+  upstream's official roster (85 to 87 there; both had published
+  nightlies). This fork's roster has neither row. Their README parts
+  are not assessed; the JSON rows are the owner's to add or not, as
+  PCBox and PCSX-Reloaded were.
+- **Skip: c98b5d03** (piano roll wheel speed on native Wayland). The
+  change is in upstream's Qt roll, which follows scroll-event pixels; on
+  Wayland Qt gives pixels for a wheel too, at about 15 a notch. This
+  fork's WinForms roll receives wheel deltas, not Qt pixel events, and
+  runs through X11/XWayland under Mono, where the event shape upstream
+  already handled is the one it gets. b18acdd9 only records the owner
+  approval behind it.
+- **Skip: b18acdd9** (design-log record of that approval; no code).
+
+### The twelve commits
+
+| Commit | Subject | Verdict |
+| --- | --- | --- |
+| 3c5afcbe | fix(mcp): satisfy machine-change and text checks after #897 | with f8c51a03 |
+| f8c51a03 | feat(mcp): make headless chimera-mcp stalls visible and bounded (#897) | engine batch |
+| dd48f2b0 | build(sqlite): remove SQLite and the Lua SQL library | owner's call (against this fork's vendoring) |
+| dc273f84 | docs(design): record owner approval for system_libraries option (#893) | skip (approval record) |
+| 56151eda | build(meson): a Linux build can use the system's libraries | portable, internal |
+| b18acdd9 | docs(design): record owner approval for Wayland trackpad scrolling (#891) | skip (approval record) |
+| 443b6262 | feat(encode): a lossless 16x preset for pixel games, encoded by Chimera (#890) | larger batch (own design here) |
+| b4715019 | fix(report): a bug report names the processor on ARM Linux (#892) | portable, small (engine) |
+| c98b5d03 | fix(tastudio): the piano roll scrolls at full speed on native Wayland | skip (Qt Wayland) |
+| 2b25a28d | fix(ci): fix job-level env context and dynamic matrix syntax | taken (in 472bf91f) |
+| 70b39877 | ci: overhaul CI for speed, reliability, and simpler matrix | taken, adapted (472bf91f and fixes) |
+| fec4a8cf | docs(cores): register OpenCDi and BoxedWine official cores (#887, #885) | owner's (roster rows) |
+
+### Not proved
+
+Nothing was ported, built or run for this assessment: upstream was
+fetched, the diffs read, and the fork surfaces checked by reading the
+code named. The numbers in the larger commits are upstream's
+measurements on their machines. Which candidates are taken is the
+owner's decision.

@@ -1036,6 +1036,12 @@ struct ce_session
 	std::vector<int8_t> inputReads;
 	void noteInputRead(int64_t at, int32_t lag);
 	void forgetInputReads(int64_t from);
+	/* thread-safe mirror of `frame` and a monotonic counter of completed frames
+	 * (including try_input / trace frames) for chimera-mcp's watchdog and
+	 * progress reporting (issue 897), and a stop asked for between seek frames */
+	std::atomic<int64_t> liveFrame{ 0 };
+	std::atomic<uint64_t> frameSteps{ 0 };
+	std::atomic<bool> seekStop{ false };
 	std::string mnemonics; // one char per button, for generated entries
 	chimera::EntryLayout layout; // the Bk2 entry order (see movie_entry.hpp)
 	/* The movie's own columns, when its LogKey names them: lines are read and
@@ -1756,6 +1762,7 @@ void ce_session::runFrame(uint64_t pad)
 	frameAdvance(pad);
 	t_framing = nullptr;
 	if (watchdog) watchdog->disarm();
+	if (!guestDied()) frameSteps.fetch_add(1, std::memory_order_relaxed);
 }
 
 int32_t ce_session::advanceCore(const uint8_t *buttons, int32_t render)
@@ -1808,6 +1815,7 @@ int32_t ce_session::advanceCore(const uint8_t *buttons, int32_t render)
 	 * on the movie's side of it: the machine is the movie's again (upstream
 	 * baf4b474) */
 	if (editedFrom >= 0 && played == editedFrom) editedFrom = -1;
+	liveFrame.store(frame, std::memory_order_relaxed);
 	afterFrame(render != 0, frame);
 	ce_gl_audit_frame(frame);   /* which frame the bridge's objects are being made on */
 	/* The frame is over and the caller draws next, so the GL context the bridge
@@ -1928,7 +1936,26 @@ void ce_session::greenzoneLoaded(int64_t at)
 	{
 		editedFrom = -1;
 	}
+	liveFrame.store(frame, std::memory_order_relaxed);
 	afterLoad(at);
+}
+
+int64_t chimera::sessionLiveFrame(const ce_session *s)
+{
+	return s != nullptr ? s->liveFrame.load(std::memory_order_relaxed) : -1;
+}
+
+uint64_t chimera::sessionFrameSteps(const ce_session *s)
+{
+	return s != nullptr ? s->frameSteps.load(std::memory_order_relaxed) : 0;
+}
+
+bool chimera::sessionStopGuestNow(ce_session *s, const char *reason)
+{
+	if (s == nullptr || s->host == nullptr || s->host->wbx_stop_guest == nullptr || s->obj == nullptr) return false;
+	chimera::WbxReturn r{};
+	s->host->wbx_stop_guest(s->obj, reason != nullptr ? reason : "", &r);
+	return true;
 }
 
 bool chimera::sessionAxisRange(const ce_session *s, int64_t index, int32_t &min, int32_t &max)
@@ -6151,9 +6178,18 @@ int32_t ce_session_seek(ce_session *s, int64_t frame)
 		return 1;
 	}
 
-	/* replay the log to the target - a seek is a replay, never a guess */
+	/* replay the log to the target - a seek is a replay, never a guess.
+	 * Asked to stop (ce_session_seek_stop), it stops where it is, with 2:
+	 * with the greenzone off a step back replays from frame 0, which can
+	 * take minutes, so a headless caller must be able to bound it (issue 897) */
+	s->seekStop.store(false);
 	while (s->frame < frame)
 	{
+		if (s->seekStop.exchange(false))
+		{
+			if (s->movieMode == 3 && s->frame < ce_movie_log_count(s->movie)) s->movieMode = 1;
+			return 2;
+		}
 		std::vector<int32_t> movieAxes;
 		const char *entry = ce_movie_log_entry(s->movie, s->frame);
 		if (entry == nullptr || !s->entries().parse(entry, s->movieButtons, movieAxes))
@@ -6171,6 +6207,11 @@ int32_t ce_session_seek(ce_session *s, int64_t frame)
 	}
 	if (s->movieMode == 3 && s->frame < ce_movie_log_count(s->movie)) s->movieMode = 1;
 	return 0;
+}
+
+void ce_session_seek_stop(ce_session *s)
+{
+	if (s != nullptr) s->seekStop.store(true);
 }
 
 } // extern "C"

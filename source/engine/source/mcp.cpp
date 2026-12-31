@@ -895,7 +895,28 @@ static cJSON *toolDefinition(const McpTool &tool)
 	cJSON *item = cJSON_CreateObject();
 	cJSON_AddStringToObject(item, "name", tool.name);
 	cJSON_AddStringToObject(item, "description", tool.description);
-	cJSON_AddItemToObject(item, "inputSchema", cJSON_Parse(tool.schema));
+	cJSON *schema = cJSON_Parse(tool.schema);
+	if (g_local && cJSON_IsObject(schema))
+	{
+		/* Headless chimera-mcp accepts an optional per-call time limit on every
+		 * tool (issue 897; user-decided, 2026-12-30). */
+		cJSON *props = cJSON_GetObjectItemCaseSensitive(schema, "properties");
+		if (!cJSON_IsObject(props))
+		{
+			props = cJSON_CreateObject();
+			cJSON_AddItemToObject(schema, "properties", props);
+		}
+		if (cJSON_GetObjectItemCaseSensitive(props, "timeout_ms") == nullptr)
+		{
+			cJSON *t = cJSON_CreateObject();
+			cJSON_AddStringToObject(t, "type", "integer");
+			cJSON_AddNumberToObject(t, "minimum", 0);
+			cJSON_AddStringToObject(t, "description",
+				"Optional per-call time limit in milliseconds (0 disables the server default for this call).");
+			cJSON_AddItemToObject(props, "timeout_ms", t);
+		}
+	}
+	cJSON_AddItemToObject(item, "inputSchema", schema);
 	cJSON *annotations = cJSON_CreateObject();
 	cJSON_AddBoolToObject(annotations, "readOnlyHint", !tool.changes);
 	cJSON_AddItemToObject(item, "annotations", annotations);
@@ -1694,6 +1715,7 @@ struct McpServer::Impl
 	std::string *client = nullptr;
 	int progressMs = 10000;
 	int graceMs = kGraceMs;
+	std::function<std::string(const std::string &, long long)> progressMessage;
 
 	/* a tool call running on its thread */
 	struct Running
@@ -1745,23 +1767,35 @@ struct McpServer::Impl
 		{
 			wake.wait_for(hold, std::chrono::milliseconds(std::max(10, std::min(progressMs, 1000))));
 			const auto now = std::chrono::steady_clock::now();
+			struct Due { std::string token, tool; long long seconds; };
+			std::vector<Due> due;
 			for (auto &entry : running)
 			{
 				Running &r = *entry.second;
 				if (r.token.empty() || r.cancelled.load() || now - r.said < std::chrono::milliseconds(progressMs)) continue;
 				r.said = now;
 				const long long seconds = std::chrono::duration_cast<std::chrono::seconds>(now - r.began).count();
+				due.push_back({ r.token, r.tool, seconds });
+			}
+			const auto provider = progressMessage;
+			if (due.empty()) continue;
+			hold.unlock();
+			for (const Due &d : due)
+			{
+				std::string msg = provider ? provider(d.tool, d.seconds) : std::string();
+				if (msg.empty()) msg = d.tool + " is still running in Chimera (" + std::to_string(d.seconds) + " s)";
 				cJSON *note = cJSON_CreateObject();
 				cJSON_AddStringToObject(note, "jsonrpc", "2.0");
 				cJSON_AddStringToObject(note, "method", "notifications/progress");
 				cJSON *params = cJSON_CreateObject();
-				cJSON_AddItemToObject(params, "progressToken", cJSON_Parse(r.token.c_str()));
-				cJSON_AddNumberToObject(params, "progress", static_cast<double>(seconds));
-				cJSON_AddStringToObject(params, "message", (r.tool + " is still running in Chimera (" + std::to_string(seconds) + " s)").c_str());
+				cJSON_AddItemToObject(params, "progressToken", cJSON_Parse(d.token.c_str()));
+				cJSON_AddNumberToObject(params, "progress", static_cast<double>(d.seconds));
+				cJSON_AddStringToObject(params, "message", msg.c_str());
 				cJSON_AddItemToObject(note, "params", params);
 				send(mcpValidUtf8(printJson(note)));
 				cJSON_Delete(note);
 			}
+			hold.lock();
 		}
 	}
 };
@@ -1820,6 +1854,12 @@ void McpServer::setProgressEvery(int ms)
 	std::lock_guard<std::mutex> hold(impl->lock);
 	impl->progressMs = std::max(1, ms);
 	impl->wake.notify_all();
+}
+
+void McpServer::setProgressMessage(std::function<std::string(const std::string &tool, long long seconds)> provider)
+{
+	std::lock_guard<std::mutex> hold(impl->lock);
+	impl->progressMessage = std::move(provider);
 }
 
 void McpServer::line(const std::string &line)
@@ -4834,7 +4874,8 @@ McpResult runWriteTool(Service &sv, const std::string &tool, ce_session *s, cons
  * (nothing pressed past its end), each followed by `after` (false stops),
  * and the machine put back as it was - the movie, its states and the
  * playback position untouched. trace_memory's and trace_cpu's (issue 571). */
-bool playAside(Service &sv, ce_session *s, const ce_movie_log *log, int64_t frames, const std::function<bool(int64_t)> &after, int64_t &played, std::string &why)
+bool playAside(Service &sv, ce_session *s, const ce_movie_log *log, int64_t frames, const std::function<bool(int64_t)> &after, int64_t &played, std::string &why,
+	const std::atomic<bool> *stop = nullptr, const McpProgressSink &onProgress = {}, bool *stoppedOut = nullptr)
 {
 	{
 		std::lock_guard<std::mutex> hold(sv.lock);
@@ -4856,12 +4897,20 @@ bool playAside(Service &sv, ce_session *s, const ce_movie_log *log, int64_t fram
 	std::vector<uint8_t> states(buttonCount);
 	std::vector<int32_t> axes(axisCount);
 	played = 0;
+	if (stoppedOut != nullptr) *stoppedOut = false;
+	if (onProgress) onProgress("tracing", from, from + frames);
 	sv.trying = true;
 	ce_session_hold_callbacks(s, 1);
 	/* the log the caller handed in: the window's session holds no movie of its
 	 * own (TAStudio drives it), so ce_session_movie_log(s) is not it there */
 	for (int64_t f = 0; f < frames; f++)
 	{
+		if (stop != nullptr && stop->load(std::memory_order_relaxed))
+		{
+			if (stoppedOut != nullptr) *stoppedOut = true;
+			why = "stopped";
+			break;
+		}
 		/* the movie's input at this frame, decoded from its log (there is no
 		 * ce_session_movie_get here; ce_session_seek reads it the same way) */
 		const char *entryText = log != nullptr && from + f < ce_movie_log_count(log) ? ce_movie_log_entry(log, from + f) : nullptr;
@@ -4884,6 +4933,7 @@ bool playAside(Service &sv, ce_session *s, const ce_movie_log *log, int64_t fram
 			break;
 		}
 		played++;
+		if (onProgress) onProgress("tracing", from + f + 1, from + frames);
 		if (!after(from + f + 1)) break;
 	}
 	sv.trying = false;
@@ -4934,7 +4984,8 @@ int32_t traceHit(void *ctx, int32_t kind, int32_t, uint64_t address, uint64_t va
 	return 0;
 }
 
-McpResult toolTraceMemory(Service &sv, ce_session *s, const ce_movie_log *log, const cJSON *arguments)
+McpResult toolTraceMemory(Service &sv, ce_session *s, const ce_movie_log *log, const cJSON *arguments,
+	const std::atomic<bool> *stop = nullptr, const McpProgressSink &onProgress = {})
 {
 	const cJSON *kindItem = cJSON_GetObjectItemCaseSensitive(arguments, "kind");
 	const std::string kindName = cJSON_IsString(kindItem) ? kindItem->valuestring : "";
@@ -4989,16 +5040,17 @@ McpResult toolTraceMemory(Service &sv, ce_session *s, const ce_movie_log *log, c
 	ce_session_add_memory_observer(s, traceHit, &trace);
 	int64_t played = 0;
 	std::string why;
+	bool stopped = false;
 	const bool ok = playAside(sv, s, log, frames, [&](int64_t done) {
 		trace.frame = done + 1;
 		return trace.count < maxHits;
-	}, played, why);
+	}, played, why, stop, onProgress, &stopped);
 	ce_session_remove_memory_observer(s, traceHit, &trace);
 	for (int64_t a = 0; a < length; a++) ce_session_watch_memory(s, kind, watching, static_cast<uint64_t>(address + a), 0);
-	if (!ok && played == 0)
+	if (stopped || (!ok && played == 0))
 	{
 		cJSON_Delete(trace.hits);
-		return mcpError(why);
+		return mcpError(why.empty() ? "trace_memory was stopped." : why);
 	}
 	cJSON *out = cJSON_CreateObject();
 	cJSON_AddStringToObject(out, "scope", scopes[static_cast<size_t>(watching)].c_str());
@@ -5013,7 +5065,8 @@ McpResult toolTraceMemory(Service &sv, ce_session *s, const ce_movie_log *log, c
 	return textResult(out);
 }
 
-McpResult toolTraceCpu(Service &sv, ce_session *s, const ce_movie_log *log, const cJSON *arguments)
+McpResult toolTraceCpu(Service &sv, ce_session *s, const ce_movie_log *log, const cJSON *arguments,
+	const std::atomic<bool> *stop = nullptr, const McpProgressSink &onProgress = {})
 {
 	if (ce_session_trace_available(s) == 0) return mcpError("This core keeps no trace of the instructions it runs.");
 	int64_t frames = 0, maxLines = 0;
@@ -5032,6 +5085,7 @@ McpResult toolTraceCpu(Service &sv, ce_session *s, const ce_movie_log *log, cons
 	bool cut = false;
 	int64_t played = 0;
 	std::string why;
+	bool stopped = false;
 	playAside(sv, s, log, frames, [&](int64_t frame) {
 		const uint8_t *text = ce_session_trace_drain(s, &len, &count, &overflow);
 		cut = cut || overflow != 0;
@@ -5052,8 +5106,13 @@ McpResult toolTraceCpu(Service &sv, ce_session *s, const ce_movie_log *log, cons
 			}
 		}
 		return true;
-	}, played, why);
+	}, played, why, stop, onProgress, &stopped);
 	ce_session_trace_enable(s, was);
+	if (stopped)
+	{
+		cJSON_Delete(lines);
+		return mcpError(why.empty() ? "trace_cpu was stopped." : why);
+	}
 	cJSON *out = cJSON_CreateObject();
 	const char *header = ce_session_trace_header(s);
 	if (header != nullptr) cJSON_AddStringToObject(out, "header", header);
@@ -5069,7 +5128,8 @@ McpResult toolTraceCpu(Service &sv, ce_session *s, const ce_movie_log *log, cons
  * values asked for read, and the machine put back as it was, as a script's
  * show_future does. The engine's own frame advance runs them: the movie,
  * its saved states and the playback position are not touched. */
-McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
+McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments,
+	const std::atomic<bool> *stop = nullptr, const McpProgressSink &onProgress = {})
 {
 	int64_t frames = 0, maxWidth = 0;
 	if (!integerArgument(arguments, "frames", 1, 3600, 0, frames) || frames < 1) return mcpError("'frames' must be between 1 and 3600.");
@@ -5172,10 +5232,17 @@ McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
 	cJSON *each = eachFrame ? cJSON_CreateArray() : nullptr;
 	int64_t played = 0, lag = 0;
 	std::string died;
+	bool stopped = false;
+	if (onProgress) onProgress("trying input", from, from + frames);
 	sv.trying = true;
 	ce_session_hold_callbacks(s, 1);
 	for (int64_t f = 0; f < frames; f++)
 	{
+		if (stop != nullptr && stop->load(std::memory_order_relaxed))
+		{
+			stopped = true;
+			break;
+		}
 		const size_t at = std::min(static_cast<size_t>(f), states.size() - 1);
 		for (size_t i = 0; i < axisCount; i++) ce_session_set_axis(s, static_cast<int32_t>(i), axes[at][i]);
 		uint64_t first64 = 0;
@@ -5193,6 +5260,7 @@ McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
 		}
 		played++;
 		lag += ran != 0 ? 1 : 0;
+		if (onProgress) onProgress("trying input", from + f + 1, from + frames);
 		if (each != nullptr)
 		{
 			cJSON *row = cJSON_CreateObject();
@@ -5203,16 +5271,25 @@ McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
 	}
 	sv.trying = false;
 	ce_session_hold_callbacks(s, 0);
-	cJSON_AddNumberToObject(out, "from_frame", static_cast<double>(from));
-	cJSON_AddNumberToObject(out, "frames_played", static_cast<double>(played));
-	cJSON_AddNumberToObject(out, "lag_frames", static_cast<double>(lag));
-	if (!died.empty()) cJSON_AddStringToObject(out, "core_stopped", died.c_str());
-	if (died.empty()) cJSON_AddItemToObject(out, "values", readAll());
-	if (each != nullptr) cJSON_AddItemToObject(out, "each_frame", each);
 	std::string png;
 	int32_t outWidth = 0, outHeight = 0;
-	if (picture && died.empty() && ce_session_video(s) != nullptr)
-		pngOf(ce_session_video(s), ce_session_video_width(s), ce_session_video_height(s), maxWidth, png, outWidth, outHeight);
+	if (!stopped)
+	{
+		cJSON_AddNumberToObject(out, "from_frame", static_cast<double>(from));
+		cJSON_AddNumberToObject(out, "frames_played", static_cast<double>(played));
+		cJSON_AddNumberToObject(out, "lag_frames", static_cast<double>(lag));
+		if (!died.empty()) cJSON_AddStringToObject(out, "core_stopped", died.c_str());
+		if (died.empty()) cJSON_AddItemToObject(out, "values", readAll());
+		if (each != nullptr) cJSON_AddItemToObject(out, "each_frame", each);
+		if (picture && died.empty() && ce_session_video(s) != nullptr)
+			pngOf(ce_session_video(s), ce_session_video_width(s), ce_session_video_height(s), maxWidth, png, outWidth, outHeight);
+	}
+	else
+	{
+		cJSON_Delete(each);
+		cJSON_Delete(out);
+		out = nullptr;
+	}
 	for (size_t b = 64; b < buttonCount; b++) ce_session_set_button(s, static_cast<int32_t>(b), 0);
 	/* the machine back as it was: the agent's writes before the try are in that state too */
 	const bool back = ce_session_load_state(s, kept.data(), kept.size()) == 0;
@@ -5222,6 +5299,11 @@ McpResult toolTryInput(Service &sv, ce_session *s, const cJSON *arguments)
 	 * back on the frame the try started from, so status after the try is the
 	 * status before it */
 	if (back) ce_session_put_on_frame(s, from);
+	if (stopped)
+	{
+		if (!back) return mcpError(std::string("The machine could not be put back after stopping: ") + ce_session_last_error(s));
+		return mcpError("try_input was stopped at frame " + std::to_string(from + played) + ".");
+	}
 	cJSON_AddBoolToObject(out, "restored", back);
 	McpResult result = textResult(out);
 	if (!png.empty())
@@ -5272,7 +5354,8 @@ cJSON *clientMismatchObject(const Service &sv)
 }
 
 McpResult runEngineTool(Service &sv, const std::string &tool, ce_session *s, const ce_movie_log *log,
-	const char *hostStatus, const cJSON *arguments)
+	const char *hostStatus, const cJSON *arguments,
+	const std::atomic<bool> *stop = nullptr, const McpProgressSink &onProgress = {})
 {
 	onMachine(sv, s);
 	if (tool == "status")
@@ -5348,9 +5431,9 @@ McpResult runEngineTool(Service &sv, const std::string &tool, ce_session *s, con
 	if (tool == "write_memory" || tool == "set_property" || tool == "set_register") return runWriteTool(sv, tool, s, arguments);
 	if (tool == "watch") return toolWatch(sv, s, arguments);
 	if (tool == "list_freezes") return toolListFreezes(s);
-	if (tool == "try_input") return toolTryInput(sv, s, arguments);
-	if (tool == "trace_memory") return toolTraceMemory(sv, s, log, arguments);
-	if (tool == "trace_cpu") return toolTraceCpu(sv, s, log, arguments);
+	if (tool == "try_input") return toolTryInput(sv, s, arguments, stop, onProgress);
+	if (tool == "trace_memory") return toolTraceMemory(sv, s, log, arguments, stop, onProgress);
+	if (tool == "trace_cpu") return toolTraceCpu(sv, s, log, arguments, stop, onProgress);
 	if (tool == "freeze" || tool == "unfreeze") return mcpFreezeTool(s, tool, printJson(const_cast<cJSON *>(arguments)));
 	if (tool == "search_start") return toolSearchStart(sv, s, arguments);
 	if (tool == "search_filter") return toolSearchFilter(sv, s, arguments);
@@ -5557,7 +5640,8 @@ McpResult mcpDiffMemoryNow(ce_session *s, int phase, const std::string &argument
 }
 
 McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson, ce_session *s, const ce_movie_log *log,
-	const std::string &hostStatusJson, const McpHostRunner &host)
+	const std::string &hostStatusJson, const McpHostRunner &host,
+	const std::atomic<bool> *stop, const McpProgressSink &onProgress)
 {
 	Service &sv = service();
 	onMachine(sv, s);
@@ -5566,7 +5650,7 @@ McpResult mcpRunDirect(const std::string &tool, const std::string &argumentsJson
 	if (!found->host)
 	{
 		cJSON *arguments = cJSON_Parse(argumentsJson.c_str());
-		McpResult result = runEngineTool(sv, tool, s, log, hostStatusJson.c_str(), arguments);
+		McpResult result = runEngineTool(sv, tool, s, log, hostStatusJson.c_str(), arguments, stop, onProgress);
 		cJSON_Delete(arguments);
 		std::lock_guard<std::mutex> hold(sv.lock);
 		lostWrites(sv, s);

@@ -2370,8 +2370,15 @@ CE_API void ce_session_greenzone_picture_settle(ce_session *s, int32_t settle_fr
 CE_API int64_t ce_session_greenzone_picture_count(const ce_session *s);
 CE_API uint64_t ce_session_greenzone_picture_bytes(const ce_session *s);
 /* Restores the nearest stored state at or before frame, then replays the
- * movie to frame. Needs the movie's entries up to frame. 0 on success. */
+ * movie to frame. Needs the movie's entries up to frame. 0 on success; 2
+ * when ce_session_seek_stop stopped it, the machine on the frame it had
+ * reached (ce_session_frame says which), between the state it restored and
+ * the frame asked for. */
 CE_API int32_t ce_session_seek(ce_session *s, int64_t frame);
+/* Stops the ce_session_seek under way, before the next frame it would run.
+ * Any thread, while the session lives. A seek that begins after the call is
+ * not stopped by it (upstream issue 559, used by issue 897). */
+CE_API void ce_session_seek_stop(ce_session *s);
 /* The lowest frame the machine was put on by loading a state - a seek or a
  * rewind going back, a branch, a savestate - since the last call, which
  * starts the count again; -1 when none was loaded. Whatever was written into

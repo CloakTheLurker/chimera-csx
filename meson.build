@@ -629,6 +629,8 @@ if not meson.is_cross_build()
       test('engine_mcp_partly_sent', engine_test_exe, args: ['--partly-sent'], timeout: 30)
       # and calls nobody waits for any more (issue 808)
       test('engine_mcp_let_go', engine_test_exe, args: ['--let-go'], timeout: 30)
+      # and headless timeout, stall watchdog, heartbeat, and busy status (issue 897)
+      test('engine_mcp_headless_bounds', engine_test_exe, args: ['--headless-bounds'], timeout: 30)
     endif
     if engine_test == 'gl_session'
       test('engine_gl_session_unsettled', engine_test_exe, args: ['--unsettled'], timeout: 30)

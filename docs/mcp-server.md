@@ -509,9 +509,21 @@ not load anyone's code (owner, 2026-12-09), so:
   seconds, with the seconds it has run. Some programs wait longer for a call
   that does.
 - **Without a window** the machine is `chimera-mcp`'s own and runs one call
-  at a time: a call that waits 25 seconds for it is answered that the
-  machine is busy. A call the agent cancels while it waits is not run; one
-  already running there runs to its end.
+  at a time: a call that waits 25 seconds for it (or its own `timeout_ms`,
+  whichever is shorter) is answered that the machine is busy. `ping` answers
+  at once, and `status` also answers at once while a call is running with
+  live progress (`busy: true`, `tool`, `stage`, `frame`, `target_frame`,
+  `elapsed_ms`, `stalled_ms`). `notifications/cancelled` stops a running
+  multi-frame call between frames (`seek`, `load_branch`, `advance_until`,
+  `try_input`, `capture_series`, `diff_memory`, `search_steps`,
+  `trace_memory`, `trace_cpu`), and `notifications/progress` carries the
+  live stage and frame count (for example
+  `load_branch: seeking to branch frame 2210/3370 (10 s)`). Optional bounds
+  and stderr heartbeats can be turned on with `--timeout <ms>`
+  (`CHIMERA_MCP_REQUEST_TIMEOUT`), `--stall-timeout <ms>`
+  (`CHIMERA_MCP_STALL_TIMEOUT`), `--heartbeat <ms>`
+  (`CHIMERA_MCP_HEARTBEAT`), and per-call `timeout_ms` on any tool (issue
+  897; all off by default).
 - **Nothing system-specific.** No tool names a system, a control or a core.
   Names are whatever the opened core declares.
 
@@ -555,13 +567,64 @@ The agent then calls `list_cores` and `describe_core` to see what there is, `ope
 
 What is different from the window:
 
-- **Nothing asks for permission.** The machine is the agent's own, so the tools that change things are not refused and no branch is saved first.
-- **The movie is held by the engine**, with its own undo history (the last 100 edits). There is no TAStudio, so nothing of TAStudio's is there: no markers of the movie's own, no recording mode, no lag log.
-- **A branch keeps the input and the frame, not the machine's state.** Loading one plays its input to its frame.
-- **A project is made with `open_game`, not `create_project`**: it takes the files by slot and the firmware by path, and asks the core for no suggestions.
-- **Firmware is given by path**, a file for each firmware id (`describe_core` lists them), in `open_game` and `open_project`. It does not look in Chimera's Firmware folder or its settings; only the window knows those. The project `open_game` starts pins the firmware it was given (its SHA-1), as the window's projects do. `open_project` given firmware other than the pinned one, or none, opens the project anyway and says so in `warnings` (2026-10-18): other firmware is another machine, and the movie may desync.
-- **One machine at a time.** Opening another closes the one before, without saving it. An open that fails gives the one before back, its unsaved input as it was and its machine started again from frame 0 (2026-10-18: it was lost). `export_movie` refuses a link.
-- **What the core prints goes to standard error.** The core runs in `chimera-mcp`'s own process, and its standard output would be the agent's protocol stream: a line of it there broke the agent's reading of every answer after it (2026-10-18). `chimera-mcp` keeps standard output for the protocol and sends everything else to standard error.
+- **Nothing asks for permission.** The machine is the agent's own, so the
+  tools that change things are not refused and no branch is saved first.
+- **The movie is held by the engine**, with its own undo history (the last
+  100 edits). There is no TAStudio, so nothing of TAStudio's is there: no
+  markers of the movie's own, no recording mode, no lag log.
+- **A branch keeps the input and the frame, not the machine's state.**
+  Loading one plays its input to its frame.
+- **A project is made with `open_game`, not `create_project`**: it takes
+  the files by slot and the firmware by path, and asks the core for no
+  suggestions.
+- **Firmware is given by path**, a file for each firmware id
+  (`describe_core` lists them), in `open_game` and `open_project`. It does
+  not look in Chimera's Firmware folder or its settings; only the window
+  knows those. The project `open_game` starts pins the firmware it was given
+  (its SHA-1), as the window's projects do. `open_project` given firmware
+  other than the pinned one, or none, opens the project anyway and says so
+  in `warnings` (2026-10-18): other firmware is another machine, and the
+  movie may desync.
+- **One machine at a time.** Opening another closes the one before, without
+  saving it. An open that fails gives the one before back, its unsaved input
+  as it was and its machine started again from frame 0 (2026-10-18: it was
+  lost). `export_movie` refuses a link.
+- **What the core prints goes to standard error.** The core runs in
+  `chimera-mcp`'s own process, and its standard output would be the agent's
+  protocol stream: a line of it there broke the agent's reading of every
+  answer after it (2026-10-18). `chimera-mcp` keeps standard output for the
+  protocol and sends everything else to standard error.
+- **Bounds, stall watchdog, and stderr heartbeats (issue 897).** All three
+  are off by default (`0`) so slow cores are not interrupted unless asked:
+  - `--timeout <ms>` (or `CHIMERA_MCP_REQUEST_TIMEOUT`): default time limit
+    for each call in milliseconds. Any tool also accepts an optional
+    `timeout_ms` argument that overrides this default for that call (`0`
+    disables the default for that call).
+  - `--stall-timeout <ms>` (or `CHIMERA_MCP_STALL_TIMEOUT`): stops a call if
+    neither the emulated frame count nor the stage advances for that many
+    milliseconds.
+  - `--heartbeat <ms>` (or `CHIMERA_MCP_HEARTBEAT`): writes a progress line
+    to standard error every `<ms>` milliseconds while a call is running.
+  When a limit trips, `chimera-mcp` logs a diagnostic line to standard error
+  and first requests a clean stop between frames (`ce_session_seek_stop` and
+  per-frame checks in `try_input`, `advance_until`, `capture_series`,
+  `diff_memory`, `search_steps`, `trace_memory`, and `trace_cpu`). A call
+  stopped between frames returns a structured error JSON (`error` set to
+  `"timeout"` or `"stall"`, `tool`, `stage`, `frame`, `target_frame`,
+  `elapsed_ms`, `stalled_ms`, `recoverable: true`) and leaves the session
+  usable. If a core hangs inside a single frame and does not return within
+  the stop grace window, `chimera-mcp` asks miniBox (`wbx_stop_guest`) to
+  halt the hung guest; if even that does not return, it marks the server
+  wedged, returns `recoverable: false`, refuses later calls with
+  `error: "wedged"` (while `status` still answers immediately with
+  `wedged: true`), and exits without hanging when standard input closes.
+- **Windows miniBox `%fs` lines on standard error.** On Windows 11 x64,
+  stderr may print `miniBox: the OS does not keep the guest %fs ...;
+  reinstalling it` or `miniBox: guest %fs was 0000000000000000 ... -
+  something outside a fault took it`. Both messages are expected and
+  harmless: Windows clears `%fs` on normal thread switches and miniBox
+  restores the guest's thread pointer automatically on the next fault or
+  system call. They are printed once per process and do not indicate a hang.
 
 ### Which files it may touch
 
@@ -577,10 +640,67 @@ It downloads nothing. Games and firmware are the user's own files.
 
 ## How it is tested
 
-- The shared project-opening call: the existing tests must give the same results as before, since `chimera-run` and the window both open every project through it. That includes the test that runs the whole product with the synthetic core (`tests/synth/`) and the interface tests.
-- The server in the window, in the interface tests: start it, connect as an agent's program would, read input and memory and compare with what the window itself shows; with the tick box off an edit is refused; with it on an edit appears in the piano roll, a branch was saved first, and undo removes it; stopping the server ends the connection.
-- The windowless mode: play a known movie through the tools and compare the memory, byte for byte, with what `chimera-run` produces for it.
-- Choosing the tools (issue 732), in the interface tests: every tool the window runs has a row, unticking one and starting the server turns it off in the engine, and a real `chimera-mcp` is given the shorter list at its first `tools/list`; a call of a turned-off tool is refused with where to turn it on, and turning it back on while the agent is connected makes the program write `notifications/tools/list_changed` and list again. In the engine's tests: a window's list is what is listed, a tool this program does not know is the window's to run, and a call of a turned-off tool is refused by name.
+- The shared project-opening call: the existing tests must give the same
+  results as before, since `chimera-run` and the window both open every
+  project through it. That includes the test that runs the whole product
+  with the synthetic core (`tests/synth/`) and the interface tests.
+- The server in the window, in the interface tests: start it, connect as an
+  agent's program would, read input and memory and compare with what the
+  window itself shows; with the tick box off an edit is refused; with it on
+  an edit appears in the piano roll, a branch was saved first, and undo
+  removes it; stopping the server ends the connection.
+- The windowless mode: play a known movie through the tools and compare the
+  memory, byte for byte, with what `chimera-run` produces for it.
+- The tools turned off (issue 732): the engine's MCP test (the list, the
+  refusal, the list sent again while connected), the view models' test (the
+  ticks, and the setting kept and read back), and `mcp window tools off`,
+  the window started with two tools off in its settings and the test agent
+  finding them neither listed nor run.
+- A program of its own (issue 731): `mcp-agent.py` asks for the picture with
+  `get_pixels` in every mode (chimera-run's, the window's and
+  `chimera-mcp --cores`) and compares it, pixel for pixel, with the
+  screenshot and with the picture chimera-run wrote; reads it again through
+  shared memory, its header and its rows; and has `status` and `seek` carry
+  it with `follow`. In the window (`mcp window changes`) it draws, and the
+  window's picture (`screenshot` `with_lua`) has the shapes on the frame
+  they were drawn on, not on the next, and the kept one until cleared.
+  The witness's `E:mcp:analog` opens a copy of the synthetic core with four
+  analog controls, writes each frame's values with `inputs`, finds them in
+  the movie's lines and, frame by frame, in what the core was given; and a
+  value outside a control's range is refused.
+- Calls nobody waits for any more (issue 808): `engine_mcp_let_go`, the
+  engine's MCP test with a window of its own, has a `chimera-mcp` go while
+  the window holds its call and checks that the next one's call runs at
+  once; that a call waiting behind a held call is told which call holds
+  Chimera and that its agent has gone; and that `chimera-mcp` whose input
+  ends while a call is held answers the calls that end within the time it
+  gives them, then cancels the held one and ends. `view models, mcp calls let
+  go` runs the real `chimera-mcp` against the window's view models, with a
+  window that never draws the picture: a cancelled `screenshot` `with_lua`, a
+  `chimera-mcp` killed while one is held, late pictures that answer nothing,
+  a `chimera-mcp` whose input is closed while one is held, and a last one
+  that connects. Not on Windows, as the window's other MCP tests.
+- Driving Lua scripts and build mismatch visibility (issue 876): `engine_mcp`
+  checks `ce_mcp_program_path`, `ce_mcp_client_mismatch`, and `status`'s
+  `chimera_mcp_mismatch` object across pre-2026-11-12, mismatched (reporting
+  `missing_tools` and `extra_tools`), and matching clients. `view models,
+  mcp lua driving` tests `run_lua` with `script` (coroutine stack locals,
+  local functions, callback upvalues for event-only scripts, error isolation,
+  unknown/stopped/ambiguous script errors) and `lua_input` (paused hotkey
+  taps, pointer clicks, drags, wheel, `clear`, and sustained frame holds
+  leaving game controllers untouched). `mcp window changes` drives all three
+  features end to end against the real Chimera window and `chimera-mcp`.
+- Headless timeouts, stall watchdog, heartbeat, mid-call cancel, and busy
+  status (issue 897): `engine_mcp_headless_bounds` checks headless-only
+  `timeout_ms` schema advertisement, invalid `timeout_ms` rejection,
+  mid-call `notifications/cancelled` recovery, default and per-call
+  `timeout_ms` (including `0` disabling the default), `stallTimeoutMs`
+  ignoring steadily advancing work and firing once progress stalls,
+  enriched `notifications/progress` with stage and frame, stderr heartbeat
+  lines, immediate non-blocking `status` while busy, and single-frame wedge
+  escalation, refusal, and non-hanging teardown. `mcp-agent.py` checks
+  `timeout_ms` schema/validation and `--timeout` CLI parsing against the
+  real `chimera-mcp` binary and synthetic core.
 - Each check is broken on purpose once and seen to fail (docs/gates.md).
 - Linux and the Windows build both.
 
@@ -615,4 +735,48 @@ The owner changed the order on 2026-10-12, once the window mode was complete and
 
 ## What was decided (owner, 2026-10-22, issue 355)
 
-The six requests of issue 355 are all built, and every Lua function is offered through the server too (in the window, where Lua runs; the windowless server has no Lua). Decision 8 changed: the tick box is remembered between starts. The server itself still starts stopped (9).
+The six requests of issue 355 are all built, and every Lua function is
+offered through the server too (in the window, where Lua runs; the
+windowless server has no Lua). Decision 8 changed: the tick box is
+remembered between starts. The server itself still starts stopped (9).
+
+## What was decided (owner, 2026-12-25, issue 876)
+
+All three requests of issue 876 are built:
+
+1. `lua_input` drives host keyboard and pointer state seen by Lua scripts
+   (`input.get`, `input.getmouse`, `input.get_pressed_axes`) through an
+   isolated agent overlay on `HostInputViewModel`, leaving game controllers
+   untouched and working while paused (`emu.yield`) as well as across
+   `frames`.
+2. `run_lua` accepts an optional `script` parameter (name or path from
+   `lua_scripts`) and evaluates the snippet inside a live `_ENV` proxy that
+   reads and writes the target script's coroutine stack locals, stack frame
+   upvalues, and registered-callback upvalues before falling back to `_G`,
+   without disturbing or stopping the target script on error.
+3. Build mismatch visibility is exposed in structured form in `status`
+   (`chimera_mcp_mismatch`, omitted when builds match) and `server_info`
+   (`chimera_mcp_path`, `chimera_mcp_connected_path`,
+   `chimera_mcp_missing_tools`, `chimera_mcp_extra_tools`, and
+   `chimera_mcp_mismatch`).
+
+## What was decided (owner, 2026-12-30, issue 897)
+
+Headless `chimera-mcp` now makes long calls and stalls visible and bounded:
+
+1. Optional `--timeout <ms>` (`CHIMERA_MCP_REQUEST_TIMEOUT`),
+   `--stall-timeout <ms>` (`CHIMERA_MCP_STALL_TIMEOUT`), `--heartbeat <ms>`
+   (`CHIMERA_MCP_HEARTBEAT`), and per-call `timeout_ms` on every headless
+   tool are supported, all opt-in (`0` = off by default) so slow cores are
+   not aborted unexpectedly.
+2. `notifications/cancelled` stops running multi-frame calls cleanly between
+   frames, `notifications/progress` includes live stage and frame counts,
+   and `status` answers immediately while busy with live tool, stage, frame,
+   and elapsed time.
+3. A call stopped between frames returns structured error JSON with
+   `recoverable: true` and keeps the session usable. A core wedged inside a
+   single frame is first asked to halt through miniBox; if it still does not
+   return, the server logs to stderr, returns `recoverable: false`, refuses
+   later calls until restarted, and exits without hanging when stdin closes.
+4. The Windows miniBox `%fs` messages are documented as expected and
+   harmless without modifying the miniBox submodule.

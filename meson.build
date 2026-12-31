@@ -33,6 +33,17 @@ dl_dep = cc.find_library('dl', required: false)
 thread_dep = dependency('threads')
 
 # ---------------------------------------------------------------------------
+# The libraries Chimera carries in extern/ and builds itself. -Dsystem_libraries
+# names the ones to take from the system instead, for a distribution's package:
+# those are neither built nor installed, and their submodules are not needed.
+# (upstream 56151eda, adapted: sdl2 for its sdl3, and sqlite kept - see below)
+# ---------------------------------------------------------------------------
+system_libraries = get_option('system_libraries')
+if system_libraries.length() > 0 and host_windows
+  error('system_libraries is for Linux: the Windows build carries its own libraries')
+endif
+
+# ---------------------------------------------------------------------------
 # libchimerahash: hardware-accelerated hashing (in-repo sources)
 # ---------------------------------------------------------------------------
 chimerahash_src = files(
@@ -80,6 +91,10 @@ endif
 # ---------------------------------------------------------------------------
 # lua54: the Lua 5.4 runtime (stock upstream sources, pinned submodule)
 # ---------------------------------------------------------------------------
+if 'lua' in system_libraries
+  # each distribution has its own name for it; 5.5 is another language version
+  dependency('lua54', 'lua5.4', 'lua-5.4', 'lua', version: ['>=5.4', '<5.5'], required: true)
+else
 lua_src = []
 foreach f : [
   'lapi', 'lauxlib', 'lbaselib', 'lcode', 'lcorolib', 'lctype', 'ldblib',
@@ -99,6 +114,7 @@ lua54 = shared_library(
   install: true,
   install_dir: 'dll',
 )
+endif
 
 # ---------------------------------------------------------------------------
 # e_sqlite3: SQLite with the canonical SQLitePCLRaw configuration, built
@@ -113,6 +129,12 @@ sqlite_args = [
 if host_windows
   sqlite_args += '-DSQLITE_API=__declspec(dllexport)'
 endif
+if 'sqlite' in system_libraries
+  # asked for here so a missing one stops the build; the provider still loads
+  # e_sqlite3 by that name at run time, which a system build must satisfy
+  # (a symlink named e_sqlite3, as a distribution package would arrange)
+  dependency('sqlite3', required: true)
+else
 shared_library(
   'e_sqlite3',
   files('extern/sqlite3/sqlite3.c'),
@@ -122,6 +144,7 @@ shared_library(
   install: true,
   install_dir: 'dll',
 )
+endif
 
 # ---------------------------------------------------------------------------
 # cimgui: Dear ImGui C bindings, pinned to ImGui.NET's binding version
@@ -159,6 +182,12 @@ nested_tool = files('extern/meson/nested-build.sh')
 # no-op there, and the library is copied out only when it changed.
 cross_arg = host_windows ? '--cross-file=' + repo_root / 'extern/meson/mingw-w64.ini' : ''
 zstd_out = host_windows ? 'libzstd.dll' : 'libzstd.so'
+# zstd, SDL2 and OpenAL are opened when Chimera runs, not linked. The system's
+# are asked for here all the same, so that a missing one stops the build rather
+# than leaving a Chimera without savestates, gamepads or sound
+if 'zstd' in system_libraries
+  dependency('libzstd', required: true)
+else
 custom_target(
   'zstd',
   output: zstd_out,
@@ -175,11 +204,15 @@ custom_target(
   install: true,
   install_dir: 'dll',
 )
+endif
 
 # ---------------------------------------------------------------------------
 # SDL2 + OpenAL Soft: cmake-driven, via the wrapper script
 # ---------------------------------------------------------------------------
 cmake_toolchain = host_windows ? repo_root / 'extern/meson/mingw-toolchain.cmake' : ''
+if 'sdl2' in system_libraries
+  dependency('sdl2', required: true)
+else
 custom_target(
   'sdl2',
   output: host_windows ? 'SDL2.dll' : 'libSDL2.so',
@@ -195,6 +228,7 @@ custom_target(
   install: true,
   install_dir: 'dll',
 )
+endif
 # Windows: its own backends (WASAPI, DirectSound, WinMM) and nothing else. A
 # Windows build made on Linux would otherwise find the Linux machine's
 # PipeWire, PulseAudio or JACK headers and fail to compile them with mingw
@@ -206,6 +240,9 @@ openal_platform_args = host_windows ? [
   '-DALSOFT_BACKEND_ALSA=OFF', '-DALSOFT_BACKEND_OSS=OFF',
   '-DALSOFT_BACKEND_SDL2=OFF', '-DALSOFT_BACKEND_SDL3=OFF',
 ] : []
+if 'openal' in system_libraries
+  dependency('openal', required: true)
+else
 custom_target(
   'openal',
   output: host_windows ? 'OpenAL32.dll' : 'libopenal.so',
@@ -224,6 +261,7 @@ custom_target(
   install: true,
   install_dir: 'dll',
 )
+endif
 
 # ---------------------------------------------------------------------------
 # libminiboxhost: the miniBox waterbox host (from the extern/chimera-common-minibox submodule).
@@ -375,6 +413,9 @@ engine_build_args = [
   '-DCHIMERA_BUILDING',
   '-DCJSON_HIDE_SYMBOLS',
 ]
+if 'zstd' in system_libraries
+  engine_build_args += ['-DCHIMERA_SYSTEM_ZSTD']
+endif
 
 # The GPU bridge (docs/gpu-bridge.md): a real GL context in the engine, so a
 # sandboxed core's renderer can drive a GPU instead of a software rasteriser.

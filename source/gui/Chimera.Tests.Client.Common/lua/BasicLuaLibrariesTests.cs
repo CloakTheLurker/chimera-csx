@@ -133,6 +133,12 @@ namespace Chimera.Tests.Client.Common.lua
 				Assert.AreEqual("Command ran successfully", (string) results[2]!);
 				var rows = (LuaTable) results[3]!;
 				Assert.AreEqual("saw", rows["name 0"]?.ToString());
+
+				// a database opened through the API has foreign keys on, vendored or system's alike
+				var (fkResults, fkError) = context.RunAgentText($"SQL.opendatabase(\"{db}\"); return SQL.readcommand(\"PRAGMA foreign_keys\")", 10);
+				Assert.IsNull(fkError, fkError);
+				var fk = (LuaTable) fkResults[0]!;
+				Assert.AreEqual("1", fk["foreign_keys 0"]?.ToString());
 			}
 			finally
 			{

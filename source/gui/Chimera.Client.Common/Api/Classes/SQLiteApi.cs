@@ -44,6 +44,10 @@ namespace Chimera.Client.Common
 				// Allows for reads and writes to happen at the same time
 				initCmds.CommandText = "PRAGMA journal_mode = 'wal'";
 				initCmds.ExecuteNonQuery();
+				// extern/sqlite3 is built with foreign keys on; a system's SQLite may not
+				// be, so say it here either way (upstream 56151eda)
+				initCmds.CommandText = "PRAGMA foreign_keys = ON;";
+				initCmds.ExecuteNonQuery();
 				// This shortens the delay for do synchronous calls
 				initCmds.CommandText = "PRAGMA synchronous = 'off'";
 				initCmds.ExecuteNonQuery();
